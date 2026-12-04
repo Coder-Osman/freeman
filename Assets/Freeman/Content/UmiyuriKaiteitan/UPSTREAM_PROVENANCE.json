@@ -1,0 +1,29 @@
+{
+  "commit": "3080ef31d851bef56e10e9aa4ec7e321985d5a39",
+  "files": [
+    {
+      "path": "beatmaps/UmiyuriKaiteitan/index.json",
+      "blob": "53d816019998e16ecd9ac97f7ef8e8ebf012c03b",
+      "bytes": 214,
+      "sha256": "6503172f538ae93eb022767e008ada02aef5383c7c90f78d589ab90c64d251b8"
+    },
+    {
+      "path": "beatmaps/UmiyuriKaiteitan/ovo.json",
+      "blob": "8a063d6ff4f1381bdd8cc9869edaf20dd0df92da",
+      "bytes": 46402,
+      "sha256": "df6c9f70074d8fdb93ce50a6f0c3bb53bb7c3ec7a83f7a3b479954314afaaf9b"
+    },
+    {
+      "path": "beatmaps/UmiyuriKaiteitan/standard.json",
+      "blob": "e1c8016df70ecf026f134755ddcc9ea42247ec64",
+      "bytes": 3456,
+      "sha256": "3a4e830551f1be956cc282d05da237950615be53de9f80061a2b72321819a24f"
+    },
+    {
+      "path": "assets/music/UmiyuriKaiteitan.mp3",
+      "blob": "68a156221819ea126975ab3041f2d8f487d3a66b",
+      "bytes": 2197882,
+      "sha256": "cdcd109384af0d3eeccdcfb83aa2419565c4387c2e3faca9f82b5ce1317904a9"
+    }
+  ]
+}

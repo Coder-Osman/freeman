@@ -1,0 +1,169 @@
+using System;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
+
+namespace Freeman
+{
+    internal sealed class RhythmPositionBeacon : IDisposable
+    {
+        const float Radius = .5f;
+        const float Height = 1.6f;
+        const float RiseSeconds = .6f;
+        const int Segments = 64;
+        const float InnerOpacity = .04f;
+        const float OuterOpacity = .14f;
+        static readonly Color Accent = new Color(.46f, .95f, .81f);
+        static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
+        static readonly int Flow = Shader.PropertyToID("_Flow");
+
+        readonly GameObject root;
+        readonly Mesh mesh;
+        readonly Material shaftMaterial;
+        readonly Material ringMaterial;
+        readonly MeshRenderer shaftRenderer;
+        readonly LineRenderer baseRing;
+        readonly MaterialPropertyBlock shaftProperties = new MaterialPropertyBlock();
+        bool visible;
+        bool opacityInitialized;
+        float riseTime;
+        float flow;
+        float opacity;
+
+        public RhythmPositionBeacon(Transform parent, Material ringSource, string name)
+        {
+            var shader = Resources.Load<Shader>("Freeman/PositionBeacon");
+            if (!shader) throw new InvalidOperationException("Missing position beacon shader.");
+
+            root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            root.SetActive(false);
+            mesh = BuildMesh();
+            var filter = root.AddComponent<MeshFilter>();
+            filter.sharedMesh = mesh;
+            shaftRenderer = root.AddComponent<MeshRenderer>();
+            shaftRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            shaftRenderer.receiveShadows = false;
+            shaftMaterial = new Material(shader);
+            shaftRenderer.sharedMaterial = shaftMaterial;
+
+            ringMaterial = RhythmNoteVisuals.TransparentMaterial(ringSource);
+            ringMaterial.SetColor(BaseColor, Color.white);
+            baseRing = root.AddComponent<LineRenderer>();
+            baseRing.useWorldSpace = false;
+            baseRing.loop = true;
+            baseRing.positionCount = Segments;
+            baseRing.widthMultiplier = .012f;
+            baseRing.numCapVertices = 2;
+            baseRing.sharedMaterial = ringMaterial;
+            baseRing.shadowCastingMode = ShadowCastingMode.Off;
+            baseRing.receiveShadows = false;
+            for (int segment = 0; segment < Segments; segment++)
+            {
+                float angle = 2 * Mathf.PI * segment / Segments;
+                baseRing.SetPosition(segment, new Vector3(Mathf.Sin(angle) * Radius, .008f, Mathf.Cos(angle) * Radius));
+            }
+        }
+
+        public static float OpacityAtDistance(float distance)
+        {
+            float normalized = Mathf.InverseLerp(Radius, Radius + .4f, distance);
+            return Mathf.Lerp(InnerOpacity, OuterOpacity, Mathf.SmoothStep(0, 1, normalized));
+        }
+
+        public void SetFloorPosition(Vector3 position) => root.transform.position = position;
+
+        public void SetVisible(bool value)
+        {
+            if (visible == value) return;
+            visible = value;
+            if (visible)
+            {
+                riseTime = 0;
+                flow = 0;
+                opacityInitialized = false;
+                root.SetActive(true);
+            }
+            else root.SetActive(false);
+        }
+
+        public void Update(bool show, float playerDistance, float deltaTime, bool paused)
+        {
+            SetVisible(show);
+            if (!visible) return;
+            if (!paused)
+            {
+                riseTime = Mathf.Min(RiseSeconds, riseTime + deltaTime);
+                flow = (flow + deltaTime * .5f) % 1;
+            }
+            if (!paused || !opacityInitialized)
+            {
+                opacity = OpacityAtDistance(playerDistance);
+                opacityInitialized = true;
+            }
+
+            float rise = Mathf.SmoothStep(0, 1, riseTime / RiseSeconds);
+            root.transform.localScale = new Vector3(1, rise, 1);
+            shaftRenderer.GetPropertyBlock(shaftProperties);
+            shaftProperties.SetColor(BaseColor, new Color(Accent.r, Accent.g, Accent.b, opacity));
+            shaftProperties.SetFloat(Flow, flow);
+            shaftRenderer.SetPropertyBlock(shaftProperties);
+            var ringColor = new Color(Accent.r, Accent.g, Accent.b, opacity * 3.2f);
+            baseRing.startColor = baseRing.endColor = ringColor;
+        }
+
+        static Mesh BuildMesh()
+        {
+            var vertices = new Vector3[(Segments + 1) * 2];
+            var normals = new Vector3[vertices.Length];
+            var uv = new Vector2[vertices.Length];
+            var triangles = new int[Segments * 6];
+            for (int segment = 0; segment <= Segments; segment++)
+            {
+                float angle = 2 * Mathf.PI * segment / Segments;
+                float horizontalX = Mathf.Sin(angle), horizontalZ = Mathf.Cos(angle);
+                int bottom = segment * 2;
+                vertices[bottom] = new Vector3(horizontalX * Radius, 0, horizontalZ * Radius);
+                vertices[bottom + 1] = new Vector3(horizontalX * Radius, Height, horizontalZ * Radius);
+                normals[bottom] = normals[bottom + 1] = new Vector3(horizontalX, 0, horizontalZ);
+                uv[bottom] = new Vector2((float)segment / Segments, 0);
+                uv[bottom + 1] = new Vector2((float)segment / Segments, 1);
+                if (segment == Segments) continue;
+                int nextBottom = bottom + 2;
+                int triangle = segment * 6;
+                triangles[triangle] = bottom;
+                triangles[triangle + 1] = nextBottom;
+                triangles[triangle + 2] = nextBottom + 1;
+                triangles[triangle + 3] = bottom;
+                triangles[triangle + 4] = nextBottom + 1;
+                triangles[triangle + 5] = bottom + 1;
+            }
+
+            var result = new Mesh { name = "Position Beacon Cylinder" };
+            result.vertices = vertices;
+            result.normals = normals;
+            result.uv = uv;
+            result.triangles = triangles;
+            result.RecalculateBounds();
+            return result;
+        }
+
+        public void Dispose()
+        {
+            if (Application.isPlaying)
+            {
+                Object.Destroy(root);
+                Object.Destroy(mesh);
+                Object.Destroy(shaftMaterial);
+                Object.Destroy(ringMaterial);
+            }
+            else
+            {
+                Object.DestroyImmediate(root);
+                Object.DestroyImmediate(mesh);
+                Object.DestroyImmediate(shaftMaterial);
+                Object.DestroyImmediate(ringMaterial);
+            }
+        }
+    }
+}

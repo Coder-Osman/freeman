@@ -1,0 +1,362 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.XR.Interaction.Toolkit.Inputs.Haptics;
+using UnityEngine.XR.Interaction.Toolkit.Interactors.Visuals;
+
+namespace Freeman
+{
+    public enum SessionState { Ready, Playing, Paused, Finished, Error }
+
+    [DefaultExecutionOrder(100)]
+    [RequireComponent(typeof(AudioSource))]
+    public sealed class RhythmGame : MonoBehaviour
+    {
+        public TextAsset songMetadata;
+        public TextAsset beatmapJson;
+        public AudioClip music;
+        public Transform head, leftController, rightController;
+        public Material leftMaterial, rightMaterial, neutralMaterial, floorMaterial;
+        public Shader handDotShader;
+        [Tooltip("Show the x -> x + k·v Tap prediction segment in the playfield.")]
+        public bool showTapPredictionRay;
+        [Tooltip("Show the web chart's guide hands. When off, the dots follow the tracked hit points.")]
+        public bool showChartHands = true;
+        [Header("Hit feedback")]
+        public AudioClip tapHitSound, flickHitSound;
+        [Range(0, 1)] public float hitSoundVolume = .22f;
+        public Material hitParticleMaterial;
+        public RhythmHitFeedback.Settings hitFeedbackSettings = new RhythmHitFeedback.Settings();
+        [Range(.4f, 1.2f)] public float reach = .7f;
+        [Tooltip("Forward prediction horizon used for Tap hit detection, in seconds.")]
+        [Min(0)] public float tapPredictionSeconds = RhythmJudge.DefaultTapPredictionSeconds;
+        [Min(1)] public float countdownSeconds = 2;
+        public bool previewRoom;
+
+        internal bool RoomPreview => Application.isEditor && previewRoom;
+        internal bool UsesRoom => room != null;
+        internal float Stride => UsesRoom ? stride : reach;
+        internal string DisplayTitle { get; private set; } = "KAITEITAN";
+
+        public SessionState State { get; private set; } = SessionState.Ready;
+        public Beatmap Map { get; private set; }
+        public double NoteApproachSeconds { get; private set; }
+        public RhythmJudge Judge { get; private set; }
+        public RhythmHitFeedback HitFeedback { get; private set; }
+        public bool PlayThroughAudio { get; set; }
+        public bool RecordingAutoplay => recordingTrack != null;
+        public double? RecordingFrameSeconds { get; set; }
+        public double SongSeconds => State == SessionState.Playing ? (RecordingFrameSeconds ?? (AudioSettings.dspTime - dspStart)) : frozenSeconds;
+        public double VisualSongSeconds => stage != null ? stage.RenderSeconds : SongSeconds;
+        public double Beat => Map == null ? 0 : Map.SecondsToBeat(SongSeconds);
+        public bool LeftTracked { get; private set; }
+        public bool RightTracked { get; private set; }
+        public string Feedback { get; private set; } = "READY";
+        public double AudioClockError => audioSource != null && audioSource.isPlaying
+            ? audioSource.timeSamples / (double)music.frequency - SongSeconds : 0;
+
+        AudioSource audioSource;
+        AudioSource hitAudioSource;
+        AudioClip recordingTrack;
+        double recordingTrackStart;
+        RhythmStage stage;
+        RhythmRoom room;
+        float stride;
+        InputActionMap actions;
+        InputAction start, pause, restart, menuStick;
+        readonly InputAction[] tracked = new InputAction[2], trackingState = new InputAction[2], trigger = new InputAction[2];
+        readonly Vector3[] previous = new Vector3[2];
+        readonly bool[] hadTracking = new bool[2];
+        readonly List<Behaviour> hiddenRayVisuals = new List<Behaviour>();
+        readonly List<LineRenderer> hiddenRays = new List<LineRenderer>();
+        double dspStart, frozenSeconds;
+        double judgingSeconds;
+        bool judging;
+        float feedbackUntil;
+
+        void Awake()
+        {
+            try
+            {
+                if (!head || !leftController || !rightController)
+                    throw new InvalidOperationException("Assign the HMD and both controller transforms.");
+                if (!leftMaterial || !rightMaterial || !neutralMaterial || !floorMaterial)
+                    throw new InvalidOperationException("Assign the four Freeman stage materials.");
+                audioSource = GetComponent<AudioSource>();
+                audioSource.playOnAwake = false; audioSource.loop = false;
+                audioSource.spatialBlend = 0; audioSource.volume = .65f;
+                hitAudioSource = gameObject.AddComponent<AudioSource>();
+                hitAudioSource.playOnAwake = false;
+                hitAudioSource.spatialBlend = 0;
+#if UNITY_EDITOR
+                // Desktop preview needs room for the source chart's +/-30 degree elevation.
+                // Headset projection remains owned by OpenXR in Android builds.
+                head.GetComponent<Camera>().fieldOfView = 90;
+#endif
+                actions = new InputActionMap("Freeman Gameplay");
+                start = actions.AddAction("Start", InputActionType.Button, "<Keyboard>/enter");
+                start.AddBinding("<XRController>{RightHand}/primaryButton");
+                restart = actions.AddAction("Restart", InputActionType.Button, "<Keyboard>/f5");
+                restart.AddBinding("<XRController>{RightHand}/secondaryButton");
+                pause = actions.AddAction("Pause", InputActionType.Button, "<Keyboard>/p");
+                pause.AddBinding("<XRController>{LeftHand}/primaryButton");
+                menuStick = actions.AddAction("Menu stick", InputActionType.Value, "<XRController>{RightHand}/primary2DAxis");
+                menuStick.AddCompositeBinding("2DVector").With("Up", "<Keyboard>/upArrow")
+                    .With("Down", "<Keyboard>/downArrow").With("Left", "<Keyboard>/leftArrow").With("Right", "<Keyboard>/rightArrow");
+                for (int i = 0; i < 2; i++)
+                {
+                    string path = "<XRController>{" + (i == 0 ? "LeftHand" : "RightHand") + "}/";
+                    tracked[i] = actions.AddAction("Tracked" + i, InputActionType.Value, path + "isTracked");
+                    trackingState[i] = actions.AddAction("TrackingState" + i, InputActionType.Value, path + "trackingState");
+                    trigger[i] = actions.AddAction("Trigger" + i, InputActionType.Button, path + "triggerPressed");
+                }
+#if UNITY_ANDROID && !UNITY_EDITOR
+                room = new RhythmRoom(this);
+#else
+                if (RoomPreview) room = new RhythmRoom(this);
+                else
+                {
+                    if (!songMetadata || !beatmapJson || !music)
+                        throw new InvalidOperationException("Assign a song, chart and audio for desktop preview.");
+                    LoadChart(Beatmap.Parse(songMetadata.text, beatmapJson.text), music);
+                }
+#endif
+            }
+            catch (Exception e)
+            {
+                State = SessionState.Error; Feedback = e.Message; Debug.LogException(e, this);
+            }
+        }
+
+        void OnEnable()
+        {
+            actions?.Enable();
+            // Direct-contact rhythm targets do not use the XRI distant-selection beams.
+            foreach (var controller in new[] { leftController, rightController })
+            {
+                if (controller == null) continue;
+                foreach (var visual in controller.GetComponentsInChildren<Behaviour>(true))
+                    if (visual.enabled && (visual is CurveVisualController || visual is XRInteractorLineVisual))
+                    { hiddenRayVisuals.Add(visual); visual.enabled = false; }
+                foreach (var line in controller.GetComponentsInChildren<LineRenderer>(true))
+                    if (line.enabled) { hiddenRays.Add(line); line.enabled = false; }
+            }
+        }
+        void OnDisable()
+        {
+            if (State == SessionState.Playing) TogglePause();
+            if (UsesRoom) RhythmRoom.Passthrough(false);
+            HitFeedback?.ClearEffects();
+            actions?.Disable();
+            foreach (var visual in hiddenRayVisuals) if (visual != null) visual.enabled = true;
+            foreach (var line in hiddenRays) if (line != null) line.enabled = true;
+            hiddenRayVisuals.Clear(); hiddenRays.Clear();
+        }
+        void OnDestroy() { actions?.Dispose(); room?.Dispose(); ReleaseChart(); }
+        void OnApplicationPause(bool paused) { if (paused && !RecordingAutoplay && State == SessionState.Playing) TogglePause(); }
+        void OnApplicationFocus(bool focused) { if (!focused && !RecordingAutoplay && State == SessionState.Playing) TogglePause(); }
+
+        public void SetRecordingTrack(AudioClip track, double startSeconds = 0)
+        {
+            if (!track && RecordingAutoplay && (State == SessionState.Playing || State == SessionState.Paused))
+            {
+                audioSource.Stop(); ResetJudge(); frozenSeconds = -countdownSeconds; State = SessionState.Ready;
+            }
+            hitAudioSource.Stop(); hitAudioSource.clip = recordingTrack = track;
+            RecordingFrameSeconds = null;
+            recordingTrackStart = startSeconds;
+        }
+
+        void ScheduleRecordingTrack(double songSeconds)
+        {
+            if (!RecordingAutoplay) return;
+            double from = Math.Max(songSeconds,recordingTrackStart);
+            int sample = (int)Math.Round((from-recordingTrackStart)*recordingTrack.frequency);
+            if (sample >= recordingTrack.samples) return;
+            hitAudioSource.timeSamples = sample;
+            hitAudioSource.PlayScheduled(dspStart+from);
+        }
+
+        void ResetJudge()
+        {
+            if (Judge != null) Judge.Judged -= OnJudged;
+            Judge = new RhythmJudge(Map, reach, Stride, RhythmRoom.TapPredictionSeconds(tapPredictionSeconds),
+                RhythmRoom.FlickHitRadius, RhythmRoom.FlickDirectionToleranceDegrees);
+            Judge.Judged += OnJudged;
+            stage?.ResetAnimations();
+            HitFeedback?.ResetSession();
+            hadTracking[0] = hadTracking[1] = false;
+        }
+
+        public void StartSong()
+        {
+            if (UsesRoom || State == SessionState.Error || Map == null) return;
+            if (music.loadState != AudioDataLoadState.Loaded)
+            { Feedback = "AUDIO LOADING - PRESS ENTER AGAIN"; music.LoadAudioData(); return; }
+            stage.Recenter();
+            ScheduleSong();
+        }
+
+        void LoadChart(Beatmap map, AudioClip clip)
+        {
+            if (map.BeatToSeconds(map.EndBeat) >= clip.length)
+                throw new InvalidOperationException("The chart extends beyond the audio clip.");
+            Map = map; music = clip; audioSource.clip = clip;
+            NoteApproachSeconds = map.ApproachSeconds / RhythmRoom.ScrollSpeed;
+            if (clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
+            stage = new RhythmStage(this);
+            HitFeedback = new RhythmHitFeedback(Map, reach, stage.Root, transform, hitParticleMaterial,
+                leftMaterial.GetColor("_BaseColor"), rightMaterial.GetColor("_BaseColor"), hitFeedbackSettings,
+                new XriRhythmHapticOutput(leftController.GetComponent<HapticImpulsePlayer>(), rightController.GetComponent<HapticImpulsePlayer>()), Stride);
+            ResetJudge();
+            frozenSeconds = -countdownSeconds;
+        }
+
+        internal bool StartRoomChart(Beatmap map, AudioClip clip, string title, float stepMetres, float armLength,
+            RhythmRoomArea area, Vector2 anchor, float eyeHeight)
+        {
+            if (clip.loadState != AudioDataLoadState.Loaded)
+            {
+                if (clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
+                return false;
+            }
+            stride = stepMetres; reach = armLength; DisplayTitle = title;
+            LoadChart(map, clip);
+            stage.Place(area.PlayfieldPose(map, anchor, stride, eyeHeight), area);
+            ScheduleSong();
+            return true;
+        }
+
+        internal void LeaveRoomChart()
+        {
+            audioSource.Stop(); audioSource.clip = null;
+            hitAudioSource.Stop();
+            ReleaseChart();
+            State = SessionState.Ready;
+        }
+
+        void ReleaseChart()
+        {
+            if (Judge != null) Judge.Judged -= OnJudged;
+            Judge = null;
+            HitFeedback?.Dispose(); HitFeedback = null;
+            stage?.Dispose(); stage = null;
+            Map = null;
+        }
+
+        void ScheduleSong()
+        {
+            hitAudioSource.Stop();
+            audioSource.Stop(); audioSource.timeSamples = 0;
+            ResetJudge();
+            dspStart = AudioSettings.dspTime + countdownSeconds;
+            audioSource.PlayScheduled(dspStart);
+            ScheduleRecordingTrack(-countdownSeconds);
+            Feedback = "GET READY";
+            State = SessionState.Playing;
+        }
+
+        public void TogglePause()
+        {
+            if (State == SessionState.Playing)
+            {
+                frozenSeconds = SongSeconds;
+                hitAudioSource.Stop();
+                if (frozenSeconds < 0) audioSource.Stop(); else audioSource.Pause();
+                State = SessionState.Paused;
+                HitFeedback?.ClearPendingHaptics();
+            }
+            else if (State == SessionState.Paused)
+            {
+                dspStart = AudioSettings.dspTime - frozenSeconds;
+                if (frozenSeconds < 0) audioSource.PlayScheduled(dspStart); else audioSource.UnPause();
+                ScheduleRecordingTrack(frozenSeconds);
+                hadTracking[0] = hadTracking[1] = false;
+                State = SessionState.Playing;
+            }
+        }
+
+        void LateUpdate()
+        {
+            if (State == SessionState.Error) return;
+            if (UsesRoom)
+            {
+                bool rightInputReady = RoomPreview || ControllerTracked(1, rightController);
+                bool leftInputReady = RoomPreview || ControllerTracked(0, leftController);
+                if (!room.Update(rightInputReady && start.WasPressedThisFrame(), rightInputReady && restart.WasPressedThisFrame(),
+                    leftInputReady && pause.WasPressedThisFrame(), rightInputReady ? menuStick.ReadValue<Vector2>() : Vector2.zero)) return;
+            }
+            else if (!RecordingAutoplay && restart.WasPressedThisFrame()) StartSong();
+            else if (!RecordingAutoplay && start.WasPressedThisFrame())
+            {
+                if (State == SessionState.Paused) TogglePause();
+                else if (State != SessionState.Playing) StartSong();
+            }
+            else if (!RecordingAutoplay && pause.WasPressedThisFrame()) TogglePause();
+
+            if (stage == null) return;
+            // DSP time can advance in audio-buffer steps. Pose velocity uses frame time,
+            // while all song timing and judgement windows stay on the DSP clock.
+            float dt = Time.unscaledDeltaTime;
+            var left = ReadHand(0, leftController, dt);
+            var right = ReadHand(1, rightController, dt);
+            LeftTracked = left.Tracked; RightTracked = right.Tracked;
+            if (State == SessionState.Ready)
+                stage.Recenter();
+            double time = SongSeconds;
+            if (State == SessionState.Playing && RecordingAutoplay) Judge.StepAutoplay(time);
+            HitFeedback.Advance(time);
+            if (State == SessionState.Playing)
+            {
+                if (!RecordingAutoplay)
+                {
+                    judgingSeconds = time; judging = true;
+                    try { Judge.Step(time, left, right); }
+                    finally { judging = false; }
+                    HitFeedback.FlushHaptics();
+                }
+                else HitFeedback.ClearPendingHaptics();
+                if (time > Map.BeatToSeconds(Map.EndBeat) + .65 && (!PlayThroughAudio || time >= music.length))
+                {
+                    frozenSeconds = time; audioSource.Stop(); State = SessionState.Finished;
+                    Feedback = "CHART COMPLETE";
+                }
+                else if (Time.unscaledTime > feedbackUntil) Feedback = time < Map.OffsetSeconds ? "GET READY" : "";
+            }
+            stage.Render(left, right, time);
+        }
+
+        HandSample ReadHand(int i, Transform controller, float dt)
+        {
+            bool valid = ControllerTracked(i, controller);
+            // The visible sphere is the scoring point, 8 cm in front of the tracked grip.
+            Vector3 point = stage.Root.InverseTransformPoint(controller.TransformPoint(new Vector3(0, 0, .08f)));
+            bool continuous = valid && hadTracking[i] && dt > 0 && dt < .1f;
+            Vector3 old = continuous ? previous[i] : point;
+            previous[i] = point; hadTracking[i] = valid;
+            return new HandSample(valid, point, old, continuous ? dt : 0, valid && trigger[i].WasPressedThisFrame());
+        }
+
+        bool ControllerTracked(int index, Transform controller) => controller.gameObject.activeInHierarchy &&
+            tracked[index].ReadValue<float>() > .5f && (trackingState[index].ReadValue<int>() & 1) != 0;
+
+        public AudioClip HitSoundFor(Beatmap.Note note, Judgement judgement)
+        {
+            if (judgement != Judgement.Perfect && judgement != Judgement.Good) return null;
+            return note.Swing.HasValue ? flickHitSound : tapHitSound;
+        }
+
+        void OnJudged(int index, Judgement judgement)
+        {
+            var clip = HitSoundFor(Map.Notes[index], judgement);
+            if (!RecordingAutoplay && State == SessionState.Playing && clip && hitSoundVolume > 0)
+                hitAudioSource.PlayOneShot(clip, hitSoundVolume);
+            Feedback = judgement == Judgement.HoldComplete ? "HOLD COMPLETE" : judgement == Judgement.HoldBreak ? "HOLD BREAK" : judgement.ToString().ToUpperInvariant();
+            feedbackUntil = Time.unscaledTime + .4f;
+            double time = RecordingAutoplay ? Judge.AutoplayEventSeconds : judging ? judgingSeconds : SongSeconds;
+            stage.OnJudged(index, judgement, time);
+            HitFeedback.OnJudged(index, judgement, time);
+        }
+    }
+}

@@ -1,0 +1,11 @@
+{
+    "title": "ウミユリ海底譚",
+    "artist": "n-buna",
+    "music": "UmiyuriKaiteitan.mp3",
+    "bpm": 240,
+    "offset": 2000,
+    "x": 2.6,
+    "y": 0.3,
+    "o": 165,
+    "diffs": ["ovo", "standard"]
+}
