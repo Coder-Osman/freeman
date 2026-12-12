@@ -22,19 +22,109 @@ namespace Freeman.Tests
         }
         static HandSample Off => new HandSample(false, Vector3.zero, Vector3.zero, .02f);
 
+        [Test]
+        public void HandVelocityAverageSuppressesFrameToFrameTrackingJitter()
+        {
+            var average = new HandVelocityAverage();
+            average.Add(0, Vector3.zero, false);
+            average.Add(.01, Vector3.right * .003f, true);
+            average.Add(.02, Vector3.left * .003f, true);
+            average.Add(.03, Vector3.right * .003f, true);
+            average.Add(.04, Vector3.left * .003f, true);
+            Vector3 filtered = average.Add(.05, Vector3.zero, true);
+
+            Assert.That(.003f / .01f, Is.GreaterThan(RhythmJudge.MinimumTapPredictionSpeed));
+            Assert.That(filtered.magnitude, Is.LessThan(RhythmJudge.MinimumTapPredictionSpeed));
+        }
+
+        [Test]
+        public void HandVelocityAverageIsTimeWeightedAcrossVariableFrameIntervals()
+        {
+            var average = new HandVelocityAverage();
+            average.Add(0, Vector3.zero, false);
+            average.Add(.007, Vector3.forward * .007f, true);
+            average.Add(.019, Vector3.forward * .019f, true);
+            average.Add(.033, Vector3.forward * .033f, true);
+            Vector3 velocity = average.Add(.04, Vector3.forward * .04f, true);
+
+            Assert.That(velocity.x, Is.EqualTo(0).Within(.00001f));
+            Assert.That(velocity.y, Is.EqualTo(0).Within(.00001f));
+            Assert.That(velocity.z, Is.EqualTo(1).Within(.0001f));
+        }
+
+        [Test]
+        public void HandVelocityAverageTracksDirectionChangeInsideWindow()
+        {
+            var average = new HandVelocityAverage();
+            average.Add(0, Vector3.zero, false);
+            average.Add(.02, Vector3.right * .02f, true);
+            average.Add(.04, Vector3.zero, true);
+            Vector3 velocity = average.Add(.05, Vector3.left * .01f, true);
+
+            Assert.That(velocity.x, Is.EqualTo(-.5f).Within(.0001f));
+        }
+
+        [Test]
+        public void HandVelocityAverageResetsAcrossTrackingGaps()
+        {
+            var average = new HandVelocityAverage();
+            average.Add(0, Vector3.zero, false);
+            average.Add(.02, Vector3.right * .02f, true);
+            Assert.AreEqual(Vector3.zero, average.Add(.2, Vector3.right * 10, true));
+            Assert.That(average.Add(.21, Vector3.right * 10.01f, true).x, Is.EqualTo(1).Within(.001f));
+            Assert.AreEqual(Vector3.zero, average.Add(.22, Vector3.zero, false));
+            Assert.That(average.Add(.23, Vector3.forward * .01f, true).z, Is.EqualTo(1).Within(.001f));
+        }
+
+        [Test]
+        public void HandSampleCanCarryTheFilteredVelocityWithoutChangingItsPositionSegment()
+        {
+            var hand = new HandSample(true, Vector3.right, Vector3.zero, .01f, Vector3.forward * 2, true);
+
+            Assert.AreEqual(Vector3.forward * 2, hand.Velocity);
+            Assert.AreEqual(Vector3.right, hand.Position);
+            Assert.AreEqual(Vector3.zero, hand.Previous);
+        }
+
         [Test] public void AutoplayCatchesUpInBeatOrderWithoutHandsOrDuplicateHits()
         {
             var map=Parse("[{\"t\":0,\"x\":0,\"y\":0,\"hold\":[{\"t\":2,\"x\":1,\"y\":0}]},{\"t\":0,\"x\":0,\"y\":0,\"swing\":90},{\"t\":2,\"x\":0,\"y\":0}]");
             var judge=new RhythmJudge(map,.7f);
             var events=new System.Collections.Generic.List<(int,Judgement,double)>();
-            judge.Judged+=(index,result)=>events.Add((index,result,judge.AutoplayEventSeconds));
+            judge.Judged+=(index,result)=>events.Add((index,result,judge.JudgementSeconds));
             judge.StepAutoplay(.379); Assert.IsEmpty(events);
             judge.StepAutoplay(2); judge.StepAutoplay(2); judge.StepAutoplay(1);
             CollectionAssert.AreEqual(new[]{(0,Judgement.Perfect,.38),(1,Judgement.Perfect,.38),
                 (0,Judgement.HoldComplete,.88),(2,Judgement.Perfect,.88)},events);
             Assert.AreEqual(3500,judge.Score); Assert.AreEqual(1,judge.HoldsCompleted);
+            Assert.AreEqual(1,judge.HoldPerfect); Assert.AreEqual(1,judge.FlickPerfect); Assert.AreEqual(1,judge.TapPerfect);
+            Assert.AreEqual(0,judge.HoldGood+judge.FlickGood+judge.TapGood);
             var manual=new RhythmJudge(map,.7f); manual.Step(2,Off,Off);
             Assert.AreEqual(3,manual.Misses); Assert.Zero(manual.Perfect);
+            Assert.AreEqual(1,manual.HoldMiss); Assert.AreEqual(1,manual.FlickMiss); Assert.AreEqual(1,manual.TapMiss);
+        }
+
+        [Test] public void OuterWindowCountsFlickAsPerfectAndTapAndFlickHoldAsGood()
+        {
+            var map = Parse("[{\"t\":0,\"x\":0,\"y\":0},{\"t\":4,\"x\":0,\"y\":0,\"swing\":90},{\"t\":8,\"x\":0,\"y\":0,\"swing\":90,\"hold\":[{\"t\":12,\"x\":0,\"y\":0}]}]");
+            var judge = new RhythmJudge(map, .7f);
+            foreach (var note in map.Notes)
+            {
+                var target = map.WorldPosition(note, note.Beat, .7f);
+                var hand = note.Swing.HasValue
+                    ? new HandSample(true, target, target - map.WorldSwingDirection(note) * .03f, .02f)
+                    : TapApproach(target);
+                judge.Step(map.BeatToSeconds(note.Beat) + .10, hand, Off);
+            }
+            judge.Step(map.BeatToSeconds(map.EndBeat) + 1, Off, Off);
+            Assert.AreEqual(1, judge.TapGood);
+            Assert.AreEqual(1, judge.FlickPerfect);
+            Assert.Zero(judge.FlickGood);
+            Assert.AreEqual(1, judge.HoldGood);
+            Assert.AreEqual(1, judge.HoldsBroken);
+            Assert.Zero(judge.HoldMiss);
+            Assert.AreEqual(1, judge.Perfect);
+            Assert.AreEqual(2, judge.Good);
         }
 
         [Test] public void RealStandardRetainsAllNotesHoldsAndCrossHandAssignment()
@@ -113,35 +203,196 @@ namespace Freeman.Tests
             Assert.AreEqual(90, map.TrailAt(1).Heading, 1e-8);
         }
 
+        [Test]
+        public void PositionGuidePredictsHalfSecondAheadOnRotatedPlayfield()
+        {
+            var map = Parse("[{\"t\":10,\"x\":0,\"y\":0}]", "[{\"t\":0,\"v\":1},{\"t\":10}]");
+            var playfield = new GameObject("Position guide test playfield").transform;
+            try
+            {
+                playfield.SetPositionAndRotation(new Vector3(3, 1, 4), Quaternion.Euler(0, 90, 0));
+                Vector3 target = RhythmStage.PredictedStandingPosition(map, playfield, .5f, map.BeatToSeconds(0));
+                Assert.That(Vector3.Distance(target, new Vector3(4, 1, 4)), Is.LessThan(.0001f));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(playfield.gameObject); }
+        }
+
+        [TestCase(SessionState.Ready, false)]
+        [TestCase(SessionState.Playing, true)]
+        [TestCase(SessionState.Paused, false)]
+        [TestCase(SessionState.Finished, false)]
+        public void PositionGuideStaysVisibleThroughoutPlay(SessionState state, bool expected)
+        {
+            Assert.AreEqual(expected, RhythmStage.IsPositionGuideActive(state));
+        }
+
+        [Test]
+        public void PositionGuideFloatsAboveItsGroundTargetAndProjectsDownward()
+        {
+            var predicted = new Vector3(2.4f, 1.2f, -3.1f);
+            var ground = RhythmStage.PositionGuideGroundPosition(predicted, .08f);
+            var marker = RhythmStage.PositionGuideMarkerPosition(ground);
+
+            Assert.That(ground, Is.EqualTo(new Vector3(predicted.x, .08f, predicted.z)));
+            Assert.That(marker.x, Is.EqualTo(ground.x));
+            Assert.That(marker.z, Is.EqualTo(ground.z));
+            Assert.That(marker.y - ground.y, Is.EqualTo(RhythmStage.PositionGuideHeight).Within(.0001f));
+        }
+
+        [Test]
+        public void PositionGuideScreenDotStaysAtViewEdgeAndTracksOffscreenDirection()
+        {
+            Assert.IsTrue(RhythmStage.IsPositionGuideTargetInView(new Vector3(.5f, .5f, 1)));
+            Assert.IsFalse(RhythmStage.IsPositionGuideTargetInView(new Vector3(.03f, .5f, 1)));
+            Assert.IsFalse(RhythmStage.IsPositionGuideTargetInView(new Vector3(.5f, .5f, -1)));
+            Assert.That(Vector2.Distance(new Vector2(.94f, .5f),
+                RhythmStage.PositionGuideEdgePosition(Vector2.right)), Is.LessThan(.0001f));
+            Assert.That(Vector2.Distance(Vector2.right,
+                RhythmStage.PositionGuideScreenDirection(new Vector3(.7f, .5f, 1))), Is.LessThan(.0001f));
+            Assert.That(Vector2.Distance(Vector2.right,
+                RhythmStage.PositionGuideScreenDirection(new Vector3(.3f, .5f, -1))), Is.LessThan(.0001f));
+        }
+
         [Test] public void NonIncreasingHoldIsRejected()
         { Assert.Throws<FormatException>(() => Single(",\"hold\":[{\"t\":0,\"x\":0,\"y\":0}]")); }
 
-        [Test] public void WrongHandAndUntrackedHandCannotScore()
+        [TestCase(true, false)] [TestCase(false, true)]
+        public void UntrackedGestureCannotScore(bool chartRight, bool playRight)
         {
-            var j = new RhythmJudge(Single(), .7f); var p = Vector3.forward * .7f;
-            j.Step(.38, Off, At(p)); Assert.AreEqual(0, j.Score);
-            j.Step(.39, new HandSample(false, p, p, .02f, true), Off); Assert.AreEqual(0, j.Score);
+            var map = Single();
+            map.Notes[0].RightHand = chartRight;
+            var judge = new RhythmJudge(map, .7f);
+            var approach = TapApproach(Vector3.forward * .7f);
+            var untracked = new HandSample(false, approach.Position, approach.Previous, approach.DeltaSeconds, true);
+            judge.Step(.38, playRight ? Off : untracked, playRight ? untracked : Off);
+            Assert.AreEqual(0, judge.Score);
+        }
+
+        [TestCase(true, false)] [TestCase(false, false)]
+        [TestCase(true, true)] [TestCase(false, true)]
+        public void OppositeHandCanHitTapOrFlick(bool chartRight, bool flick)
+        {
+            var map = Single(flick ? ",\"swing\":0" : "");
+            map.Notes[0].RightHand = chartRight;
+            var judge = new RhythmJudge(map, .7f);
+            var target = map.WorldPosition(map.Notes[0], 0, .7f);
+            var hand = flick ? new HandSample(true, target, target - Vector3.up * .05f, .02f) : TapApproach(target);
+            judge.Step(.38, chartRight ? hand : Off, chartRight ? Off : hand);
+            Assert.AreEqual(1, judge.Perfect);
+            Assert.AreEqual(!chartRight, judge.LastContactWasRight(0));
+            Assert.AreEqual(chartRight, map.Notes[0].RightHand);
+        }
+
+        [Test] public void TwoHandsOnOneNoteScoreOnce()
+        {
+            var judge = new RhythmJudge(Single(), .7f);
+            var hand = TapApproach(Vector3.forward * .7f);
+            judge.Step(.38, hand, hand);
+            Assert.AreEqual(1, judge.Perfect);
+            Assert.AreEqual(1, judge.Combo);
+        }
+
+        [TestCase(true)] [TestCase(false)]
+        public void OverlappingChordLeavesSharedNoteForHandWithNoOtherTarget(bool swap)
+        {
+            var map = Parse("[{\"t\":0,\"x\":0,\"y\":0},{\"t\":0,\"x\":10,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f);
+            var target = map.WorldPosition(map.Notes[0], 0, .7f);
+            var flexible = TapApproach(target);
+            var sharedOnly = TapApproach(target - Vector3.right * .1f);
+            judge.Step(.38, swap ? flexible : sharedOnly, swap ? sharedOnly : flexible);
+            Assert.AreEqual(2, judge.Perfect);
+            Assert.AreEqual(swap, judge.LastContactWasRight(0));
+            Assert.AreEqual(!swap, judge.LastContactWasRight(1));
         }
 
         [Test] public void StationaryUnpressedHandDoesNotAutoPlay()
         { var j = new RhythmJudge(Single(), .7f); j.Step(.38, At(Vector3.forward * .7f, false), Off); Assert.AreEqual(0, j.Score); }
 
-        [TestCase(0, 1000)] [TestCase(.09, 1000)]
+        [TestCase(0, 1000)] [TestCase(.09, 600)]
         public void TimingGradesAndDuplicateFrames(double offset, int expected)
         {
             var j = new RhythmJudge(Single(), .7f); j.Step(.38 + offset, TapApproach(Vector3.forward * .7f), Off);
             j.Step(.40 + offset, TapApproach(Vector3.forward * .7f), Off); Assert.AreEqual(expected, j.Score); Assert.AreEqual(1, j.Combo);
         }
 
-        [TestCase(-.139, 1000, 0)] [TestCase(.139, 1000, 0)]
-        [TestCase(-.141, 0, 1)] [TestCase(.141, 0, 1)]
-        public void TapPredictionUsesOriginalHitWindow(double offset, int expectedScore, int expectedMisses)
+        [TestCase(-.100, 600, 1000, 0)] [TestCase(.100, 600, 1000, 0)]
+        [TestCase(-.066, 600, 1000, 0)] [TestCase(.066, 600, 1000, 0)]
+        [TestCase(-.065, 1000, 1000, 0)] [TestCase(.065, 1000, 1000, 0)]
+        [TestCase(-.101, 0, 0, 1)] [TestCase(.101, 0, 0, 1)]
+        public void NoteHeadTimingBoundaries(double offset, int tapOrHoldScore, int flickScore, int expectedMisses)
         {
-            var judge = new RhythmJudge(Single(), .7f);
-            judge.Step(.38 + offset, TapApproach(Vector3.forward * .7f), Off);
-            judge.Step(.521, Off, Off);
-            Assert.AreEqual(expectedScore, judge.Score);
-            Assert.AreEqual(expectedMisses, judge.Misses);
+            foreach (string extra in new[] { "", ",\"swing\":0", ",\"hold\":[{\"t\":4,\"x\":0,\"y\":0}]" })
+            {
+                var map = Single(extra);
+                var judge = new RhythmJudge(map, .7f);
+                double beatTime = map.BeatToSeconds(0);
+                var target = map.WorldPosition(map.Notes[0], 0, .7f);
+                var hand = new HandSample(true, target, target - Vector3.up * .03f, .02f);
+                judge.Step(beatTime + offset, hand, Off);
+                judge.Step(beatTime + .101, Off, Off);
+                Assert.AreEqual(map.Notes[0].Swing.HasValue ? flickScore : tapOrHoldScore, judge.Score, extra);
+                Assert.AreEqual(expectedMisses, judge.Misses, extra);
+            }
+        }
+
+        [TestCase(-.045, -.005, .006)]
+        [TestCase(-.1, -.005, .006)]
+        [TestCase(-.045, .02, .02)]
+        public void ClosestTapWinsEvenAfterAnEarlierPerfect(double firstOffset, double bestOffset, double lockOffset)
+        {
+            var map = Single();
+            var judge = new RhythmJudge(map, .7f);
+            double beatTime = map.BeatToSeconds(0);
+            var hand = TapApproach(Vector3.forward * .7f);
+            var events = new System.Collections.Generic.List<(Judgement Result, double Seconds, bool Right)>();
+            judge.Judged += (index, result) => events.Add((result, judge.JudgementSeconds, judge.LastContactWasRight(index)));
+            judge.Step(beatTime + firstOffset, hand, Off);
+            Assert.IsEmpty(events);
+            Assert.AreEqual(NoteState.Pending, judge.States[0]);
+            judge.Step(beatTime + bestOffset, Off, hand);
+            if (bestOffset < 0)
+            {
+                judge.Step(beatTime, Off, Off);
+                Assert.IsEmpty(events);
+                Assert.AreEqual(0, judge.Score);
+                judge.Step(beatTime + lockOffset, hand, Off);
+            }
+            CollectionAssert.AreEqual(new[] { (Judgement.Perfect, beatTime + bestOffset, true) }, events);
+            Assert.AreEqual(1000, judge.Score);
+            judge.Step(beatTime + .20, hand, hand);
+            Assert.AreEqual(1, events.Count);
+        }
+
+        [Test] public void EquidistantFlickKeepsEarlierHandAndTime()
+        {
+            var map = Single(",\"swing\":0");
+            var judge = new RhythmJudge(map, .7f);
+            double beatTime = map.BeatToSeconds(0);
+            var target = map.WorldPosition(map.Notes[0], 0, .7f);
+            var hand = new HandSample(true, target, target - Vector3.up * .03f, .02f);
+            judge.Step(beatTime - .05, hand, Off);
+            Assert.AreEqual(0, judge.Score);
+            judge.Step(beatTime + .05, Off, hand);
+            Assert.AreEqual(1000, judge.Score);
+            Assert.That(judge.JudgementSeconds, Is.EqualTo(beatTime - .05).Within(1e-9));
+            Assert.IsFalse(judge.LastContactWasRight(0));
+        }
+
+        [Test] public void BestEarlyGoodSurvivesFrameStallPastTheWindow()
+        {
+            var map = Single();
+            var judge = new RhythmJudge(map, .7f);
+            double beatTime = map.BeatToSeconds(0);
+            var hand = TapApproach(Vector3.forward * .7f);
+            judge.Step(beatTime - .10, hand, Off);
+            judge.Step(beatTime - .09, Off, hand);
+            Assert.AreEqual(0, judge.Score);
+            judge.Step(beatTime + .15, Off, Off);
+            Assert.AreEqual(1, judge.Good);
+            Assert.AreEqual(0, judge.Misses);
+            Assert.That(judge.JudgementSeconds, Is.EqualTo(beatTime - .09).Within(1e-9));
+            Assert.IsTrue(judge.LastContactWasRight(0));
         }
 
         [Test] public void ForwardPredictionCatchesTapBeyondCurrentHitRadius()
@@ -212,10 +463,181 @@ namespace Freeman.Tests
             Assert.AreEqual(1,j.HoldsCompleted); Assert.AreEqual(1500,j.Score); Assert.AreEqual(0,j.HoldsBroken);
         }
 
+        [TestCase(.75, false)] [TestCase(.99, false)] [TestCase(1, true)]
+        public void SliderScoresExactlyTheForwardLengthAndCompletesImmediately(double fraction, bool complete)
+        {
+            var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f, approachSeconds: 1);
+            double start = map.BeatToSeconds(0);
+            Vector3 Point(double ratio) => map.WorldPosition(map.Notes[0], 4 * ratio, .7f);
+            judge.Step(start, At(Point(0)), Off);
+            judge.Step(start + .03, At(Point(fraction), false), Off);
+            Assert.AreEqual(complete ? 1 : 0, judge.HoldsCompleted);
+            judge.Step(start + .06, At(Point(0), false), Off);
+            judge.Step(start + .09, At(Point(fraction), false), Off);
+            Assert.AreEqual(complete ? 1 : 0, judge.HoldsCompleted);
+            if (complete) Assert.AreEqual(start + .03, judge.JudgementSeconds, 1e-8);
+        }
+
+        [Test] public void SweepingIntoHiddenFutureAndWaitingDoesNotBankCoverage()
+        {
+            var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f, approachSeconds: .12);
+            var start = map.BeatToSeconds(0);
+            judge.Step(start, At(map.WorldPosition(map.Notes[0], 0, .7f)), Off);
+            for (int frame = 1; frame <= 131; frame++)
+                judge.Step(start + frame * .01, At(map.WorldPosition(map.Notes[0], 4, .7f), false), Off);
+            Assert.AreEqual(1, judge.HoldsBroken);
+            Assert.AreEqual(0, judge.HoldsCompleted);
+        }
+
+        [TestCase(.29, true)] [TestCase(.31, false)]
+        public void SliderAllowsACatchUpStrokeOnlyUntilTheDeadline(double delay, bool complete)
+        {
+            var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f);
+            var head = map.WorldPosition(map.Notes[0], 0, .7f);
+            var tail = map.WorldPosition(map.Notes[0], 4, .7f);
+            judge.Step(map.BeatToSeconds(0), At(head), Off);
+            double finish = map.BeatToSeconds(4) + delay;
+            judge.Step(finish - .04, At(head, false), Off);
+            judge.Step(finish, At(tail, false), Off);
+            Assert.AreEqual(complete ? NoteState.Hit : NoteState.Miss, judge.States[0]);
+        }
+
+        [Test] public void HandSwitchTrackingLossAndResumeDoNotFillGaps()
+        {
+            var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f, approachSeconds: 1);
+            double start = map.BeatToSeconds(0);
+            Vector3 Point(double ratio) => map.WorldPosition(map.Notes[0], 4 * ratio, .7f);
+            judge.Step(start, At(Point(0)), Off);
+            judge.Step(start + .01, At(Point(.15)), Off);
+            judge.Step(start + .02, Off, At(Point(.4)));
+            judge.Step(start + .03, Off, At(Point(.5)));
+            judge.Step(start + .04, Off, Off);
+            judge.Step(start + .05, Off, At(Point(.7)));
+            judge.Step(start + .06, Off, new HandSample(true, Point(.95), Point(.95), 0));
+            judge.Step(start + .07, Off, At(Point(1)));
+            judge.Step(map.BeatToSeconds(4) + RhythmJudge.HoldGraceSeconds, Off, Off);
+            Assert.AreEqual(1, judge.HoldsBroken);
+        }
+
+        [Test] public void SkippedSliderSectionMustBeTracedBeforeTheTail()
+        {
+            var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f, approachSeconds: 1);
+            double start = map.BeatToSeconds(0);
+            Vector3 Point(double ratio) => map.WorldPosition(map.Notes[0], 4 * ratio, .7f);
+            judge.Step(start, At(Point(0)), Off);
+            judge.Step(start + .01, At(Point(.20)), Off);
+            judge.Step(start + .02, Off, At(Point(.25)));
+            judge.Step(start + .03, Off, At(Point(1)));
+            Assert.Zero(judge.HoldsCompleted);
+            Assert.AreEqual(NoteState.Holding, judge.States[0]);
+            judge.Step(start + .04, Off, At(Point(.19)));
+            judge.Step(start + .05, Off, At(Point(1)));
+            Assert.AreEqual(1, judge.HoldsCompleted);
+            Assert.IsTrue(judge.LastContactWasRight(0));
+        }
+
+        [TestCase(.2f, Judgement.HoldBreak)]
+        [TestCase(.3f, Judgement.HoldComplete)]
+        public void HoldJudgementThicknessControlsDistanceFromRibbon(float holdRadius, Judgement expected)
+        {
+            var map = Single(",\"hold\":[{\"t\":4,\"x\":0,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f, null, null, null, null, holdRadius);
+            var target = map.WorldPosition(map.Notes[0], map.Notes[0].Beat, .7f);
+
+            judge.Step(map.BeatToSeconds(map.Notes[0].Beat), At(target), Off);
+            double end = map.BeatToSeconds(map.Notes[0].EndBeat);
+            for (int frame = 1; frame <= 50; frame++)
+                judge.Step(map.BeatToSeconds(map.Notes[0].Beat) + frame * .02, At(target + Vector3.right * .25f), Off);
+            judge.Step(end + RhythmJudge.HoldGraceSeconds, Off, Off);
+
+            Assert.AreEqual(expected == Judgement.HoldComplete ? 1 : 0, judge.HoldsCompleted);
+            Assert.AreEqual(expected == Judgement.HoldBreak ? 1 : 0, judge.HoldsBroken);
+        }
+
+        [Test] public void StationaryHoldRequiresItsFullDuration()
+        {
+            var map = Single(",\"hold\":[{\"t\":4,\"x\":0,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f);
+            double startSeconds = map.BeatToSeconds(map.Notes[0].Beat);
+            double endSeconds = map.BeatToSeconds(map.Notes[0].EndBeat);
+            double step = (endSeconds - startSeconds) / 20;
+            var target = map.WorldPosition(map.Notes[0], map.Notes[0].Beat, .7f);
+
+            judge.Step(startSeconds, At(target), Off);
+            for (int index = 1; index <= 20; index++)
+            {
+                double seconds = index == 20 ? endSeconds : startSeconds + step * index;
+                judge.Step(seconds, At(target, false), Off);
+                if (index < 20)
+                {
+                    Assert.AreEqual(NoteState.Holding, judge.States[0]);
+                    Assert.AreEqual(0, judge.HoldsBroken);
+                }
+            }
+
+            Assert.AreEqual(NoteState.Hit, judge.States[0]);
+            Assert.AreEqual(1, judge.HoldsCompleted);
+            Assert.AreEqual(0, judge.HoldsBroken);
+        }
+
+        [Test] public void StationaryHoldReleasedAt75PercentBreaksAfterGrace()
+        {
+            var map = Single(",\"hold\":[{\"t\":4,\"x\":0,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f);
+            double startSeconds = map.BeatToSeconds(map.Notes[0].Beat);
+            double endSeconds = map.BeatToSeconds(map.Notes[0].EndBeat);
+            double step = (endSeconds - startSeconds) / 20;
+            var target = map.WorldPosition(map.Notes[0], map.Notes[0].Beat, .7f);
+
+            judge.Step(startSeconds, At(target), Off);
+            for (int index = 1; index <= 20; index++)
+            {
+                double seconds = index == 20 ? endSeconds : startSeconds + step * index;
+                judge.Step(seconds, index <= 15 ? At(target, false) : Off, Off);
+                if (index == 15)
+                {
+                    Assert.AreEqual(NoteState.Holding, judge.States[0]);
+                    Assert.AreEqual(0, judge.HoldsBroken);
+                }
+            }
+
+            Assert.AreEqual(NoteState.Holding, judge.States[0]);
+            judge.Step(endSeconds + RhythmJudge.HoldGraceSeconds, Off, Off);
+            Assert.AreEqual(NoteState.Miss, judge.States[0]);
+            Assert.AreEqual(0, judge.HoldsCompleted);
+            Assert.AreEqual(1, judge.HoldsBroken);
+        }
+
+        [Test] public void ShortHoldFinishesWhileHeadIsWaitingWithoutLosingContactOrHand()
+        {
+            var map = Single(",\"hold\":[{\"t\":0.08,\"x\":0,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f);
+            double beatTime = map.BeatToSeconds(0);
+            double tailTime = map.BeatToSeconds(map.Notes[0].EndBeat);
+            var target = Vector3.forward * .7f;
+            var events = new System.Collections.Generic.List<(Judgement Result, double Seconds, bool Right)>();
+            judge.Judged += (index, result) => events.Add((result, judge.JudgementSeconds, judge.LastContactWasRight(index)));
+            judge.Step(beatTime - .05, At(target), Off);
+            judge.Step(beatTime, Off, At(target, false));
+            judge.Step(tailTime, Off, At(target, false));
+            Assert.IsEmpty(events);
+            judge.Step(beatTime + .055, Off, Off);
+            CollectionAssert.AreEqual(new[] { (Judgement.Perfect, beatTime - .05, false), (Judgement.HoldComplete, tailTime, true) }, events);
+            Assert.AreEqual(1500, judge.Score);
+            Assert.AreEqual(NoteState.Hit, judge.States[0]);
+        }
+
         [Test] public void LostTrackingBreaksHoldAndCombo()
         {
             var m=Single(",\"hold\":[{\"t\":2,\"x\":0,\"y\":0}]");var j=new RhythmJudge(m,.7f);
             j.Step(.38,At(Vector3.forward*.7f),Off);j.Step(.52,Off,Off);
+            Assert.AreEqual(NoteState.Holding,j.States[0]);Assert.AreEqual(0,j.HoldsBroken);
+            j.Step(m.BeatToSeconds(m.Notes[0].EndBeat) + RhythmJudge.HoldGraceSeconds,Off,Off);
             Assert.AreEqual(1,j.HoldsBroken);Assert.AreEqual(0,j.Combo);Assert.AreEqual(0,j.HoldsCompleted);
         }
 
@@ -262,8 +684,8 @@ namespace Freeman.Tests
                 double seconds=frame*.01,beat=m.SecondsToBeat(seconds);var hands=new[]{Off,Off};
                 for(int h=0;h<2;h++)
                 {
-                    int index=Array.FindIndex(m.Notes,n=>n.RightHand==(h==1)&&n.Beat<=beat&&n.EndBeat>beat&&j.States[Array.IndexOf(m.Notes,n)]==NoteState.Holding);
-                    if(index<0) index=Array.FindIndex(m.Notes,n=>n.RightHand==(h==1)&&Math.Abs(m.BeatToSeconds(n.Beat)-seconds)<.006&&j.States[Array.IndexOf(m.Notes,n)]==NoteState.Pending);
+                    int index=Array.FindIndex(m.Notes,n=>n.RightHand==(h==1)&&n.Beat<=beat&&seconds<=m.BeatToSeconds(n.EndBeat)+.011&&j.States[Array.IndexOf(m.Notes,n)]==NoteState.Holding);
+                    if(index<0) index=Array.FindIndex(m.Notes,n=>n.RightHand==(h==1)&&Math.Abs(m.BeatToSeconds(n.Beat)-seconds)<.025&&j.States[Array.IndexOf(m.Notes,n)]==NoteState.Pending && seconds+1e-9>=m.BeatToSeconds(n.Beat));
                     if(index>=0)
                     {
                         var note = m.Notes[index];
@@ -301,7 +723,7 @@ namespace Freeman.Tests
             var m = Parse("[{\"t\":0,\"x\":0,\"y\":0,\"hold\":[{\"t\":4,\"x\":0,\"y\":0}]}]",
                 "[{\"t\":0,\"v\":1},{\"t\":8}]");
             var standing = new RhythmJudge(m,.7f); var walking = new RhythmJudge(m,.7f);
-            for(int i=0;i<=105;i++)
+            for(int i=0;i<=135;i++)
             {
                 double time=.38+i*.01,beat=m.SecondsToBeat(time);
                 standing.Step(time,At(Vector3.forward*.7f),Off);
@@ -424,7 +846,7 @@ namespace Freeman.Tests
                 double seconds=frame*.01,beat=m.SecondsToBeat(seconds); var hands=new[]{Off,Off};
                 for(int h=0;h<2;h++)
                 {
-                    int index=Array.FindIndex(m.Notes,n=>n.RightHand==(h==1)&&n.Beat<=beat&&n.EndBeat>beat&&judge.States[Array.IndexOf(m.Notes,n)]==NoteState.Holding);
+                    int index=Array.FindIndex(m.Notes,n=>n.RightHand==(h==1)&&n.Beat<=beat&&seconds<=m.BeatToSeconds(n.EndBeat)+.011&&judge.States[Array.IndexOf(m.Notes,n)]==NoteState.Holding);
                     if(index<0) index=Array.FindIndex(m.Notes,n=>n.RightHand==(h==1)&&Math.Abs(m.BeatToSeconds(n.Beat)-seconds)<.006&&judge.States[Array.IndexOf(m.Notes,n)]==NoteState.Pending);
                     if(index<0)continue;
                     var note=m.Notes[index]; var p=m.WorldPosition(note,beat,.7f);

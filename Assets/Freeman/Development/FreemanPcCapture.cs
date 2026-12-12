@@ -27,7 +27,6 @@ namespace Freeman.Editor
         RhythmGame game;
         XRInteractionSimulator simulator;
         AudioClip recordingTrack;
-        bool originalChartHands;
         XRSimulatedHMD hmd;
         Vector3 initialHeadPosition;
         Quaternion initialHeadRotation;
@@ -75,7 +74,6 @@ namespace Freeman.Editor
             game.songMetadata = song;
             game.beatmapJson = AssetDatabase.LoadAssetAtPath<TextAsset>(path);
             game.music = AssetDatabase.LoadAssetAtPath<AudioClip>(Path.Combine(folder, (string)metadata["music"]));
-            game.showChartHands = true;
             game.PlayThroughAudio = true;
         }
 
@@ -97,9 +95,8 @@ namespace Freeman.Editor
             if (game == null || simulator == null) throw new InvalidOperationException("Game and XRI simulator are required.");
             CacheVisuals();
             hmd = InputSystem.devices.OfType<XRSimulatedHMD>().Single();
-            originalChartHands = game.showChartHands;
             recordingTrack = RecordingHitTrack.Build(game.Map,game.tapHitSound,game.flickHitSound,game.hitSoundVolume,out double trackStart);
-            game.SetRecordingTrack(recordingTrack,trackStart); game.showChartHands = true;
+            game.SetRecordingTrack(recordingTrack,trackStart);
             initialHeadPosition = game.head.position; initialHeadRotation = game.head.rotation;
             previousHead = initialHeadPosition; minX = maxX = previousHead.x; minZ = maxZ = previousHead.z;
             simulatorEnabled = simulator.enabled; simulator.enabled = false;
@@ -402,7 +399,7 @@ namespace Freeman.Editor
                 "PC simulated input; runtime acceptance is NOT physical vibration verification. PICO device testing remains pending.\n");
             frameIntervals.Sort();
             File.WriteAllText(Path.Combine(directory,"frame-timing.txt"),$"Native {Width}x{Height}; MSAA 4; frames={frames}; averageFps={frames/lastFrame:F2}; maxGap={frameIntervals.LastOrDefault():F4}s; p99Gap={frameIntervals[(int)((frameIntervals.Count-1)*.99)]:F4}s");
-            File.WriteAllText(Path.Combine(directory,"capture-report.txt"), Status + $"\nSong={game.Map.Title} Chart={AssetDatabase.GetAssetPath(game.beatmapJson)} ChartHands={game.showChartHands} Music={game.music.name} ClipSeconds={game.music.length:F3}" + "\nFixed-frame Unity Play Mode camera capture; AUTOPLAY, simulated HMD only.\nAudio: live AudioListener output.\nAudio first block offset=" + (firstAudioDsp - captureDsp) + "\nSong audio starts=" + string.Join(",", songStarts));
+            File.WriteAllText(Path.Combine(directory,"capture-report.txt"), Status + $"\nSong={game.Map.Title} Chart={AssetDatabase.GetAssetPath(game.beatmapJson)} Music={game.music.name} ClipSeconds={game.music.length:F3}" + "\nFixed-frame Unity Play Mode camera capture; AUTOPLAY, simulated HMD only.\nAudio: live AudioListener output.\nAudio first block offset=" + (firstAudioDsp - captureDsp) + "\nSong audio starts=" + string.Join(",", songStarts));
             if(!timedOut && game.State == SessionState.Finished)
                 File.WriteAllText(Path.GetFullPath("Logs/Freeman/spatial-capture-latest.txt"),directory);
             Debug.Log(Status);
@@ -414,7 +411,7 @@ namespace Freeman.Editor
             recording = false; InputSystem.onBeforeUpdate -= Inject;
             if (recordingTrack != null)
             {
-                if (game != null) { game.SetRecordingTrack(null); game.showChartHands = originalChartHands; }
+                if (game != null) game.SetRecordingTrack(null);
                 Destroy(recordingTrack);
             }
             if(recordedJudge!=null)recordedJudge.Judged-=RecordJudgement;

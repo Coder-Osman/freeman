@@ -38,10 +38,10 @@ namespace Freeman.Tests
             Assert.AreEqual(1,RhythmNoteVisuals.Evaluate(0,.6,.57,animation,flick).Alpha);
         }
 
-        [Test] public void HoldRibbonHasTwiceTheRestingTargetStrokeAsInTheWebChart()
+        [Test] public void DefaultHoldRibbonThicknessMatchesOriginalSourceRatio()
         {
-            Assert.That(RhythmNoteVisuals.HoldRibbonWidth / RhythmNoteVisuals.TargetWidth,
-                Is.EqualTo(16f / 8f).Within(1e-6));
+            Assert.That(RhythmNoteVisuals.HoldRibbonWidthAt(RhythmNoteVisuals.TargetRadius), Is.EqualTo(.04875f).Within(1e-6));
+            Assert.That(RhythmNoteVisuals.HoldRibbonWidthAt(.13f), Is.EqualTo(.0975f).Within(1e-6));
         }
 
         [Test] public void OutlineThicknessAppliesRequestedBoostToSourceStrokeRatio()
@@ -54,12 +54,11 @@ namespace Freeman.Tests
         }
 
         [TestCase(.0325f,.5f)] [TestCase(.065f,1f)] [TestCase(.13f,2f)]
-        public void AdjustableRadiusScalesAllNoteStrokes(float radius,float expectedScale)
+        public void AdjustableRadiusScalesHeadStrokes(float radius,float expectedScale)
         {
             Assert.That(RhythmNoteVisuals.RadiusScale(radius),Is.EqualTo(expectedScale).Within(1e-6));
             Assert.That(RhythmNoteVisuals.TargetWidthAt(radius),Is.EqualTo(RhythmNoteVisuals.TargetWidth*expectedScale).Within(1e-6));
             Assert.That(RhythmNoteVisuals.ApproachWidthAt(radius),Is.EqualTo(RhythmNoteVisuals.ApproachWidth*expectedScale).Within(1e-6));
-            Assert.That(RhythmNoteVisuals.HoldRibbonWidthAt(radius),Is.EqualTo(RhythmNoteVisuals.HoldRibbonWidth*expectedScale).Within(1e-6));
         }
 
         [TestCase(false)] [TestCase(true)]

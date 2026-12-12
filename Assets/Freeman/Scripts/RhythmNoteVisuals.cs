@@ -24,6 +24,61 @@ namespace Freeman
         public static float TargetWidthAt(float radius) => TargetWidth * RadiusScale(radius);
         public static float ApproachWidthAt(float radius) => ApproachWidth * RadiusScale(radius);
         public static float HoldRibbonWidthAt(float radius) => HoldRibbonWidth * RadiusScale(radius);
+        internal sealed class Head
+        {
+            public readonly Transform Glyph;
+            readonly LineRenderer target, approach;
+            readonly Renderer dot;
+            readonly bool flick;
+            readonly Color color;
+            float radius;
+
+            public Head(Transform parent, Material material, bool flick, float radius)
+            {
+                this.flick = flick;
+                this.radius = radius;
+                color = material.GetColor("_BaseColor");
+                Glyph = new GameObject(flick ? "Flick silhouette" : "Tap circle").transform;
+                Glyph.SetParent(parent, false);
+                target = Shape("Hit target", Glyph, material, flick, TargetWidthAt(radius), radius);
+                approach = Shape("Shrinking approach", Glyph, material, flick, ApproachWidthAt(radius), radius);
+                if (flick) return;
+                var centre = RhythmStage.MakePrimitive("Tap centre", PrimitiveType.Sphere, material, Glyph);
+                centre.localScale = Vector3.one * (.012f * RadiusScale(radius));
+                dot = centre.GetComponent<Renderer>();
+            }
+
+            public void Resize(float value)
+            {
+                if (radius == value) return;
+                radius = value;
+                SetOutline(target, flick, radius);
+                SetOutline(approach, flick, radius);
+                approach.widthMultiplier = ApproachWidthAt(radius);
+                if (dot != null) dot.transform.localScale = Vector3.one * (.012f * RadiusScale(radius));
+            }
+
+            public void Draw(Frame frame, MaterialPropertyBlock properties)
+            {
+                Glyph.gameObject.SetActive(frame.Visible);
+                var tint = frame.White ? Color.white : color;
+                SetOpacity(target, tint, frame.Alpha, properties);
+                SetOpacity(approach, color, frame.Alpha, properties);
+                if (dot != null) SetOpacity(dot, tint, frame.Alpha, properties);
+                approach.enabled = frame.ApproachVisible;
+                approach.transform.localScale = Vector3.one * frame.ApproachScale;
+                target.widthMultiplier = TargetWidthAt(radius) * frame.WidthScale;
+            }
+        }
+
+        internal static void SetOpacity(Renderer renderer, Color color, float alpha, MaterialPropertyBlock properties)
+        {
+            color.a *= alpha;
+            properties.SetColor(BaseColor, color);
+            renderer.SetPropertyBlock(properties);
+        }
+
+        static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
 
         // Only judgement events start an exit. Song time also freezes it while paused.
         public struct Animation
@@ -166,13 +221,18 @@ namespace Freeman
             var line = obj.AddComponent<LineRenderer>(); line.sharedMaterial = material;
             line.useWorldSpace = false; line.loop = true;
             line.widthMultiplier = width; line.numCornerVertices = 5; line.numCapVertices = 3;
+            SetOutline(line, flick, radius);
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return line;
+        }
+
+        static void SetOutline(LineRenderer line, bool flick, float radius)
+        {
             var points = Outline(flick);
             // Scale both glyph types to the same readable target footprint.
             float scale = Mathf.Max(0, radius) / .1f;
             for(int i=0;i<points.Length;i++) points[i] *= scale;
             line.positionCount = points.Length; line.SetPositions(points);
-            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            return line;
         }
     }
 }

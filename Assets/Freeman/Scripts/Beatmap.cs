@@ -63,6 +63,7 @@ namespace Freeman
         public Note[] Notes { get; private set; }
         public double EndBeat { get; private set; }
         public double StartBeat { get; private set; }
+        public double? PreviewBeat { get; private set; }
         readonly List<TrailSegment> trail = new List<TrailSegment>();
 
         public double BeatToSeconds(double beat) => OffsetSeconds + beat * 60 / Bpm;
@@ -79,7 +80,8 @@ namespace Freeman
                 Bpm = Required(song, "bpm"),
                 OffsetSeconds = Required(song, "offset") / 1000,
                 ApproachSeconds = Required(chart, "ar") / 1000,
-                StartBeat = (double?)song["start"] ?? 0
+                StartBeat = (double?)song["start"] ?? 0,
+                PreviewBeat = OptionalNumber(song["preview"])
             };
             if (map.Bpm <= 0 || map.ApproachSeconds <= 0) throw new FormatException("BPM and approach duration must be positive.");
             map.BuildTrail(song, chart["trail"] as JArray ?? new JArray());
@@ -123,6 +125,13 @@ namespace Freeman
             double value = (double)token;
             if (double.IsNaN(value) || double.IsInfinity(value)) throw new FormatException("Non-finite field: " + key);
             return value;
+        }
+
+        static double? OptionalNumber(JToken token)
+        {
+            if (token?.Type != JTokenType.Integer && token?.Type != JTokenType.Float) return null;
+            double value = (double)token;
+            return double.IsNaN(value) || double.IsInfinity(value) ? null : value;
         }
 
         void BuildTrail(JObject song, JArray nodes)
@@ -184,8 +193,11 @@ namespace Freeman
                     Direction(TrailAt(b.Beat).Heading + b.Yaw, b.Pitch), (float)((t - a.Beat) / (b.Beat - a.Beat)));
                 stamp = TrailAt(t);
             }
-            return direction * reach + new Vector3((float)stamp.Y, 0, (float)stamp.X) * (stride ?? reach);
+            return TargetPosition(new Vector3((float)stamp.Y, 0, (float)stamp.X), direction, stride ?? reach, reach);
         }
+
+        internal static Vector3 TargetPosition(Vector3 trailCells, Vector3 direction, float stride, float reach) =>
+            trailCells * stride + direction * reach;
 
         public Bounds HorizontalFootprint(float stride, float reach, double firstBeat)
         {

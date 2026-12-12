@@ -4,6 +4,7 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.UI;
 using UnityEngine.TestTools;
 
 namespace Freeman.Tests
@@ -13,18 +14,24 @@ namespace Freeman.Tests
         const string StepPreference = "Freeman.Room.StepCentimetres";
         const string ReachPreference = "Freeman.Room.ReachCentimetres";
         const string NoteRadiusPreference = "Freeman.Room.NoteRadiusMillimetres";
+        const string NoteHeightPreference = "Freeman.Room.NoteHeightOffsetCentimetres";
+        const string VibrationPreference = "Freeman.Room.VibrationPercent";
+        int? previousVibration;
         const string RealityBackgroundPreference = "Freeman.Room.RealityBackground";
         const string ScrollSpeedPreference = "Freeman.Room.ScrollSpeedTenths";
         const string PredictionPreference = "Freeman.Room.TapPredictionCentiseconds";
         const string FlickThicknessPreference = "Freeman.Room.FlickThicknessCentimetres";
+        const string HoldThicknessPreference = "Freeman.Room.HoldThicknessCentimetres";
         const string FlickAnglePreference = "Freeman.Room.FlickDirectionToleranceDegrees";
-        int? previousScrollSpeed, previousPrediction, previousFlickThickness, previousFlickAngle;
+        int? previousScrollSpeed, previousPrediction, previousFlickThickness, previousHoldThickness, previousFlickAngle, previousNoteHeight;
         bool hadStepPreference, hadReachPreference, hadNoteRadiusPreference, hadRealityBackgroundPreference;
         int previousStep, previousReach, previousNoteRadius, previousRealityBackground;
 
         [SetUp]
         public void SetRoomSettingDefaults()
         {
+            previousVibration = PlayerPrefs.HasKey(VibrationPreference) ? PlayerPrefs.GetInt(VibrationPreference) : (int?)null;
+            PlayerPrefs.DeleteKey(VibrationPreference);
             hadStepPreference = PlayerPrefs.HasKey(StepPreference);
             hadReachPreference = PlayerPrefs.HasKey(ReachPreference);
             hadNoteRadiusPreference = PlayerPrefs.HasKey(NoteRadiusPreference);
@@ -40,9 +47,13 @@ namespace Freeman.Tests
             previousScrollSpeed = PlayerPrefs.HasKey(ScrollSpeedPreference) ? PlayerPrefs.GetInt(ScrollSpeedPreference) : (int?)null;
             previousPrediction = PlayerPrefs.HasKey(PredictionPreference) ? PlayerPrefs.GetInt(PredictionPreference) : (int?)null;
             previousFlickThickness = PlayerPrefs.HasKey(FlickThicknessPreference) ? PlayerPrefs.GetInt(FlickThicknessPreference) : (int?)null;
+            previousHoldThickness = PlayerPrefs.HasKey(HoldThicknessPreference) ? PlayerPrefs.GetInt(HoldThicknessPreference) : (int?)null;
             previousFlickAngle = PlayerPrefs.HasKey(FlickAnglePreference) ? PlayerPrefs.GetInt(FlickAnglePreference) : (int?)null;
+            previousNoteHeight = PlayerPrefs.HasKey(NoteHeightPreference) ? PlayerPrefs.GetInt(NoteHeightPreference) : (int?)null;
+            PlayerPrefs.DeleteKey(NoteHeightPreference);
             PlayerPrefs.DeleteKey(ScrollSpeedPreference);
             PlayerPrefs.DeleteKey(PredictionPreference);
+            PlayerPrefs.DeleteKey(HoldThicknessPreference);
             PlayerPrefs.SetInt(FlickThicknessPreference, 25);
             PlayerPrefs.SetInt(FlickAnglePreference, 60);
         }
@@ -50,6 +61,8 @@ namespace Freeman.Tests
         [TearDown]
         public void RestoreRoomSettings()
         {
+            if (previousVibration.HasValue) PlayerPrefs.SetInt(VibrationPreference, previousVibration.Value);
+            else PlayerPrefs.DeleteKey(VibrationPreference);
             if (hadStepPreference) PlayerPrefs.SetInt(StepPreference, previousStep);
             else PlayerPrefs.DeleteKey(StepPreference);
             if (hadReachPreference) PlayerPrefs.SetInt(ReachPreference, previousReach);
@@ -64,8 +77,12 @@ namespace Freeman.Tests
             else PlayerPrefs.DeleteKey(PredictionPreference);
             if (previousFlickThickness.HasValue) PlayerPrefs.SetInt(FlickThicknessPreference, previousFlickThickness.Value);
             else PlayerPrefs.DeleteKey(FlickThicknessPreference);
+            if (previousHoldThickness.HasValue) PlayerPrefs.SetInt(HoldThicknessPreference, previousHoldThickness.Value);
+            else PlayerPrefs.DeleteKey(HoldThicknessPreference);
             if (previousFlickAngle.HasValue) PlayerPrefs.SetInt(FlickAnglePreference, previousFlickAngle.Value);
             else PlayerPrefs.DeleteKey(FlickAnglePreference);
+            if (previousNoteHeight.HasValue) PlayerPrefs.SetInt(NoteHeightPreference, previousNoteHeight.Value);
+            else PlayerPrefs.DeleteKey(NoteHeightPreference);
             PlayerPrefs.Save();
         }
 
@@ -92,19 +109,65 @@ namespace Freeman.Tests
         }
 
         [Test]
-        public void ThreeCornersDefineARotatedRectangleWithoutFacingInput()
+        public void HoldThicknessPreferenceControlsJudgementRadiusNotRibbonWidth()
         {
-            var first = new Vector3(2, .2f, -3);
+            PlayerPrefs.SetInt(HoldThicknessPreference, 31);
+            var room = typeof(RhythmRoomArea).Assembly.GetType("Freeman.RhythmRoom");
+            var holdJudgementRadius = room.GetProperty("HoldJudgementRadius", BindingFlags.Static | BindingFlags.NonPublic);
+
+            Assert.That((float)holdJudgementRadius.GetValue(null), Is.EqualTo(.31f).Within(.00001f));
+            Assert.That(RhythmNoteVisuals.HoldRibbonWidthAt(RhythmNoteVisuals.TargetRadius), Is.EqualTo(.04875f).Within(.00001f));
+        }
+
+        [TestCase("Gekkou", "freedom", 179, 57.5769230769)]
+        [TestCase("UmiyuriKaiteitan", "constraint", 238, 61.5)]
+        [TestCase("UmiyuriKaiteitan", "freedom", 238, 61.5)]
+        [TestCase("Meinichi", "debug", 222, 54.6636774194)]
+        public void BundledPreviewUsesTheSourceBeatAndSongOffset(string song, string chart, double beat, double seconds)
+        {
+            var map = Load(song, chart);
+            Assert.That(map.PreviewBeat, Is.EqualTo(beat));
+            Assert.That(map.BeatToSeconds(map.PreviewBeat.Value), Is.EqualTo(seconds).Within(.000001));
+        }
+
+        [TestCase("")]
+        [TestCase(",\"preview\":null")]
+        [TestCase(",\"preview\":\"not a beat\"")]
+        public void InvalidOrMissingPreviewDoesNotPreventChartLoading(string optionalPreview)
+        {
+            var map = Beatmap.Parse("{\"bpm\":120,\"offset\":0" + optionalPreview + "}",
+                "{\"ar\":1000,\"notes\":[{\"t\":1,\"x\":0,\"y\":0}]}");
+            Assert.That(map.PreviewBeat, Is.Null);
+            Assert.That(map.Notes.Length, Is.EqualTo(1));
+        }
+
+        [TestCase(0, 1, 2)] [TestCase(0, 2, 1)]
+        [TestCase(1, 0, 2)] [TestCase(1, 2, 0)]
+        [TestCase(2, 0, 1)] [TestCase(2, 1, 0)]
+        public void ThreeCornersDefineTheSameRotatedRectangleInAnyOrder(int first, int second, int third)
+        {
+            var lowerLeft = new Vector3(2, .2f, -3);
             var rotation = Quaternion.Euler(0, 51, 0);
-            var second = first + rotation * new Vector3(6, 0, 0);
-            var third = first + rotation * new Vector3(0, 0, 4);
-            Assert.That(RhythmRoomArea.TryMeasure(first, second, third, out var measured), Is.True);
-            Assert.That(RhythmRoomArea.TryMeasure(first, third, second, out var swapped), Is.True);
+            var lowerRight = lowerLeft + rotation * new Vector3(6, 0, 0);
+            var upperRight = lowerLeft + rotation * new Vector3(6, 0, 4);
+            var corners = new[] { lowerLeft, lowerRight, upperRight };
+            Assert.That(RhythmRoomArea.TryMeasure(corners[first], corners[second], corners[third], out var measured), Is.True);
             Assert.That(Mathf.Min(measured.Area.width, measured.Area.height), Is.EqualTo(4).Within(.0001));
             Assert.That(Mathf.Max(measured.Area.width, measured.Area.height), Is.EqualTo(6).Within(.0001));
-            Assert.That(Vector3.Distance(measured.ToWorld(measured.Area.center), swapped.ToWorld(swapped.Area.center)), Is.LessThan(.0001));
-            Assert.That(RhythmRoomArea.TryMeasure(first, second, first + rotation * new Vector3(1, 0, 2), out _), Is.False);
-            Assert.That(RhythmRoomArea.TryMeasure(first, second, first + rotation * new Vector3(0, 0, 1), out _), Is.False);
+            var upperLeft = lowerLeft + upperRight - lowerRight;
+            var missingCorner = measured.ToRoom(upperLeft);
+            Assert.That(Mathf.Min(Mathf.Abs(missingCorner.x - measured.Area.xMin), Mathf.Abs(missingCorner.x - measured.Area.xMax)),
+                Is.LessThan(.0001f));
+            Assert.That(Mathf.Min(Mathf.Abs(missingCorner.y - measured.Area.yMin), Mathf.Abs(missingCorner.y - measured.Area.yMax)),
+                Is.LessThan(.0001f));
+            Assert.That(Vector3.Distance(measured.ToWorld(measured.Area.center), (lowerLeft + upperRight) / 2), Is.LessThan(.0001f));
+        }
+
+        [TestCase(3f, 5.2f)] [TestCase(0f, 1f)] [TestCase(3f, 0f)] [TestCase(6f, 0f)]
+        public void CalibrationRejectsTrianglesWithoutTwoUsablePerpendicularSides(float horizontal, float depth)
+        {
+            Assert.That(RhythmRoomArea.TryMeasure(Vector3.zero, new Vector3(6, 0, 0),
+                new Vector3(horizontal, 0, depth), out _), Is.False);
         }
 
         [Test]
@@ -115,11 +178,22 @@ namespace Freeman.Tests
             var facing = Quaternion.Euler(0, 90, 0);
             var eye = room.ToWorld(anchor, 1.6f);
             var posterDirection = room.Rotation * (facing * Vector3.forward);
-            Assert.That(room.CanStart(eye, posterDirection, anchor, facing), Is.True);
-            Assert.That(room.CanStart(eye, -posterDirection, anchor, facing), Is.False);
-            Assert.That(room.CanStart(eye - posterDirection, posterDirection, anchor, facing), Is.False);
-            var outsideAnchor = new Vector2(room.Interior.xMin - .2f, 2);
-            Assert.That(room.CanStart(room.ToWorld(outsideAnchor, 1.6f), posterDirection, outsideAnchor, facing), Is.False);
+            var poster = new GameObject("Test poster", typeof(RectTransform)).GetComponent<RectTransform>();
+            try
+            {
+                poster.SetPositionAndRotation(eye + posterDirection * RhythmRoomArea.PosterDistance, room.Rotation * facing);
+                poster.sizeDelta = new Vector2(.56f, .8f);
+                Assert.That(room.CanStart(eye, posterDirection, anchor, poster), Is.True);
+                foreach (var offset in new[] { poster.up * .41f, -poster.up * .41f, poster.right * .29f })
+                    Assert.That(room.CanStart(eye, (poster.position + offset - eye).normalized, anchor, poster), Is.False);
+                Assert.That(room.CanPreview(eye, anchor), Is.True);
+                Assert.That(room.CanStart(eye, -posterDirection, anchor, poster), Is.False);
+                Assert.That(room.CanStart(eye - posterDirection, posterDirection, anchor, poster), Is.False);
+                Assert.That(room.CanPreview(eye - posterDirection, anchor), Is.False);
+                var outsideAnchor = new Vector2(room.Interior.xMin - .2f, 2);
+                Assert.That(room.CanStart(room.ToWorld(outsideAnchor, 1.6f), posterDirection, outsideAnchor, poster), Is.False);
+            }
+            finally { Object.DestroyImmediate(poster.gameObject); }
         }
 
         [Test]
@@ -132,6 +206,22 @@ namespace Freeman.Tests
             Assert.That(room.TryFitAnchor(footprint, preferred, Vector2.zero, out var anchor), Is.True);
             Assert.That(anchor, Is.EqualTo(new Vector2(room.Area.xMax - .1f, room.Area.yMax - .1f)));
             Assert.That(room.Fits(RhythmRoomArea.Translate(footprint, anchor)), Is.True);
+        }
+
+        [TestCase(1f, 1.2f)]
+        [TestCase(.4f, .5656854f)]
+        public void OverlappingSongStartsSeparateWithinTheirOwnAnchorBounds(float span, float expectedDistance)
+        {
+            var firstBounds = Rect.MinMaxRect(-span, -span, 0, 0);
+            var secondBounds = Rect.MinMaxRect(0, 0, 0, 0);
+            var separate = typeof(RhythmRoomArea).GetMethod("SeparateAnchors", BindingFlags.Static | BindingFlags.NonPublic);
+            var args = new object[] { (firstBounds.min, firstBounds.max), (secondBounds.min, secondBounds.max), 1.2f, Vector2.zero, Vector2.zero };
+            separate.Invoke(null, args);
+            var first = (Vector2)args[3];
+            var second = (Vector2)args[4];
+            Assert.That(RhythmRoomArea.Contains(firstBounds, first), Is.True);
+            Assert.That(second, Is.EqualTo(Vector2.zero));
+            Assert.That(Vector2.Distance(first, second), Is.EqualTo(expectedDistance).Within(.0001f));
         }
 
         [TestCase("Gekkou", "freedom")]
@@ -165,6 +255,8 @@ namespace Freeman.Tests
             const float stride = .55f, reach = 1.05f;
             var footprint = RhythmRoomArea.Footprint(map, stride, reach, 2);
             var origin = map.TrailPosition(map.StartBeat, stride);
+            Assert.That(RhythmRoomArea.Contains(footprint, -RhythmRoomArea.Horizontal(origin)), Is.True);
+            Assert.That(RhythmRoomArea.Contains(footprint, Vector2.one * (7 * stride) - RhythmRoomArea.Horizontal(origin)), Is.True);
             foreach (var note in map.Notes)
             {
                 int steps = Mathf.Max(1, Mathf.CeilToInt((float)(note.EndBeat - note.Beat) * 64));
@@ -245,22 +337,21 @@ namespace Freeman.Tests
             Assert.That(status.text, Does.Not.Contain("Not enough room"));
 
             game.head.SetPositionAndRotation(new Vector3(.05f, 1.65f, .05f), Quaternion.identity);
-            Tick(back: true);
-            Assert.That(status.text, Does.Contain("Step (all songs)"));
-            Assert.That(status.text, Does.Contain("Reach (all songs)"));
-            Assert.That(status.text, Does.Contain("Note radius (all songs)"));
-            Assert.That(status.text, Does.Contain("Background (global)"));
-            Tick(stick: Vector2.down); Tick();
-            Tick(stick: Vector2.down); Tick();
             Tick(stick: Vector2.right); Tick();
-            Assert.That(status.text, Does.Contain("7.0 cm"));
-            Assert.That(PlayerPrefs.GetInt(NoteRadiusPreference), Is.EqualTo(70));
-            Tick(stick: Vector2.up); Tick();
-            Tick(stick: Vector2.up); Tick();
-            for (int index = 0; index < 4; index++)
-            {
-                Tick(stick: Vector2.down); Tick();
-            }
+            Assert.That(status.text, Does.Not.Contain("Note radius"));
+            Tick(back: true);
+            Assert.That(status.text.Split('\n'), Has.Length.EqualTo(12));
+            Assert.That(status.text, Does.Contain("> Step (all songs)"));
+            Tick();
+            for (int index = 0; index < 5; index++) { Tick(stick: Vector2.down); Tick(); }
+            Assert.That(status.text, Does.Contain("> Vibration strength   100%"));
+            for (int index = 0; index < 11; index++) { Tick(stick: Vector2.left); Tick(); }
+            Assert.That(game.hitFeedbackSettings.masterStrength, Is.Zero);
+            Assert.That(PlayerPrefs.GetInt(VibrationPreference, -1), Is.Zero);
+            Tick(stick: Vector2.down); Tick();
+            Assert.That(status.text, Does.Contain("> Tap prediction ray"));
+            Assert.That(status.text, Does.Contain("Background (global)"));
+            Tick(); Tick(stick: Vector2.down); Tick();
             Assert.That(status.text, Does.Contain("BLACK GRID"));
             Tick(stick: Vector2.right); Tick();
             Assert.That(status.text, Does.Contain("REALITY"));
@@ -268,10 +359,6 @@ namespace Freeman.Tests
             Tick(stick: Vector2.right); Tick();
             Assert.That(status.text, Does.Contain("BLACK GRID"));
             Assert.That(PlayerPrefs.GetInt(RealityBackgroundPreference), Is.EqualTo(0));
-            Tick(stick: Vector2.down); Tick();
-            Assert.That(status.text, Does.Contain("> Scroll speed (all songs)   1.0x"));
-            for (int index = 0; index < 7; index++) { Tick(stick: Vector2.left); Tick(); }
-            Assert.That(PlayerPrefs.GetInt(ScrollSpeedPreference), Is.EqualTo(5));
             Tick(stick: Vector2.down); Tick();
             Assert.That(status.text, Does.Contain("> Tap prediction k (all songs)   0.25 s"));
             for (int index = 0; index < 26; index++) { Tick(stick: Vector2.left); Tick(); }
@@ -282,14 +369,73 @@ namespace Freeman.Tests
             Assert.That(status.text, Does.Contain("> Flick thickness (all songs)   26 cm"));
             Assert.That(PlayerPrefs.GetInt(FlickThicknessPreference), Is.EqualTo(26));
             Tick(stick: Vector2.down); Tick();
+            Assert.That(status.text, Does.Contain("> Hold judgement thickness (all songs)   18 cm"));
+            Tick(stick: Vector2.right); Tick();
+            Assert.That(status.text, Does.Contain("> Hold judgement thickness (all songs)   19 cm"));
+            Assert.That(PlayerPrefs.GetInt(HoldThicknessPreference), Is.EqualTo(19));
+            Tick(stick: Vector2.down); Tick();
             Assert.That(status.text, Does.Contain("> Flick direction tolerance (all songs)   60°"));
             Tick(stick: Vector2.right); Tick();
             Assert.That(status.text, Does.Contain("> Flick direction tolerance (all songs)   65°"));
             Assert.That(PlayerPrefs.GetInt(FlickAnglePreference), Is.EqualTo(65));
-            Tick(stick: Vector2.up); Tick();
-            Tick(stick: Vector2.up); Tick();
-            Tick(stick: Vector2.up); Tick();
-            Tick(stick: Vector2.up); Tick();
+            Tick(back: true);
+
+            var poster = hall.Find("UMIYURI KAITEITAN poster");
+            void FacePoster()
+            {
+                var start = poster.position - poster.forward * RhythmRoomArea.PosterDistance;
+                game.head.SetPositionAndRotation(new Vector3(start.x, 1.65f, start.z), poster.rotation);
+                Tick();
+            }
+            FacePoster();
+            Assert.That(status.text, Does.Contain("Note radius").And.Contain("Vibration strength"));
+            Tick(back: true);
+            Tick(stick: Vector2.right);
+            Assert.That(PlayerPrefs.GetInt(StepPreference), Is.EqualTo(14));
+            Assert.That(status.text.Split('\n'), Has.Length.EqualTo(12));
+            Assert.That(status.text, Does.StartWith("> Step (all songs)"));
+            Assert.That(status.text, Does.Contain("Reach (all songs)").And.Contain("Note radius (all songs)"));
+            Assert.That(status.text, Does.Contain("1.00 s fade-in").And.Contain("Tap prediction"));
+            Assert.That(hall.gameObject.activeSelf, Is.True);
+            var previewField = room.GetType().GetField("preview", privateField);
+            Transform PreviewRoot() => (Transform)previewField.FieldType.GetProperty("Root").GetValue(previewField.GetValue(room));
+            var previewRoot = PreviewRoot();
+            Assert.That(previewRoot.gameObject.activeInHierarchy, Is.False);
+            Assert.That(Vector3.Dot(previewRoot.forward, -poster.forward), Is.EqualTo(1).Within(.0001f));
+            var leftTap = previewRoot.Find("Corner 0 Tap 0");
+            var rightTap = previewRoot.Find("Corner 1 Tap 0");
+            var initial = rightTap.localPosition;
+            var fixedOrigin = previewRoot.position;
+            Tick(); Tick(stick: Vector2.left); Tick();
+            Assert.That(rightTap.localPosition.z, Is.EqualTo(initial.z - .025f).Within(.0001f));
+            Assert.That(leftTap.localPosition.x, Is.EqualTo(-rightTap.localPosition.x).Within(.0001f));
+            Tick(stick: Vector2.down); Tick();
+            var beforeReach = rightTap.localPosition;
+            Tick(stick: Vector2.right); Tick();
+            Assert.That(Vector3.Distance(rightTap.localPosition, beforeReach + rightTap.localRotation * Vector3.forward * .05f), Is.LessThan(.0001f));
+            Tick(stick: Vector2.down); Tick();
+            Tick(stick: Vector2.right); Tick();
+            Assert.That(status.text, Does.Contain("7.0 cm"));
+            Assert.That(PlayerPrefs.GetInt(NoteRadiusPreference), Is.EqualTo(70));
+            Assert.That(PlayerPrefs.GetInt(HoldThicknessPreference), Is.EqualTo(19));
+            Assert.That(rightTap.Find("Hit target").GetComponent<LineRenderer>().GetPosition(0).magnitude, Is.EqualTo(.07f).Within(.0001f));
+            Tick(stick: Vector2.down); Tick();
+            Assert.That(status.text, Does.Contain("> Scroll speed (all songs)   1.0x"));
+            for (int index = 0; index < 7; index++) { Tick(stick: Vector2.left); Tick(); }
+            Assert.That(PlayerPrefs.GetInt(ScrollSpeedPreference), Is.EqualTo(5));
+            Assert.That(status.text, Does.Contain("2.00 s fade-in"));
+            Tick(stick: Vector2.down); Tick();
+            Assert.That(status.text, Does.Contain("> Note height (all songs)   -15 cm"));
+            var sphere = previewRoot.Find("Reach sphere");
+            Assert.That(sphere.position.y, Is.EqualTo(1.45f).Within(.0001f));
+            Tick(stick: Vector2.right); Tick();
+            Assert.That(status.text, Does.Contain("> Note height (all songs)   -10 cm"));
+            Assert.That(sphere.position.y, Is.EqualTo(1.50f).Within(.0001f));
+            for (int index = 0; index < 13; index++) { Tick(stick: Vector2.right); Tick(); }
+            Assert.That(PlayerPrefs.GetInt(NoteHeightPreference), Is.EqualTo(50));
+            for (int index = 0; index < 21; index++) { Tick(stick: Vector2.left); Tick(); }
+            Assert.That(status.text, Does.Contain("> Note height (all songs)   -50 cm"));
+            Assert.That(PlayerPrefs.GetInt(NoteHeightPreference), Is.EqualTo(-50));
             for (int index = 0; index < 4; index++)
             {
                 Tick(stick: Vector2.up); Tick();
@@ -300,7 +446,135 @@ namespace Freeman.Tests
                 Tick();
             }
             Assert.That(status.text, Does.Contain("0.00 m/cell"));
+            game.head.rotation = Quaternion.LookRotation(-poster.forward);
+            game.head.position += game.head.right * .2f;
+            Tick();
+            Assert.That(previewRoot.gameObject.activeInHierarchy, Is.True);
+            Assert.That(previewRoot.position, Is.EqualTo(fixedOrigin));
+            var marker = previewRoot.Find("Player floor position");
+            Assert.That(Vector2.Distance(RhythmRoomArea.Horizontal(marker.position), RhythmRoomArea.Horizontal(game.head.position)), Is.LessThan(.0001f));
+            Assert.That(marker.position.y, Is.InRange(.01f, .02f));
+            Tick(confirm: true);
+            Assert.That(hall.gameObject.activeSelf, Is.True);
+            Assert.That(game.State, Is.EqualTo(SessionState.Ready));
+            game.head.position = new Vector3(9, 1.65f, 9);
+            Tick();
+            Assert.That(previewRoot.gameObject.activeSelf, Is.False);
+            FacePoster();
+            Tick(back: true);
+            var preview = previewField.GetValue(room);
+            previewRoot = PreviewRoot();
+            VerifyTapPreviewCycle(preview, previewRoot, game);
+            Tick(back: true);
+            FacePoster();
+            Tick(back: true); Tick();
+            for (int index = 0; index < 11; index++) { Tick(stick: Vector2.down); Tick(); }
+            Assert.That(status.text, Does.Contain("> Flick direction tolerance"));
+            Assert.That(status.text, Does.Not.Contain("difficulty"));
+            Tick(back: true);
+            FacePoster();
+            var difficultyOptions = hall.Find("UMIYURI KAITEITAN poster/Difficulty options");
+            Assert.That(difficultyOptions.gameObject.activeSelf, Is.True);
+            var constraint = difficultyOptions.Find("Difficulty 6");
+            var freedom = difficultyOptions.Find("Difficulty 13");
+            Assert.That(constraint.GetComponent<Outline>().enabled, Is.True);
+            Assert.That(freedom.GetComponent<Outline>().enabled, Is.False);
+            var fixedPoster = poster.position;
+            var songBeacon = hall.parent.Find("UMIYURI KAITEITAN position beacon");
+            var fixedBeacon = songBeacon.position;
+            var focusFrame = poster.Find("Focus frame").gameObject;
+            Tick(stick: Vector2.up);
+            Tick();
+            Assert.That(constraint.GetComponent<Outline>().enabled, Is.True);
+            Tick(stick: Vector2.right);
+            Assert.That(status.text, Does.Contain("1.33 s fade-in"));
+            Assert.That(constraint.GetComponent<Outline>().enabled, Is.False);
+            Assert.That(freedom.GetComponent<Outline>().enabled, Is.True);
+            Assert.That(poster.position, Is.EqualTo(fixedPoster));
+            Assert.That(songBeacon.position, Is.EqualTo(fixedBeacon));
+            Assert.That(focusFrame.activeInHierarchy, Is.True);
+            Tick(); Tick(stick: Vector2.left); Tick();
+            Assert.That(constraint.GetComponent<Outline>().enabled, Is.True);
+            Tick(stick: Vector2.right); Tick(); Tick(back: true);
+            Assert.That(status.text, Does.StartWith("> Step (all songs)"));
+            Assert.That(status.text, Does.Contain("1.33 s fade-in"));
             yield return new ExitPlayMode();
+        }
+
+        static void VerifyTapPreviewCycle(object preview, Transform root, RhythmGame game)
+        {
+            var render = preview.GetType().GetMethod("Render");
+            void At(double seconds) => render.Invoke(preview, new object[] { seconds, game.head });
+            var block = new MaterialPropertyBlock();
+            float Alpha(Transform tap)
+            {
+                tap.Find("Hit target").GetComponent<Renderer>().GetPropertyBlock(block);
+                return block.GetColor("_BaseColor").a;
+            }
+            var left = root.Find("Corner 0 Tap 0");
+            var right = root.Find("Corner 1 Tap 0");
+            var lowerRight = root.Find("Corner 2 Tap 0");
+            var lowerLeft = root.Find("Corner 3 Tap 0");
+            var sphere = root.Find("Reach sphere");
+            var grid = sphere.GetComponentsInChildren<LineRenderer>(true);
+            Assert.That(grid.Length, Is.EqualTo(11));
+            Assert.That((right.localPosition - left.localPosition).magnitude,
+                Is.EqualTo((left.localPosition - lowerLeft.localPosition).magnitude).Within(.0001f));
+            Assert.That(Vector3.Distance(right.localPosition - left.localPosition, lowerRight.localPosition - lowerLeft.localPosition), Is.LessThan(.0001f));
+            foreach (var corner in new[] { left, right, lowerLeft, lowerRight })
+                Assert.That(Vector3.Distance(corner.position, sphere.position), Is.EqualTo(sphere.localScale.x).Within(.0001f));
+            int objects = root.childCount;
+            var originalRotation = game.head.rotation;
+            game.head.rotation = Quaternion.LookRotation(root.right);
+            At(0);
+            Assert.That(root.gameObject.activeInHierarchy, Is.False);
+            game.head.rotation = Quaternion.LookRotation(root.forward);
+            At(0);
+            Assert.That(root.gameObject.activeInHierarchy, Is.True);
+            grid[0].GetPropertyBlock(block);
+            Assert.That(block.GetColor("_BaseColor").a, Is.Zero);
+            Assert.That(Alpha(left), Is.Zero);
+            foreach (var corner in new[] { right, lowerRight, lowerLeft }) Assert.That(corner.gameObject.activeSelf, Is.False);
+            game.leftController.position = left.position;
+            game.rightController.position = right.position;
+            At(1);
+            Assert.That(Alpha(left), Is.EqualTo(.5f).Within(.0001f));
+            grid[0].GetPropertyBlock(block);
+            Assert.That(block.GetColor("_BaseColor").a, Is.EqualTo(.14f).Within(.0001f));
+            Assert.That(right.gameObject.activeSelf, Is.False);
+            At(1.5);
+            Assert.That(right.gameObject.activeInHierarchy, Is.True);
+            Assert.That(Alpha(right), Is.Zero);
+            Assert.That(Alpha(left), Is.GreaterThan(.5f));
+            At(2.1);
+            Assert.That(Alpha(left), Is.EqualTo(.5f).Within(.0001f));
+            At(2.21);
+            Assert.That(left.gameObject.activeSelf, Is.False);
+            Assert.That(Alpha(right), Is.GreaterThan(0));
+            Assert.That(lowerRight.gameObject.activeSelf, Is.False);
+            At(3);
+            Assert.That(lowerRight.gameObject.activeSelf, Is.True);
+            Assert.That(lowerLeft.gameObject.activeSelf, Is.False);
+            At(4.5);
+            Assert.That(lowerLeft.gameObject.activeSelf, Is.True);
+            Assert.That(left.gameObject.activeSelf, Is.False);
+            At(6);
+            Assert.That(left.gameObject.activeSelf, Is.True);
+            Assert.That(Alpha(left), Is.Zero);
+            game.head.rotation = Quaternion.LookRotation(-root.forward);
+            At(7);
+            Assert.That(sphere.gameObject.activeInHierarchy || left.gameObject.activeInHierarchy, Is.False);
+            game.head.rotation = Quaternion.LookRotation(root.forward);
+            At(33);
+            Assert.That(left.gameObject.activeInHierarchy, Is.True);
+            Assert.That(Alpha(left), Is.Zero);
+            foreach (var corner in new[] { right, lowerRight, lowerLeft }) Assert.That(corner.gameObject.activeSelf, Is.False);
+            game.head.rotation = originalRotation;
+            Assert.That(root.childCount, Is.EqualTo(objects));
+            Assert.That(game.Judge, Is.Null);
+            Assert.That(game.HitFeedback, Is.Null);
+            Assert.That(root.GetComponentsInChildren<AudioSource>(true), Is.Empty);
+            foreach (var collider in root.GetComponentsInChildren<Collider>(true)) Assert.That(collider.enabled, Is.False);
         }
 
         [UnityTest]
@@ -308,6 +582,12 @@ namespace Freeman.Tests
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             yield return new EnterPlayMode();
+            VerifyRoomFlow();
+            yield return new ExitPlayMode();
+        }
+
+        static void VerifyRoomFlow()
+        {
             var owner = new GameObject("Room test");
             owner.SetActive(false);
             var game = owner.AddComponent<RhythmGame>();
@@ -338,36 +618,90 @@ namespace Freeman.Tests
             Tick(confirm: true);
             game.head.position += new Vector3(20, 0, 0);
             Tick(confirm: true);
-            game.head.position = new Vector3(0, 1.65f, 20);
+            game.head.position = new Vector3(20, 1.65f, 20);
             Tick(confirm: true);
             var hall = owner.transform.Find("Freeman Room (Runtime)/Song posters");
             Assert.That(hall, Is.Not.Null);
-            Assert.That(hall.Find("UMIYURI KAITEITAN poster"), Is.Not.Null);
+            Text BadgeLabel(string song, string rating) => hall.Find($"{song} poster/Difficulty options/Difficulty {rating}/Rating").GetComponent<Text>();
+            Assert.That(BadgeLabel("UMIYURI KAITEITAN", "6").text, Is.EqualTo("CONSTRAINT 6"));
+            Assert.That(BadgeLabel("UMIYURI KAITEITAN", "13").text, Is.EqualTo("FREEDOM 13"));
+            Assert.That(BadgeLabel("GEKKOU", "13+").text, Is.EqualTo("FREEDOM 13+"));
+            var debugLabel = BadgeLabel("MEINICHI", "✝️");
+            Assert.That(debugLabel.text, Is.EqualTo(debugLabel.font.HasCharacter('✝') ? "DEBUG ✝" : "DEBUG †"));
             Tick();
             var gekkouBeacon = owner.transform.Find("Freeman Room (Runtime)/GEKKOU position beacon");
             var umiyuriBeacon = owner.transform.Find("Freeman Room (Runtime)/UMIYURI KAITEITAN position beacon");
             Assert.That(gekkouBeacon.gameObject.activeSelf, Is.True);
             Assert.That(umiyuriBeacon.gameObject.activeSelf, Is.True);
+            Assert.That(Vector3.Distance(gekkouBeacon.position, umiyuriBeacon.position), Is.GreaterThanOrEqualTo(1.1999f));
+            var shaftRenderer = gekkouBeacon.GetComponentInChildren<MeshRenderer>();
+            var otherShaft = umiyuriBeacon.GetComponentInChildren<MeshRenderer>();
+            Assert.That(gekkouBeacon.GetComponent<LineRenderer>().enabled, Is.True);
+            Assert.That(shaftRenderer.enabled, Is.False);
+            Assert.That(otherShaft.enabled, Is.False);
+            var updateLobbyBeacons = room.GetType().GetMethod("UpdateLobbyBeacons", privateField);
+            game.head.position = new Vector3(gekkouBeacon.position.x + .45f, 1.65f, gekkouBeacon.position.z);
+            Tick();
+            updateLobbyBeacons.Invoke(room, new object[] { .3f });
+            Assert.That(shaftRenderer.enabled, Is.False);
+            Assert.That(hall.Find("GEKKOU poster/Difficulty options").gameObject.activeSelf, Is.False);
+            Assert.That(owner.transform.Find("Freeman Room (Runtime)").GetComponent<AudioSource>().clip, Is.Not.Null);
+            game.head.position = new Vector3(gekkouBeacon.position.x, 1.65f, gekkouBeacon.position.z);
+            updateLobbyBeacons.Invoke(room, new object[] { .3f });
+            Assert.That(shaftRenderer.enabled, Is.True);
+            Assert.That(shaftRenderer.transform.localScale.y, Is.EqualTo(.5f).Within(.0001f));
+            Assert.That(otherShaft.enabled, Is.False);
+            game.head.position = new Vector3(20, 1.65f, 20);
+            updateLobbyBeacons.Invoke(room, new object[] { .3f });
+            Assert.That(shaftRenderer.enabled, Is.False);
+            Assert.That(gekkouBeacon.GetComponent<LineRenderer>().enabled, Is.True);
             Assert.That(game.State, Is.EqualTo(SessionState.Ready));
             var status = (UnityEngine.UI.Text)room.GetType().GetField("body", privateField).GetValue(room);
             Assert.That(status.text, Does.Not.Contain("Not enough room"));
 
             var poster = hall.Find("GEKKOU poster");
             var start = poster.position - poster.forward * RhythmRoomArea.PosterDistance;
+            var previewAudio = (AudioSource)room.GetType().GetField("previewAudio", privateField).GetValue(room);
+            game.head.SetPositionAndRotation(new Vector3(start.x, 1.65f, start.z), Quaternion.LookRotation(-poster.forward));
+            Tick(confirm: true);
+            var focusFrame = poster.Find("Focus frame").gameObject;
+            Assert.That(focusFrame.activeInHierarchy, Is.False);
+            Assert.That(game.State, Is.EqualTo(SessionState.Ready));
+            Assert.That(room.GetType().GetField("focused", privateField).GetValue(room), Is.Null);
+            Assert.That(previewAudio.clip, Is.Not.Null);
+            Assert.That(previewAudio.loop, Is.False);
+            Assert.That(previewAudio.time, Is.EqualTo(57.576923).Within(.5));
+            var previewClip = previewAudio.clip;
+            var gekkou = ((System.Array)room.GetType().GetField("songs", privateField).GetValue(room)).GetValue(0);
+            var updatePreview = room.GetType().GetMethod("UpdatePreview", privateField);
+            void PreviewAt(object song, double dspTime) => updatePreview.Invoke(room, new object[] { song, dspTime });
+            PreviewAt(null, 10);
+            PreviewAt(gekkou, 10);
+            int startSample = (int)System.Math.Round(57.5769230769 * previewClip.frequency);
+            double end = 10 + (previewClip.samples - startSample) / (double)previewClip.frequency;
+            previewAudio.Stop();
+            PreviewAt(gekkou, end + 1.99);
+            Assert.That(previewAudio.isPlaying, Is.False);
+            PreviewAt(gekkou, end + 2);
+            Assert.That(previewAudio.time, Is.EqualTo(57.576923).Within(.5));
+            previewAudio.time = 22;
             game.head.SetPositionAndRotation(new Vector3(start.x, 1.65f, start.z), poster.rotation);
+            Tick();
+            Assert.That(focusFrame.activeInHierarchy, Is.True);
+            game.head.rotation = Quaternion.LookRotation(poster.forward + poster.up * 1.8f);
+            Tick(confirm: true);
+            Assert.That(focusFrame.activeInHierarchy, Is.False);
+            Assert.That(game.State, Is.EqualTo(SessionState.Ready));
+            game.head.rotation = poster.rotation;
             Tick(back: true);
-            Tick(stick: Vector2.left);
             Tick();
-            Tick(stick: Vector2.down);
-            Tick();
-            Tick(stick: Vector2.right);
-            Tick();
-            Tick(stick: Vector2.down);
-            Tick();
-            Tick(stick: Vector2.down);
-            Tick();
-            Tick(stick: Vector2.right);
-            Tick();
+            Assert.That(status.text, Does.Contain("0.56 s fade-in"));
+            Assert.That(previewAudio.clip, Is.SameAs(previewClip));
+            Assert.That(previewAudio.time, Is.EqualTo(22).Within(.5));
+            VerifySettingsView(game.head.GetComponent<Camera>(), (RectTransform)status.transform.parent, (RectTransform)poster);
+            Tick(stick: Vector2.left); Tick();
+            Tick(stick: Vector2.down); Tick();
+            Tick(stick: Vector2.right); Tick();
             Tick(stick: Vector2.down); Tick();
             Tick(stick: Vector2.down); Tick();
             Tick(stick: Vector2.right); Tick();
@@ -375,15 +709,32 @@ namespace Freeman.Tests
             Tick(stick: Vector2.left); Tick();
             Tick(confirm: true);
             Assert.That(game.State, Is.EqualTo(SessionState.Ready));
+            Tick(back: true); Tick();
+            for (int index = 0; index < 6; index++) { Tick(stick: Vector2.down); Tick(); }
+            Tick(stick: Vector2.right); Tick();
+            Tick(stick: Vector2.down); Tick();
+            Tick(stick: Vector2.down); Tick();
+            Tick(stick: Vector2.left); Tick();
+            Tick(confirm: true);
+            Assert.That(game.State, Is.EqualTo(SessionState.Ready));
             Assert.That(game.showTapPredictionRay, Is.True);
-            var clip = Resources.Load<AudioClip>("FreemanSongs/Gekkou/Gekkou");
-            float deadline = Time.realtimeSinceStartup + 5;
-            while (clip.loadState == AudioDataLoadState.Loading && Time.realtimeSinceStartup < deadline) yield return null;
-            Assert.That(clip.loadState, Is.EqualTo(AudioDataLoadState.Loaded));
             var updatedStart = poster.position - poster.forward * RhythmRoomArea.PosterDistance;
             start = updatedStart;
             game.head.SetPositionAndRotation(new Vector3(updatedStart.x, 1.65f, updatedStart.z), poster.rotation);
             Assert.That(Tick(confirm: true), Is.True, $"State {game.State}, display: {game.Feedback}");
+            Assert.That(game.State, Is.EqualTo(SessionState.Playing));
+            Assert.That(poster.gameObject.activeInHierarchy, Is.True);
+            Assert.That(hall.Find("UMIYURI KAITEITAN poster").gameObject.activeInHierarchy, Is.False);
+            var flash = poster.Find("Start flash").GetComponent<Image>();
+            var group = poster.GetComponent<CanvasGroup>();
+            Assert.That(flash.color.a, Is.GreaterThan(0));
+            var exit = room.GetType().GetMethod("UpdatePosterExit", privateField);
+            exit.Invoke(room, new object[] { 1f });
+            Assert.That(group.alpha, Is.InRange(.01f, .99f));
+            Assert.That(flash.color.a, Is.Zero);
+            exit.Invoke(room, new object[] { 2f });
+            Assert.That(poster.gameObject.activeInHierarchy, Is.False);
+            Assert.That(previewAudio.clip, Is.Null);
             Assert.That(game.Judge.Stride, Is.EqualTo(.65f).Within(.00001f));
             Assert.That(game.Judge.Reach, Is.EqualTo(.75f).Within(.00001f));
             Assert.That(game.NoteApproachSeconds, Is.EqualTo(game.Map.ApproachSeconds / 1.1).Within(.00001));
@@ -394,7 +745,9 @@ namespace Freeman.Tests
             var stage = typeof(RhythmGame).GetField("stage", privateField).GetValue(game);
             var render = stage.GetType().GetMethod("Render");
             var sample = new HandSample(true, new Vector3(.1f, .2f, .3f), new Vector3(.08f, .2f, .3f), .02f);
-            render.Invoke(stage, new object[] { sample, sample, 0d });
+            render.Invoke(stage, new object[] { sample, default(HandSample), 0d });
+            Assert.That(playfield.Find("Left hit point"), Is.Null);
+            Assert.That(playfield.Find("Right hit point"), Is.Null);
             var ray = playfield.Find("Left Tap prediction ray").GetComponent<LineRenderer>();
             Assert.That(ray.gameObject.activeSelf, Is.True);
             Assert.That(Vector3.Distance(ray.GetPosition(0), sample.Position), Is.LessThan(.00001f));
@@ -404,6 +757,19 @@ namespace Freeman.Tests
             Assert.That(ray.gameObject.activeSelf, Is.False);
             var chartStart = playfield.TransformPoint(game.Map.TrailPosition(game.Map.StartBeat, game.Judge.Stride));
             Assert.That(Vector2.Distance(RhythmRoomArea.Horizontal(chartStart), RhythmRoomArea.Horizontal(start)), Is.LessThan(.0001f));
+            Assert.That(chartStart.y, Is.EqualTo(1.40f).Within(.0001f));
+            Assert.That(playfield.Find("Ground reference grid").position.y, Is.EqualTo(.012f).Within(.0001f));
+
+            var firstNote = game.Map.Notes[0];
+            render.Invoke(stage, new object[] { sample, sample, game.Map.BeatToSeconds(firstNote.Beat) - .02 });
+            var target = playfield.Find(firstNote.RightHand ? "Note 0 R" : "Note 0 L");
+            Assert.That(target.gameObject.activeSelf, Is.True);
+            game.leftController.position = target.position - game.leftController.forward * .08f;
+            var handAtTarget = (HandSample)typeof(RhythmGame).GetMethod("ReadHand", privateField)
+                .Invoke(game, new object[] { 0, game.leftController, .02f });
+            var chartTarget = game.Map.WorldPosition(firstNote, firstNote.Beat, game.Judge.Reach, game.Judge.Stride);
+            Assert.That(Vector3.Distance(handAtTarget.Position, chartTarget), Is.LessThan(.0001f));
+            VerifySliderRibbon(game, (RhythmStage)stage, playfield);
 
             var roomArea = (RhythmRoomArea)room.GetType().GetField("area", privateField).GetValue(room);
             double targetBeat = game.Map.StartBeat + 1;
@@ -415,7 +781,7 @@ namespace Freeman.Tests
             Vector2 expectedRoomPosition = roomArea.ToRoom(start) + RhythmRoomArea.Horizontal(trailMovement);
             Vector3 expectedWorldPosition = roomArea.ToWorld(expectedRoomPosition, .012f);
             Assert.That(Vector3.Distance(gekkouBeacon.position, expectedWorldPosition), Is.LessThan(.002f));
-            var shaftRenderer = gekkouBeacon.GetComponent<MeshRenderer>();
+            Assert.That(shaftRenderer.enabled, Is.True);
             var beaconProperties = new MaterialPropertyBlock();
             shaftRenderer.GetPropertyBlock(beaconProperties);
             float opacityBeforePause = beaconProperties.GetColor("_BaseColor").a;
@@ -429,11 +795,72 @@ namespace Freeman.Tests
             Assert.That(beaconProperties.GetColor("_BaseColor").a, Is.EqualTo(opacityBeforePause).Within(.0001f));
             Tick(pause: true);
             Assert.That(game.State, Is.EqualTo(SessionState.Paused));
+            game.SetRecordingTrack(Resources.Load<AudioClip>("FreemanSongs/Gekkou/Gekkou"));
+            render.Invoke(stage, new object[] { sample, sample, targetSeconds });
+            Assert.That(playfield.Find("Left hit point"), Is.Null);
+            Assert.That(playfield.Find("Right hit point"), Is.Null);
             Tick(back: true);
+            game.SetRecordingTrack(null);
             Tick();
             Assert.That(game.State, Is.EqualTo(SessionState.Ready));
             Assert.That(hall.gameObject.activeSelf, Is.True);
-            yield return new ExitPlayMode();
+            Assert.That(poster.gameObject.activeInHierarchy, Is.True);
+            Assert.That(group.alpha, Is.EqualTo(1));
+            Assert.That(flash.color.a, Is.Zero);
+        }
+
+        static void VerifySliderRibbon(RhythmGame game, RhythmStage stage, Transform playfield)
+        {
+            var map = game.Map;
+            var judge = game.Judge;
+            int index = System.Array.FindIndex(map.Notes, note => !note.Swing.HasValue && note.Hold.Length == 2 &&
+                Vector3.Distance(map.WorldPosition(note, note.Beat, judge.Reach, judge.Stride),
+                    map.WorldPosition(note, note.EndBeat, judge.Reach, judge.Stride)) > .08f);
+            Assert.That(index, Is.GreaterThanOrEqualTo(0));
+            var hold = map.Notes[index];
+            Vector3 Point(double beat) => map.WorldPosition(hold, beat, judge.Reach, judge.Stride);
+            var origin = Point(hold.Beat);
+            var halfway = Point((hold.Beat + hold.EndBeat) / 2);
+            double start = map.BeatToSeconds(hold.Beat), end = map.BeatToSeconds(hold.EndBeat);
+            judge.Step(start, new HandSample(true, origin, origin, .02f, true), default);
+            judge.Step(start + .04, new HandSample(true, halfway, origin, .04f), default);
+            judge.Step(end + .1, default, default);
+            stage.Render(default, default, end + .1);
+            Assert.AreEqual(NoteState.Holding, judge.States[index]);
+            var root = playfield.Find($"Note {index} {(hold.RightHand ? "R" : "L")}");
+            Assert.That(root.gameObject.activeSelf, Is.True);
+            var bright = root.Find("Hold ribbon").GetComponent<LineRenderer>();
+            Assert.That(root.Find("Covered ribbon"), Is.Null);
+            Assert.That(bright.enabled, Is.True);
+            Assert.That(Vector3.Distance(bright.GetPosition(0), halfway - origin), Is.LessThan(.005f));
+            Assert.That(Vector3.Distance(root.Find("Hold cursor").localPosition, Point(hold.EndBeat) - origin), Is.LessThan(.005f));
+        }
+
+        static void VerifySettingsView(Camera camera, RectTransform panel, RectTransform poster)
+        {
+            var head = camera.transform;
+            var center = head.position;
+            float previousFov = camera.fieldOfView, previousAspect = camera.aspect;
+            camera.fieldOfView = 104;
+            camera.aspect = 1;
+            var corners = new Vector3[4];
+            panel.GetWorldCorners(corners);
+            var posterCorners = new Vector3[4];
+            poster.GetWorldCorners(posterCorners);
+            foreach (float offset in new[] { -.032f, .032f })
+            {
+                head.position = center + head.right * offset;
+                float posterRight = camera.WorldToViewportPoint(posterCorners[2]).x;
+                foreach (var corner in corners)
+                {
+                    var screen = camera.WorldToViewportPoint(corner);
+                    Assert.That(screen.x, Is.InRange(posterRight, 1f));
+                    Assert.That(screen.y, Is.InRange(0f, 1f));
+                }
+            }
+            head.position = center;
+            camera.fieldOfView = previousFov;
+            camera.aspect = previousAspect;
         }
     }
 }

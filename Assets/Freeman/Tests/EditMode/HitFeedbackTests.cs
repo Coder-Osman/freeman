@@ -23,6 +23,15 @@ namespace Freeman.Tests
         RhythmHitFeedback.Settings settings;
         FakeHaptics haptics;
         readonly ParticleSystem.Particle[] particles = new ParticleSystem.Particle[12];
+
+        [Test] public void ZeroStrengthSilencesHitsAndSustainedHoldOnBothHands()
+        {
+            settings.masterStrength = 0;
+            feedback.OnJudged(0, Judgement.Perfect, 1);
+            feedback.OnJudged(1, Judgement.Perfect, 1);
+            feedback.FlushHaptics(1, true, true);
+            Assert.That(haptics.Calls, Is.Empty);
+        }
         static readonly Color Blue = new Color(.3f,.66f,1), Red = new Color(1,.3f,.43f);
 
         [SetUp] public void Setup()
@@ -49,12 +58,12 @@ namespace Freeman.Tests
         [TearDown] public void Cleanup()
         { feedback?.Dispose(); UnityEngine.Object.DestroyImmediate(owner); UnityEngine.Object.DestroyImmediate(stage); }
 
-        [TestCase(false,false,Judgement.Perfect,.45f,.035f)]
-        [TestCase(true,false,Judgement.Perfect,.45f,.035f)]
+        [TestCase(false,false,Judgement.Perfect,.60f,.035f)]
+        [TestCase(true,false,Judgement.Perfect,.60f,.035f)]
         [TestCase(false,true,Judgement.Perfect,.60f,.05f)]
         [TestCase(true,true,Judgement.Perfect,.60f,.05f)]
-        [TestCase(false,false,Judgement.Good,.3375f,.035f)]
-        [TestCase(true,false,Judgement.Good,.3375f,.035f)]
+        [TestCase(false,false,Judgement.Good,.45f,.035f)]
+        [TestCase(true,false,Judgement.Good,.45f,.035f)]
         [TestCase(false,true,Judgement.Good,.45f,.05f)]
         [TestCase(true,true,Judgement.Good,.45f,.05f)]
         public void ClassifiedImpulseRoutesOnlyToOwningHand(bool right,bool flick,Judgement judgement,float amplitude,float duration)
@@ -77,6 +86,116 @@ namespace Freeman.Tests
             Assert.AreEqual(3,feedback.HapticEvents); Assert.AreEqual(2,haptics.Calls.Count);
             Assert.AreEqual((false,.8f,.05f),haptics.Calls[0]); Assert.AreEqual((true,.6f,.05f),haptics.Calls[1]);
             Assert.AreEqual(1,feedback.LeftRequests); Assert.AreEqual(1,feedback.RightRequests);
+        }
+
+        [TestCase(false)] [TestCase(true)]
+        public void HoldCanStartWithOppositeHandAndTransferAlongItsPath(bool chartRight)
+        {
+            var note = map.Notes[0];
+            note.RightHand = chartRight;
+            var judge = new RhythmJudge(map, .7f);
+            double seconds = map.BeatToSeconds(note.Beat);
+            judge.Judged += (index, result) => feedback.OnJudged(index, result, seconds, judge.LastContactWasRight(index));
+            for (int frame = 0; frame <= 50; frame++)
+            {
+                seconds = map.BeatToSeconds(note.Beat) + frame * .02;
+                var position = map.WorldPosition(note, map.SecondsToBeat(seconds), .7f);
+                var contact = new HandSample(true, position, position, .02f, true);
+                bool right = frame < 25 ? !chartRight : chartRight;
+                judge.Step(seconds, !right || frame == 24 ? contact : default, right || frame == 24 ? contact : default);
+                feedback.FlushHaptics();
+            }
+            Assert.AreEqual(1, judge.HoldsCompleted);
+            Assert.AreEqual(0, judge.HoldsBroken);
+            Assert.AreEqual(2, haptics.Calls.Count);
+            Assert.AreEqual(!chartRight, haptics.Calls[0].right);
+            Assert.AreEqual(chartRight, haptics.Calls[1].right);
+        }
+
+        [Test] public void DeferredHeadOnlyTriggersFeedbackForTheWinningHand()
+        {
+            var note = map.Notes[0];
+            var judge = new RhythmJudge(map, .7f);
+            double beatTime = map.BeatToSeconds(note.Beat);
+            double frameTime = beatTime - .045;
+            var position = map.WorldPosition(note, note.Beat, .7f);
+            var hand = new HandSample(true, position, position, .02f, true);
+            judge.Judged += (index, result) => feedback.OnJudged(index, result, frameTime, judge.LastContactWasRight(index));
+
+            judge.Step(frameTime, hand, default);
+            frameTime = beatTime - .005;
+            judge.Step(frameTime, default, hand);
+            feedback.FlushHaptics();
+            Assert.AreEqual(0, feedback.HeadBursts);
+            Assert.IsEmpty(haptics.Calls);
+
+            frameTime = beatTime + .006;
+            judge.Step(frameTime, default, default);
+            feedback.FlushHaptics();
+            Assert.AreEqual(1, feedback.HeadBursts);
+            Assert.AreEqual(1, haptics.Calls.Count);
+            Assert.IsTrue(haptics.Calls[0].right);
+        }
+
+        [Test] public void HoldSustainFollowsLiveContactAndPreservesHeadAndTailImpulses()
+        {
+            var note = map.Notes[0];
+            var judge = new RhythmJudge(map, .7f);
+            double beatTime = map.BeatToSeconds(note.Beat);
+            judge.Judged += (index, result) => feedback.OnJudged(index, result, judge.JudgementSeconds, judge.LastContactWasRight(index));
+
+            void Follow(double offset, bool left, bool right, bool pressed = false, double? pathOffset = null)
+            {
+                double seconds = beatTime + offset;
+                var target = map.WorldPosition(note, map.SecondsToBeat(beatTime + (pathOffset ?? offset)), judge.Reach);
+                var hand = new HandSample(true, target, target, .02f, pressed);
+                judge.Step(seconds, left ? hand : default, right ? hand : default);
+                feedback.FlushHaptics(seconds, judge.LeftOnHold, judge.RightOnHold);
+            }
+
+            Follow(-.05, true, false, true);
+            Follow(0, true, false);
+            Assert.IsEmpty(haptics.Calls);
+            Follow(.051, true, false);
+            Follow(.07, true, false);
+            CollectionAssert.AreEqual(new[] { (false, .60f, .035f) }, haptics.Calls);
+
+            Follow(.09, true, false);
+            Follow(.10, true, false);
+            Follow(.11, false, true, pathOffset: .10);
+            Follow(.15, false, true);
+            CollectionAssert.AreEqual(new[] { (false, .60f, .035f), (false, .12f, .05f), (true, .12f, .05f), (true, .12f, .05f) }, haptics.Calls);
+            Follow(.20, false, false);
+            Assert.AreEqual(NoteState.Holding, judge.States[0]);
+            Assert.AreEqual(4, haptics.Calls.Count);
+
+            Follow(.24, false, true, pathOffset: .15);
+            for (int frame = 0; frame < 10; frame++) Follow(.26 + frame * .08, false, true);
+            Follow(map.BeatToSeconds(note.EndBeat) - beatTime, false, true);
+            Assert.AreEqual(1, judge.HoldsCompleted);
+            Assert.IsFalse(judge.LeftOnHold || judge.RightOnHold);
+            Assert.AreEqual((true, .25f, .025f), haptics.Calls[haptics.Calls.Count - 1]);
+            int completedCalls = haptics.Calls.Count;
+            Follow(1.06, false, true);
+            Assert.AreEqual(completedCalls, haptics.Calls.Count);
+        }
+
+        [Test] public void HoldSustainRespectsHapticSettingsAndResetsItsCadenceOnPause()
+        {
+            settings.masterStrength = .5f;
+            feedback.FlushHaptics(3, leftOnHold: true, rightOnHold: true);
+            feedback.FlushHaptics(3.01, leftOnHold: true, rightOnHold: true);
+            CollectionAssert.AreEqual(new[] { (false, .06f, .05f), (true, .06f, .05f) }, haptics.Calls);
+
+            feedback.ClearPendingHaptics();
+            feedback.FlushHaptics(3.02);
+            Assert.AreEqual(2, haptics.Calls.Count);
+            feedback.FlushHaptics(3.025, leftOnHold: true);
+            Assert.AreEqual((false, .06f, .05f), haptics.Calls[2]);
+
+            settings.hapticsEnabled = false;
+            feedback.FlushHaptics(3.1, leftOnHold: true, rightOnHold: true);
+            Assert.AreEqual(3, haptics.Calls.Count);
         }
 
         [Test] public void DuplicateHeadAndHoldEventsDoNotRepeatFeedback()

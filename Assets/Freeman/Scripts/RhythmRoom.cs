@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
 using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.UI;
@@ -16,13 +17,23 @@ namespace Freeman
         const string StepPreference = "Freeman.Room.StepCentimetres";
         const string ReachPreference = "Freeman.Room.ReachCentimetres";
         const string NoteRadiusPreference = "Freeman.Room.NoteRadiusMillimetres";
+        const string NoteHeightPreference = "Freeman.Room.NoteHeightOffsetCentimetres";
+        const int DefaultNoteHeightOffset = -15, MaxNoteHeightOffset = 50, NoteHeightIncrement = 5;
+        const string VibrationPreference = "Freeman.Room.VibrationPercent";
+        const float SongStartSpacing = 2 * RhythmRoomArea.StartRadius + .2f;
+        const float PosterExitSeconds = 2.2f;
+        const double PreviewGapSeconds = 2;
         const string RealityBackgroundPreference = "Freeman.Room.RealityBackground";
         const string ScrollSpeedPreference = "Freeman.Room.ScrollSpeedTenths";
         const string PredictionPreference = "Freeman.Room.TapPredictionCentiseconds";
         const string FlickThicknessPreference = "Freeman.Room.FlickThicknessCentimetres";
+        const string HoldJudgementPreference = "Freeman.Room.HoldThicknessCentimetres";
         const string FlickAnglePreference = "Freeman.Room.FlickDirectionToleranceDegrees";
         const int MinScrollSpeed = 5, MaxScrollSpeed = 30, MaxPredictionCentiseconds = 50;
+        internal const double MinimumScrollSpeed = MinScrollSpeed / 10d;
         const int DefaultFlickThicknessCentimetres = 25, MinFlickThicknessCentimetres = 5, MaxFlickThicknessCentimetres = 50;
+        const int DefaultHoldJudgementCentimetres = (int)(RhythmJudge.DefaultHoldJudgementRadius * 100f);
+        const int MinHoldJudgementCentimetres = 5, MaxHoldJudgementCentimetres = 50;
         const int DefaultFlickAngleDegrees = 60, MinFlickAngleDegrees = 15, MaxFlickAngleDegrees = 90;
         static readonly Color Accent = new Color(.46f, .95f, .81f);
         static readonly Color Amber = new Color(1, .78f, .38f);
@@ -34,16 +45,43 @@ namespace Freeman
             public Chart(string level, Beatmap map) { Level = level; Map = map; }
         }
 
+        sealed class PosterDifficulty
+        {
+            public readonly string Name;
+            public readonly string Rating;
+            public readonly int Rank;
+            public readonly int ChartIndex;
+            public Image Background;
+            public Text Label;
+            public Outline Selection;
+            public bool Supported => ChartIndex >= 0;
+
+            public PosterDifficulty(string name, string rating, int rank, int chartIndex)
+            {
+                Name = name;
+                Rating = rating;
+                Rank = rank;
+                ChartIndex = chartIndex;
+            }
+        }
+
         sealed class Song
         {
             public readonly string Title;
             public readonly AudioClip Music;
             public readonly Texture2D Cover;
             public readonly Chart[] Charts;
+            public readonly PosterDifficulty[] PosterDifficulties;
             public Vector2 Anchor;
             public Vector2 PreferredAnchor;
+            public (Vector2 Min, Vector2 Max) AnchorBounds;
             public Text Label;
             public RectTransform Poster;
+            public GameObject FocusFrame;
+            public Image Flash;
+            public CanvasGroup PosterGroup;
+            public Rect Footprint;
+            public GameObject DifficultyOptions;
             public RhythmPositionBeacon Beacon;
             public int Selected;
             public bool Fits;
@@ -66,6 +104,30 @@ namespace Freeman
                         throw new InvalidOperationException($"{id}/{charts[index].file} extends past audio.");
                     Charts[index] = new Chart(charts[index].level, map);
                 }
+                var sourceDifficulties = JObject.Parse(metadata.text)["diffs"] as JArray;
+                var posterDifficulties = new List<PosterDifficulty>();
+                if (sourceDifficulties != null)
+                {
+                    foreach (var token in sourceDifficulties)
+                    {
+                        if (token is not JObject difficulty) continue;
+                        string difficultyId = (string)difficulty["id"] ?? "";
+                        int chartIndex = Array.FindIndex(charts, chart => chart.file == difficultyId);
+                        string name = (string)difficulty["name"];
+                        if (string.IsNullOrWhiteSpace(name)) name = difficultyId.ToUpperInvariant();
+                        posterDifficulties.Add(new PosterDifficulty(name, DifficultyRating(difficulty["diff"]),
+                            (int?)difficulty["rank"] ?? -1, chartIndex));
+                    }
+                }
+                for (int index = 0; index < charts.Length; index++)
+                {
+                    bool listed = false;
+                    foreach (var difficulty in posterDifficulties)
+                        if (difficulty.ChartIndex == index) { listed = true; break; }
+                    if (!listed) posterDifficulties.Add(new PosterDifficulty(
+                        charts[index].file.ToUpperInvariant(), charts[index].level, -1, index));
+                }
+                PosterDifficulties = posterDifficulties.ToArray();
             }
 
             static T Load<T>(string path) where T : Object => Resources.Load<T>(path) is T asset
@@ -76,6 +138,9 @@ namespace Freeman
         readonly XROrigin origin;
         readonly Song[] songs;
         readonly GameObject presentation;
+        readonly AudioSource previewAudio;
+        double nextPreviewDspTime;
+        bool applicationPaused;
         readonly RectTransform panel;
         readonly Text title, body, controls;
         readonly LineRenderer outline;
@@ -91,40 +156,57 @@ namespace Freeman
             MinNoteRadiusMillimetres, MaxNoteRadiusMillimetres);
         int flickThicknessCentimetres = Mathf.Clamp(PlayerPrefs.GetInt(FlickThicknessPreference, DefaultFlickThicknessCentimetres),
             MinFlickThicknessCentimetres, MaxFlickThicknessCentimetres);
+        int holdJudgementCentimetres = Mathf.Clamp(PlayerPrefs.GetInt(HoldJudgementPreference, DefaultHoldJudgementCentimetres),
+            MinHoldJudgementCentimetres, MaxHoldJudgementCentimetres);
         int flickAngleDegrees = Mathf.Clamp(PlayerPrefs.GetInt(FlickAnglePreference, DefaultFlickAngleDegrees),
             MinFlickAngleDegrees, MaxFlickAngleDegrees);
         bool realityBackground = PlayerPrefs.GetInt(RealityBackgroundPreference, 0) != 0;
         bool realityBackgroundAvailable = true;
-        bool locked, originChanged, settings, stickReleased = true;
+        enum Setting { Step, Reach, Radius, Speed, Height, Vibration, Ray, Background, Prediction, Thickness, HoldJudgement, Angle }
+        static readonly Setting[] Rows = (Setting[])Enum.GetValues(typeof(Setting));
+        bool editing;
+        RhythmSettingsPreview preview;
+        bool locked, originChanged, stickReleased = true;
         float eyeHeight;
         Song focused;
+        Song centeredSong;
         Song playingSong;
+        float posterExitTime;
         Song settingsSong;
         string notice;
+        string settingsText;
 
         public RhythmRoom(RhythmGame game)
         {
             this.game = game;
+            game.hitFeedbackSettings.masterStrength = Mathf.Clamp(PlayerPrefs.GetInt(VibrationPreference,
+                Mathf.RoundToInt(game.hitFeedbackSettings.masterStrength * 100)), 0, 200) / 100f;
             origin = game.head.GetComponentInParent<XROrigin>();
             songs = new[] {
                 new Song("Gekkou", "GEKKOU", ("freedom", "13+")),
-                new Song("UmiyuriKaiteitan", "UMIYURI KAITEITAN", ("constraint", "6"), ("freedom", "13"))
+                new Song("UmiyuriKaiteitan", "UMIYURI KAITEITAN", ("constraint", "6"), ("freedom", "13")),
+                new Song("Meinichi", "MEINICHI", ("debug", "DEBUG"))
             };
             presentation = new GameObject("Freeman Room (Runtime)");
             presentation.transform.SetParent(game.transform, false);
+            previewAudio = presentation.AddComponent<AudioSource>();
+            previewAudio.playOnAwake = false;
+            previewAudio.loop = false;
+            previewAudio.spatialBlend = 0;
+            previewAudio.volume = .45f;
             outline = MakeLine("Measured perimeter", presentation.transform, .026f, Accent);
             for (int index = 0; index < cornerMarkers.Length; index++)
                 cornerMarkers[index] = MakeLine($"Corner {index + 1}", presentation.transform, .023f, Accent);
-            panel = Canvas("Room instructions", game.head, 860, 380);
+            panel = Canvas("Room instructions", game.head, 860, 420);
             panel.localPosition = new Vector3(0, .32f, 1.45f);
             panel.localScale = Vector3.one * .0014f;
             var background = new GameObject("Backdrop", typeof(RectTransform), typeof(Image));
             background.transform.SetParent(panel, false);
             background.GetComponent<RectTransform>().sizeDelta = panel.sizeDelta;
             background.GetComponent<Image>().color = new Color(.025f, .035f, .045f, .94f);
-            title = RhythmStage.MakeText("Heading", panel, new Vector2(0, 146), 34, Accent);
+            title = RhythmStage.MakeText("Heading", panel, new Vector2(0, 176), 34, Accent);
             body = RhythmStage.MakeText("Status", panel, new Vector2(0, 6), 28, Color.white);
-            controls = RhythmStage.MakeText("Actions", panel, new Vector2(0, -145), 24, Amber);
+            controls = RhythmStage.MakeText("Actions", panel, new Vector2(0, -175), 24, Amber);
             ResetCalibration();
         }
 
@@ -192,21 +274,40 @@ namespace Freeman
             }
             if (game.State == SessionState.Finished)
             {
-                notice = $"CHART COMPLETE  /  {game.Judge.Score:000000}";
-                game.LeaveRoomChart();
-                playingSong = null;
+                if (back)
+                {
+                    game.LeaveRoomChart();
+                    RestorePosters();
+                    return false;
+                }
+                if (confirm && tracked && playingSong != null && area.CanPreview(game.head.position, playingSong.Anchor))
+                {
+                    game.ScheduleSong();
+                    return true;
+                }
+                if (playingSong != null)
+                {
+                    playingSong.Beacon.SetFloorPosition(area.ToWorld(playingSong.Anchor, .012f));
+                    playingSong.Beacon.SetVisible(tracked);
+                }
+                return false;
             }
+            bool backgroundWasAvailable = realityBackgroundAvailable;
             ApplyBackground();
+            if (backgroundWasAvailable != realityBackgroundAvailable) settingsText = null;
             if (game.State == SessionState.Playing || game.State == SessionState.Paused)
             {
+                StopPreview();
                 bool inside = tracked && RhythmRoomArea.Contains(area.Area, area.ToRoom(game.head.position));
                 if (game.State == SessionState.Playing && (!inside || pause)) game.TogglePause();
                 else if (game.State == SessionState.Paused)
                 {
-                    if (back) { game.LeaveRoomChart(); playingSong = null; return false; }
+                    if (back) { game.LeaveRoomChart(); RestorePosters(); return false; }
                     if (inside && pause) game.TogglePause();
                 }
                 bool stopped = game.State == SessionState.Paused;
+                if (!stopped) UpdatePosterExit(Time.unscaledDeltaTime);
+                else posters.SetActive(false);
                 UpdateGameplayBeacons(tracked, Time.unscaledDeltaTime, stopped);
                 Show(stopped && !inside, "PAUSED", tracked ? "Return to the measured area" : "Waiting for position tracking", "X  Resume     B  Lobby");
                 outline.enabled = stopped && tracked;
@@ -215,6 +316,9 @@ namespace Freeman
 
             if (!tracked)
             {
+                centeredSong = focused = null;
+                StopPreview();
+                CloseSettings();
                 if (posters) posters.SetActive(false);
                 outline.enabled = false;
                 foreach (var marker in cornerMarkers) marker.enabled = false;
@@ -230,82 +334,118 @@ namespace Freeman
 
             outline.enabled = true;
             posters.SetActive(true);
-            Song near = null;
-            float nearest = float.PositiveInfinity;
+            Song previewSong = null;
+            float nearestPreview = float.PositiveInfinity;
+            UpdateLobbyBeacons(Time.unscaledDeltaTime);
             foreach (var song in songs)
             {
                 float distance = Vector2.Distance(area.ToRoom(game.head.position), song.Anchor);
-                bool eligible = area.CanStart(game.head.position, game.head.forward, song.Anchor, song.Facing);
-                if (eligible && distance < nearest) { nearest = distance; near = song; }
-                song.Label.color = eligible ? Accent : Color.white;
-                song.Label.text = $"{song.Title}   /   {song.Current.Level}";
+                if (area.CanPreview(game.head.position, song.Anchor) && distance < nearestPreview)
+                { nearestPreview = distance; previewSong = song; }
             }
-            focused = near;
-            if (back)
+            focused = centeredSong != null && area.CanStart(game.head.position, game.head.forward, centeredSong.Anchor, centeredSong.Poster)
+                ? centeredSong : null;
+            foreach (var song in songs)
             {
-                settings = !settings;
-                settingsSong = settings ? near : null;
+                song.DifficultyOptions.SetActive(song == centeredSong);
+            }
+            var direction = ReadStick(stick);
+            double now = Time.unscaledTimeAsDouble;
+            if (editing && settingsSong != null && settingsSong != previewSong &&
+                !area.CanPreview(game.head.position, area.ToRoom(preview.Root.position))) CloseSettings();
+            if ((!editing || settingsSong == null) && settingsSong != centeredSong) DisplaySettings(centeredSong, now);
+            if (editing && (back || confirm))
+            {
+                editing = false;
+                settingsText = null;
+                if (settingsSong != centeredSong) DisplaySettings(centeredSong, now);
+                confirm = false;
+                direction = Vector2Int.zero;
+            }
+            else if (!editing && back)
+            {
+                editing = true;
                 row = 0;
+                settingsText = null;
                 stickReleased = false;
                 notice = null;
+                direction = Vector2Int.zero;
             }
-            if (settings)
+            else if (!editing && focused != null && direction.x != 0)
             {
-                Adjust(stick);
-                UpdateSongPositions();
-                if (confirm)
-                {
-                    settings = false;
-                    settingsSong = null;
-                }
-                UpdateLobbyBeacons(Time.unscaledDeltaTime);
-                Show(true, "SETTINGS", SettingsText(), "Stick  Adjust     A  Done     B  Close");
-                return false;
+                int before = focused.Selected;
+                SelectDifficulty(focused, direction.x);
+                if (before != focused.Selected) DisplaySettings(focused, now);
             }
+            if (editing) Adjust(direction, now);
+            foreach (var song in songs) song.FocusFrame.SetActive(!editing && song == focused);
+            preview?.Render(now, game.head);
             if (pause)
             {
                 ResetCalibration();
                 return false;
             }
-            if (focused == null)
+            UpdatePreview(editing && settingsSong != null ? settingsSong : previewSong, AudioSettings.dspTime);
+            if (!editing && focused != null && confirm)
             {
-                UpdateLobbyBeacons(Time.unscaledDeltaTime);
-                Show(true, "FREEMAN", notice ?? "Choose a song at its floor marker", "A  Select     B  Settings     X  Measure again");
-                return false;
+                if (focused.Fits) return Start(focused);
+                notice = $"Song needs {focused.Footprint.width:0.0} x {focused.Footprint.height:0.0} m. Reduce Step or Reach.";
             }
-            var chart = focused.Current;
-            if (confirm)
-            {
-                var footprint = RhythmRoomArea.Footprint(chart.Map, Metres(stepValue), Metres(reachStep), game.countdownSeconds);
-                var posterOffset = RhythmRoomArea.Horizontal(focused.Facing * Vector3.forward) * RhythmRoomArea.PosterDistance;
-                if (area.TryFitAnchor(footprint, focused.Anchor, posterOffset, out var fittedAnchor) &&
-                    Vector2.Distance(fittedAnchor, focused.Anchor) < .001f) return Start(focused);
-                notice = focused.Fits
-                    ? "Walk to the updated floor marker to start."
-                    : $"Chart needs {footprint.width:0.0} x {footprint.height:0.0} m. Reduce Step or Reach in Settings.";
-            }
-            UpdateLobbyBeacons(Time.unscaledDeltaTime);
-            if (!confirm) Show(true, $"{focused.Title}  /  {chart.Level}", notice ??
-                $"Step {Metres(stepValue):0.00} m/cell    Reach {Metres(reachStep):0.00} m", "A  Start     B  Settings");
+            if (settingsSong != null || editing)
+                Show(true, settingsSong == null ? "SETTINGS" : $"{settingsSong.Title}  /  {settingsSong.Current.Level}",
+                    settingsText ??= SettingsText(), notice ?? (editing ? "Stick up/down: row   left/right: adjust   A/B: done"
+                    : focused != null ? "A: start    Left/right: difficulty    B: edit" : "Look at the poster    B: edit"));
+            else Show(true, "FREEMAN", notice ?? "Stand at the center of a song marker", "B  Settings     X  Measure again");
             return false;
         }
 
-        string Cursor(int value) => value == row ? ">" : " ";
+        void DisplaySettings(Song song, double now)
+        {
+            CloseSettings();
+            if (song == null) return;
+            settingsSong = song;
+            var pose = new Pose(area.NoteOrigin(song.Anchor, eyeHeight), song.Poster.rotation);
+            preview = new RhythmSettingsPreview(presentation.transform, pose, game.leftMaterial,
+                song.Current.Map.ApproachSeconds, NoteRadius, area.Origin.y);
+            ConfigurePreview(now);
+            panel.SetParent(presentation.transform, false);
+        }
+
+        void ConfigurePreview(double now) => preview.Configure(Metres(stepValue), Metres(reachStep), NoteRadius,
+            NoteHeightOffset, ScrollSpeed, now);
+
+        void CloseSettings()
+        {
+            if (preview != null)
+            {
+                panel.SetParent(game.head, false);
+                panel.localRotation = Quaternion.identity;
+                panel.localScale = Vector3.one * .0014f;
+                preview.Dispose();
+                preview = null;
+            }
+            editing = false;
+            settingsSong = null;
+            settingsText = null;
+        }
 
         internal static float NoteRadius => Mathf.Clamp(PlayerPrefs.GetInt(NoteRadiusPreference, DefaultNoteRadiusMillimetres),
             MinNoteRadiusMillimetres, MaxNoteRadiusMillimetres) / 1000f;
 
+        static int NoteHeightOffsetCentimetres => Mathf.Clamp(PlayerPrefs.GetInt(NoteHeightPreference, DefaultNoteHeightOffset), -MaxNoteHeightOffset, MaxNoteHeightOffset);
+
+        internal static float NoteHeightOffset => NoteHeightOffsetCentimetres / 100f;
+
         internal static float FlickHitRadius => Mathf.Clamp(PlayerPrefs.GetInt(FlickThicknessPreference, DefaultFlickThicknessCentimetres),
             MinFlickThicknessCentimetres, MaxFlickThicknessCentimetres) / 100f;
+
+        internal static float HoldJudgementRadius => Mathf.Clamp(PlayerPrefs.GetInt(HoldJudgementPreference, DefaultHoldJudgementCentimetres),
+            MinHoldJudgementCentimetres, MaxHoldJudgementCentimetres) / 100f;
 
         internal static float FlickDirectionToleranceDegrees => Mathf.Clamp(PlayerPrefs.GetInt(FlickAnglePreference, DefaultFlickAngleDegrees),
             MinFlickAngleDegrees, MaxFlickAngleDegrees);
 
-        static int ScrollSpeedTenths
-        {
-            get => Mathf.Clamp(PlayerPrefs.GetInt(ScrollSpeedPreference, 10), MinScrollSpeed, MaxScrollSpeed);
-            set => PlayerPrefs.SetInt(ScrollSpeedPreference, Mathf.Clamp(value, MinScrollSpeed, MaxScrollSpeed));
-        }
+        static int ScrollSpeedTenths => Mathf.Clamp(PlayerPrefs.GetInt(ScrollSpeedPreference, 10), MinScrollSpeed, MaxScrollSpeed);
 
         internal static double ScrollSpeed => ScrollSpeedTenths / 10d;
 
@@ -314,60 +454,154 @@ namespace Freeman
 
         string SettingsText()
         {
-            string background = realityBackground
-                ? realityBackgroundAvailable ? "REALITY" : "REALITY UNAVAILABLE"
-                : "BLACK GRID";
-            string values = $"{Cursor(0)} Step (all songs)   {Metres(stepValue):0.00} m/cell\n{Cursor(1)} Reach (all songs)   {Metres(reachStep):0.00} m\n{Cursor(2)} Note radius (all songs)   {noteRadiusMillimetres / 10f:0.0} cm\n{Cursor(3)} Tap prediction ray   {(game.showTapPredictionRay ? "ON" : "OFF")}\n{Cursor(4)} Background (global)   {background}";
-            double speed = ScrollSpeed;
-            values += $"\n{Cursor(5)} Scroll speed (all songs)   {speed:0.0}x";
-            if (settingsSong != null) values += $"   ({settingsSong.Current.Map.ApproachSeconds / speed:0.00} s fade-in)";
-            values += $"\n{Cursor(6)} Tap prediction k (all songs)   {TapPredictionSeconds(game.tapPredictionSeconds):0.00} s";
-            values += $"\n{Cursor(7)} Flick thickness (all songs)   {flickThicknessCentimetres} cm";
-            values += $"\n{Cursor(8)} Flick direction tolerance (all songs)   {flickAngleDegrees}°";
-            if (settingsSong != null && settingsSong.Charts.Length > 1)
-                values += $"\n{Cursor(9)} {settingsSong.Title} difficulty   {settingsSong.Current.Level}";
-            return values;
+            var lines = new string[Rows.Length];
+            for (int index = 0; index < lines.Length; index++)
+                lines[index] = (editing && index == row ? "> " : "  ") + SettingText(Rows[index]);
+            return string.Join("\n", lines);
         }
 
-        void Adjust(Vector2 stick)
+        string SettingText(Setting setting) => setting switch
         {
-            if (stick.sqrMagnitude < .16f) { stickReleased = true; return; }
-            if (!stickReleased || stick.sqrMagnitude < .49f) return;
+            Setting.Step => $"Step (all songs)   {Metres(stepValue):0.00} m/cell",
+            Setting.Reach => $"Reach (all songs)   {Metres(reachStep):0.00} m",
+            Setting.Radius => $"Note radius (all songs)   {noteRadiusMillimetres / 10f:0.0} cm",
+            Setting.Speed => $"Scroll speed (all songs)   {ScrollSpeed:0.0}x" + (settingsSong == null ? "" : $"   ({settingsSong.Current.Map.ApproachSeconds / ScrollSpeed:0.00} s fade-in)"),
+            Setting.Vibration => $"Vibration strength   {Mathf.RoundToInt(game.hitFeedbackSettings.masterStrength * 100)}%",
+            Setting.Height => $"Note height (all songs)   {NoteHeightOffsetCentimetres:+0;-0;0} cm",
+            Setting.Ray => $"Tap prediction ray   {(game.showTapPredictionRay ? "ON" : "OFF")}",
+            Setting.Background => "Background (global)   " + (realityBackground ? realityBackgroundAvailable ? "REALITY" : "REALITY UNAVAILABLE" : "BLACK GRID"),
+            Setting.Prediction => $"Tap prediction k (all songs)   {TapPredictionSeconds(game.tapPredictionSeconds):0.00} s",
+            Setting.Thickness => $"Flick thickness (all songs)   {flickThicknessCentimetres} cm",
+            Setting.HoldJudgement => $"Hold judgement thickness (all songs)   {holdJudgementCentimetres} cm",
+            Setting.Angle => $"Flick direction tolerance (all songs)   {flickAngleDegrees}°",
+            _ => throw new ArgumentOutOfRangeException(nameof(setting))
+        };
+
+        Vector2Int ReadStick(Vector2 stick)
+        {
+            if (stick.sqrMagnitude < .16f) stickReleased = true;
+            if (!stickReleased || stick.sqrMagnitude < .49f) return Vector2Int.zero;
             stickReleased = false;
+            return Mathf.Abs(stick.y) > Mathf.Abs(stick.x) ? new Vector2Int(0, Math.Sign(stick.y))
+                : new Vector2Int(Math.Sign(stick.x), 0);
+        }
+
+        static int ChangePreference(string key, int current, int delta, int min, int max)
+        {
+            int next = Mathf.Clamp(current + delta, min, max);
+            if (next != current)
+            {
+                PlayerPrefs.SetInt(key, next);
+                PlayerPrefs.Save();
+            }
+            return next;
+        }
+
+        void Adjust(Vector2Int direction, double now)
+        {
+            if (direction == Vector2Int.zero) return;
+            settingsText = null;
             notice = null;
-            if (Mathf.Abs(stick.y) > Mathf.Abs(stick.x))
-                row = Mathf.Clamp(row - Math.Sign(stick.y), 0, settingsSong != null && settingsSong.Charts.Length > 1 ? 9 : 8);
-            else if (row == 0) stepValue = Mathf.Clamp(stepValue + Math.Sign(stick.x), MinStep, MaxStep);
-            else if (row == 1) reachStep = Mathf.Clamp(reachStep + Math.Sign(stick.x), MinReach, MaxStep);
-            else if (row == 2) noteRadiusMillimetres = Mathf.Clamp(noteRadiusMillimetres + Math.Sign(stick.x) * NoteRadiusIncrementMillimetres,
-                MinNoteRadiusMillimetres, MaxNoteRadiusMillimetres);
-            else if (row == 3) game.showTapPredictionRay = !game.showTapPredictionRay;
-            else if (row == 4)
+            if (direction.y != 0)
             {
-                realityBackground = !realityBackground;
-                ApplyBackground();
+                row = Mathf.Clamp(row - direction.y, 0, Rows.Length - 1);
+                return;
             }
-            else if (row == 5) ScrollSpeedTenths += Math.Sign(stick.x);
-            else if (row == 6)
+            int delta = direction.x;
+            switch (Rows[row])
             {
-                int current = Mathf.RoundToInt(100 * TapPredictionSeconds(game.tapPredictionSeconds));
-                PlayerPrefs.SetInt(PredictionPreference, Mathf.Clamp(current + Math.Sign(stick.x), 0, MaxPredictionCentiseconds));
+                case Setting.Step:
+                    stepValue = ChangePreference(StepPreference, stepValue, delta, MinStep, MaxStep);
+                    UpdateSongPositions();
+                    break;
+                case Setting.Reach:
+                    reachStep = ChangePreference(ReachPreference, reachStep, delta, MinReach, MaxStep);
+                    UpdateSongPositions();
+                    break;
+                case Setting.Radius:
+                    noteRadiusMillimetres = ChangePreference(NoteRadiusPreference, noteRadiusMillimetres,
+                        delta * NoteRadiusIncrementMillimetres, MinNoteRadiusMillimetres, MaxNoteRadiusMillimetres);
+                    break;
+                case Setting.Speed:
+                    ChangePreference(ScrollSpeedPreference, ScrollSpeedTenths, delta, MinScrollSpeed, MaxScrollSpeed);
+                    break;
+                case Setting.Height:
+                    ChangePreference(NoteHeightPreference, NoteHeightOffsetCentimetres, delta * NoteHeightIncrement,
+                        -MaxNoteHeightOffset, MaxNoteHeightOffset);
+                    break;
+                case Setting.Ray:
+                    game.showTapPredictionRay = !game.showTapPredictionRay;
+                    break;
+                case Setting.Vibration:
+                    game.hitFeedbackSettings.masterStrength = ChangePreference(VibrationPreference,
+                        Mathf.RoundToInt(game.hitFeedbackSettings.masterStrength * 100), delta * 10, 0, 200) / 100f;
+                    break;
+                case Setting.Background:
+                    realityBackground = !realityBackground;
+                    PlayerPrefs.SetInt(RealityBackgroundPreference, realityBackground ? 1 : 0);
+                    PlayerPrefs.Save();
+                    ApplyBackground();
+                    break;
+                case Setting.Prediction:
+                    ChangePreference(PredictionPreference, Mathf.RoundToInt(100 * TapPredictionSeconds(game.tapPredictionSeconds)),
+                        delta, 0, MaxPredictionCentiseconds);
+                    break;
+                case Setting.Thickness:
+                    flickThicknessCentimetres = ChangePreference(FlickThicknessPreference, flickThicknessCentimetres,
+                        delta, MinFlickThicknessCentimetres, MaxFlickThicknessCentimetres);
+                    break;
+                case Setting.HoldJudgement:
+                    holdJudgementCentimetres = ChangePreference(HoldJudgementPreference, holdJudgementCentimetres,
+                        delta, MinHoldJudgementCentimetres, MaxHoldJudgementCentimetres);
+                    break;
+                case Setting.Angle:
+                    flickAngleDegrees = ChangePreference(FlickAnglePreference, flickAngleDegrees, delta * 5,
+                        MinFlickAngleDegrees, MaxFlickAngleDegrees);
+                    break;
             }
-            else if (row == 7)
-                flickThicknessCentimetres = Mathf.Clamp(flickThicknessCentimetres + Math.Sign(stick.x),
-                    MinFlickThicknessCentimetres, MaxFlickThicknessCentimetres);
-            else if (row == 8)
-                flickAngleDegrees = Mathf.Clamp(flickAngleDegrees + Math.Sign(stick.x) * 5,
-                    MinFlickAngleDegrees, MaxFlickAngleDegrees);
-            else if (row == 9 && settingsSong != null)
-                settingsSong.Selected = Mathf.Clamp(settingsSong.Selected + Math.Sign(stick.x), 0, settingsSong.Charts.Length - 1);
-            PlayerPrefs.SetInt(StepPreference, stepValue);
-            PlayerPrefs.SetInt(ReachPreference, reachStep);
-            PlayerPrefs.SetInt(NoteRadiusPreference, noteRadiusMillimetres);
-            PlayerPrefs.SetInt(FlickThicknessPreference, flickThicknessCentimetres);
-            PlayerPrefs.SetInt(FlickAnglePreference, flickAngleDegrees);
-            PlayerPrefs.SetInt(RealityBackgroundPreference, realityBackground ? 1 : 0);
-            PlayerPrefs.Save();
+            if (preview != null) ConfigurePreview(now);
+        }
+
+        void SelectDifficulty(Song song, int delta)
+        {
+            int selected = Mathf.Clamp(song.Selected + delta, 0, song.Charts.Length - 1);
+            if (selected == song.Selected) return;
+            song.Selected = selected;
+            UpdatePosterDifficulties(song);
+        }
+
+        static string DifficultyRating(JToken value)
+        {
+            if (value?.Type == JTokenType.Integer || value?.Type == JTokenType.Float)
+            {
+                int halfSteps = (int)Math.Floor((double)value * 2 + .5);
+                return $"{halfSteps / 2}{(halfSteps % 2 == 0 ? "" : "+")}";
+            }
+            return value?.Type == JTokenType.String ? (string)value : "?";
+        }
+
+        static Color32 DifficultyRankColor(int rank) => rank switch
+        {
+            0 => new Color32(34, 119, 0, 255),
+            1 => new Color32(136, 102, 0, 255),
+            2 => new Color32(153, 34, 0, 255),
+            3 => new Color32(119, 0, 170, 255),
+            4 => new Color32(221, 187, 255, 255),
+            _ => new Color32(34, 34, 34, 255)
+        };
+
+        static void UpdatePosterDifficulties(Song song)
+        {
+            foreach (var difficulty in song.PosterDifficulties)
+            {
+                if (difficulty.Background == null) continue;
+                difficulty.Background.color = difficulty.Supported
+                    ? DifficultyRankColor(difficulty.Rank) : new Color32(74, 74, 74, 255);
+                difficulty.Label.color = !difficulty.Supported
+                    ? new Color32(155, 155, 155, 255) : difficulty.Rank == 4
+                        ? new Color32(0, 0, 0, 255) : new Color32(255, 255, 255, 255);
+                difficulty.Selection.enabled = difficulty.Supported && difficulty.ChartIndex == song.Selected;
+            }
         }
 
         void Measure(bool confirm, bool back, float floor)
@@ -402,8 +636,7 @@ namespace Freeman
                 cornerMarkers[index].enabled = !locked && index < corners;
             outline.enabled = corners == 3;
             string instruction = corners == 0 ? "First corner\nMark one corner of the clear area" :
-                corners == 1 ? "Second corner\nMark a corner along one side" :
-                "Third corner\nFrom the first corner, mark the other side";
+                corners == 1 ? "Second corner" : "Third corner";
             Show(true, $"ROOM CHECK   /   {Mathf.Min(corners + 1, 3)} OF 3", notice ?? instruction,
                 corners == 0 ? "A  Mark corner" : "A  Mark next corner     B  Reset");
         }
@@ -412,15 +645,13 @@ namespace Freeman
         {
             var interior = area.Interior;
             var axis = interior.width >= interior.height ? Vector2.right : Vector2.up;
-            float span = axis.x != 0 ? interior.width : interior.height;
-            float separation = Mathf.Min(1.2f, Mathf.Max(0, span - .32f));
             posters = new GameObject("Song posters");
             posters.transform.SetParent(presentation.transform, false);
             for (int index = 0; index < songs.Length; index++)
             {
                 var song = songs[index];
                 float centeredIndex = index - (songs.Length - 1) * .5f;
-                song.PreferredAnchor = interior.center + axis * (centeredIndex * separation);
+                song.PreferredAnchor = interior.center + axis * (centeredIndex * SongStartSpacing);
                 song.Poster = MakePoster(song);
                 song.Beacon = new RhythmPositionBeacon(presentation.transform, game.neutralMaterial, song.Title + " position beacon");
             }
@@ -432,11 +663,23 @@ namespace Freeman
             foreach (var song in songs)
             {
                 var offset = RhythmRoomArea.Horizontal(song.Facing * Vector3.forward) * RhythmRoomArea.PosterDistance;
-                var footprint = RhythmRoomArea.Footprint(song.Current.Map, Metres(stepValue), Metres(reachStep), game.countdownSeconds);
-                song.Fits = area.TryFitAnchor(footprint, song.PreferredAnchor, offset, out var anchor);
-                song.Anchor = song.Fits ? anchor : new Vector2(
-                    Mathf.Clamp(song.PreferredAnchor.x, area.Area.xMin, area.Area.xMax),
-                    Mathf.Clamp(song.PreferredAnchor.y, area.Area.yMin, area.Area.yMax));
+                for (int index = 0; index < song.Charts.Length; index++)
+                {
+                    var footprint = RhythmRoomArea.Footprint(song.Charts[index].Map, Metres(stepValue), Metres(reachStep), game.countdownSeconds);
+                    song.Footprint = index == 0 ? footprint : RhythmRoomArea.Union(song.Footprint, footprint);
+                }
+                song.Fits = area.TryGetAnchorBounds(song.Footprint, offset, out song.AnchorBounds);
+                if (!song.Fits && !area.TryGetAnchorBounds(default, offset, out song.AnchorBounds))
+                    song.AnchorBounds = (area.Interior.min, area.Interior.max);
+                song.Anchor = RhythmRoomArea.ClampToBounds(song.AnchorBounds, song.PreferredAnchor);
+            }
+
+            RhythmRoomArea.SeparateAnchors(songs[0].AnchorBounds, songs[1].AnchorBounds, SongStartSpacing,
+                ref songs[0].Anchor, ref songs[1].Anchor);
+
+            foreach (var song in songs)
+            {
+                var offset = RhythmRoomArea.Horizontal(song.Facing * Vector3.forward) * RhythmRoomArea.PosterDistance;
                 var posterPosition = area.ToWorld(song.Anchor + offset, Mathf.Max(.85f, eyeHeight - .13f));
                 song.Poster.SetPositionAndRotation(posterPosition, area.Rotation * song.Facing);
                 song.Beacon.SetFloorPosition(area.ToWorld(song.Anchor, .012f));
@@ -445,26 +688,104 @@ namespace Freeman
 
         bool Start(Song song)
         {
+            StopPreview();
             var chart = song.Current;
-            if (!game.StartRoomChart(chart.Map, song.Music, song.Title, Metres(stepValue), Metres(reachStep), area, song.Anchor, eyeHeight))
+            if (!game.StartRoomChart(chart.Map, song.Music, $"{song.Title}  /  {chart.Level}", Metres(stepValue), Metres(reachStep), area, song.Anchor, eyeHeight))
             { Show(true, song.Title, "Loading audio", "A  Retry"); return false; }
             playingSong = song;
+            centeredSong = focused = null;
+            CloseSettings();
             foreach (var candidate in songs)
+            {
                 candidate.Beacon.SetVisible(candidate == song);
-            posters.SetActive(false);
+                candidate.Poster.gameObject.SetActive(candidate == song);
+            }
+            posterExitTime = 0;
+            UpdatePosterExit(0);
             outline.enabled = false;
             panel.gameObject.SetActive(false);
             ApplyBackground();
             return true;
         }
 
+        void UpdatePosterExit(float deltaTime)
+        {
+            posterExitTime = Mathf.Min(PosterExitSeconds, posterExitTime + deltaTime);
+            posters.SetActive(posterExitTime < PosterExitSeconds);
+            if (!posters.activeSelf) return;
+            float progress = posterExitTime / PosterExitSeconds;
+            playingSong.Flash.color = new Color(1, 1, 1, .55f * (1 - Mathf.Clamp01(posterExitTime / .24f)));
+            playingSong.PosterGroup.alpha = 1 - Mathf.SmoothStep(0, 1, progress);
+            playingSong.Poster.localScale = Vector3.one * (PosterScale * Mathf.Lerp(1, .82f, progress));
+        }
+
+        void RestorePosters()
+        {
+            foreach (var song in songs)
+            {
+                song.Flash.color = Color.clear;
+                song.PosterGroup.alpha = 1;
+                song.Poster.localScale = Vector3.one * PosterScale;
+                song.FocusFrame.SetActive(false);
+                song.Poster.gameObject.SetActive(true);
+            }
+            playingSong = null;
+        }
+
+        void UpdatePreview(Song song, double dspTime)
+        {
+            if (song == null || applicationPaused || song.Music.loadState != AudioDataLoadState.Loaded)
+            {
+                StopPreview();
+                return;
+            }
+            var clip = song.Music;
+            if (previewAudio.clip != clip)
+            {
+                StopPreview();
+                previewAudio.clip = clip;
+            }
+            else if (dspTime < nextPreviewDspTime) return;
+
+            var map = song.Current.Map;
+            double start = map.PreviewBeat.HasValue ? map.BeatToSeconds(map.PreviewBeat.Value) : 0;
+            double sample = Math.Round(start * clip.frequency);
+            int startSample = sample >= 0 && sample < clip.samples ? (int)sample : 0;
+            previewAudio.timeSamples = startSample;
+            previewAudio.Play();
+            nextPreviewDspTime = dspTime + (clip.samples - startSample) / (double)clip.frequency + PreviewGapSeconds;
+        }
+
+        public void StopPreview()
+        {
+            if (!previewAudio || !previewAudio.clip) return;
+            previewAudio.Stop();
+            previewAudio.clip = null;
+        }
+
+        public void SetApplicationPaused(bool paused)
+        {
+            applicationPaused = paused;
+            if (paused) StopPreview();
+        }
+
         void UpdateLobbyBeacons(float deltaTime)
         {
             Vector2 player = area.ToRoom(game.head.position);
+            Song next = null;
+            float nearest = float.PositiveInfinity;
+            if (RhythmRoomArea.Contains(area.Area, player))
+                foreach (var song in songs)
+                {
+                    float distance = Vector2.Distance(player, song.Anchor);
+                    float radius = song == centeredSong ? RhythmRoomArea.CenterExitRadius : RhythmRoomArea.CenterEntryRadius;
+                    if (distance <= radius && distance < nearest) { nearest = distance; next = song; }
+                }
+            centeredSong = next;
             foreach (var song in songs)
             {
                 song.Beacon.SetFloorPosition(area.ToWorld(song.Anchor, .012f));
-                song.Beacon.Update(true, Vector2.Distance(player, song.Anchor), deltaTime, false);
+                song.Beacon.Update(true, Vector2.Distance(player, song.Anchor), deltaTime, false, song == centeredSong);
             }
         }
 
@@ -496,7 +817,9 @@ namespace Freeman
 
         void ResetCalibration()
         {
-            corners = 0; locked = settings = false; focused = settingsSong = null; notice = null;
+            StopPreview();
+            CloseSettings();
+            corners = 0; locked = false; focused = centeredSong = null; notice = null;
             playingSong = null;
             outline.enabled = false;
             foreach (var marker in cornerMarkers) marker.enabled = false;
@@ -511,16 +834,36 @@ namespace Freeman
         void Show(bool visible, string heading, string status, string actions)
         {
             panel.gameObject.SetActive(visible);
-            panel.localPosition = focused != null && game.State == SessionState.Ready
-                ? new Vector3(0, .68f, 1.45f) : new Vector3(0, .32f, 1.45f);
-            title.text = heading; body.text = status; body.fontSize = heading == "SETTINGS" ? 22 : 28; controls.text = actions;
+            if (settingsSong != null)
+            {
+                var poster = settingsSong.Poster;
+                panel.localScale = Vector3.one * .00070f;
+                panel.SetPositionAndRotation(poster.position + poster.right * .61f + poster.forward * .04f, poster.rotation);
+            }
+            else panel.localPosition = new Vector3(0, .32f, 1.45f);
+            title.text = heading; body.text = status; body.fontSize = editing || settingsSong != null ? 21 : 28; controls.text = actions;
+        }
+
+        const float PosterScale = 2 * RhythmRoomArea.PosterHalfWidth / 512;
+
+        static Image PosterOverlay(string name, RectTransform parent, Vector2 min, Vector2 max, Vector2 thickness, Color color)
+        {
+            var image = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            var rect = image.rectTransform;
+            rect.SetParent(parent, false);
+            rect.anchorMin = min;
+            rect.anchorMax = max;
+            rect.sizeDelta = thickness;
+            image.color = color;
+            image.raycastTarget = false;
+            return image;
         }
 
         RectTransform MakePoster(Song song)
         {
-            var canvas = Canvas(song.Title + " poster", posters.transform, 512, 630);
-            float scale = 2 * RhythmRoomArea.PosterHalfWidth / 512;
-            canvas.localScale = Vector3.one * scale;
+            var canvas = Canvas(song.Title + " poster", posters.transform, 512, 730);
+            canvas.localScale = Vector3.one * PosterScale;
+            song.PosterGroup = canvas.gameObject.AddComponent<CanvasGroup>();
             var cover = new GameObject("Cover", typeof(RectTransform), typeof(RawImage));
             cover.transform.SetParent(canvas, false);
             var rect = cover.GetComponent<RectTransform>();
@@ -530,6 +873,62 @@ namespace Freeman
             cover.GetComponent<RawImage>().texture = song.Cover;
             song.Label = RhythmStage.MakeText("Song", canvas, new Vector2(0, -254), 32, Color.white);
             song.Label.rectTransform.sizeDelta = new Vector2(510, 62);
+            song.Label.text = song.Title;
+
+            song.DifficultyOptions = new GameObject("Difficulty options", typeof(RectTransform));
+            song.DifficultyOptions.transform.SetParent(canvas, false);
+            var optionsRect = song.DifficultyOptions.GetComponent<RectTransform>();
+            optionsRect.sizeDelta = new Vector2(500, 54);
+            optionsRect.anchoredPosition = new Vector2(0, -327);
+            float spacing = 10;
+            float badgeWidth = Mathf.Min(240, (500 - spacing * (song.PosterDifficulties.Length - 1)) /
+                song.PosterDifficulties.Length);
+            float rowWidth = badgeWidth * song.PosterDifficulties.Length + spacing * (song.PosterDifficulties.Length - 1);
+            float firstX = -rowWidth * .5f + badgeWidth * .5f;
+            for (int index = 0; index < song.PosterDifficulties.Length; index++)
+            {
+                var difficulty = song.PosterDifficulties[index];
+                var badge = new GameObject($"Difficulty {difficulty.Rating}", typeof(RectTransform), typeof(Image));
+                badge.transform.SetParent(song.DifficultyOptions.transform, false);
+                var badgeRect = badge.GetComponent<RectTransform>();
+                badgeRect.sizeDelta = new Vector2(badgeWidth, 48);
+                badgeRect.anchoredPosition = new Vector2(firstX + index * (badgeWidth + spacing), 0);
+                difficulty.Background = badge.GetComponent<Image>();
+                difficulty.Background.raycastTarget = false;
+                difficulty.Selection = badge.AddComponent<Outline>();
+                difficulty.Selection.effectColor = Accent;
+                difficulty.Selection.effectDistance = new Vector2(3, 3);
+                difficulty.Selection.enabled = false;
+                difficulty.Label = RhythmStage.MakeText("Rating", badgeRect, Vector2.zero, 24, Color.white);
+                string rating = difficulty.Rating;
+                if (rating == "✝️" || rating == "✝")
+                    rating = difficulty.Label.font.HasCharacter('✝') ? "✝" : "†";
+                difficulty.Label.supportRichText = false;
+                difficulty.Label.text = string.IsNullOrEmpty(difficulty.Name) || difficulty.Name == rating
+                    ? rating : $"{difficulty.Name} {rating}";
+                var labelRect = difficulty.Label.rectTransform;
+                labelRect.anchorMin = Vector2.zero;
+                labelRect.anchorMax = Vector2.one;
+                labelRect.offsetMin = new Vector2(6, 8);
+                labelRect.offsetMax = new Vector2(-6, -8);
+                difficulty.Label.fontStyle = FontStyle.Bold;
+                difficulty.Label.verticalOverflow = VerticalWrapMode.Truncate;
+                difficulty.Label.resizeTextForBestFit = true;
+                difficulty.Label.resizeTextMinSize = 12;
+                difficulty.Label.resizeTextMaxSize = difficulty.Label.fontSize;
+            }
+            UpdatePosterDifficulties(song);
+            song.DifficultyOptions.SetActive(false);
+            var frame = new GameObject("Focus frame", typeof(RectTransform)).GetComponent<RectTransform>();
+            frame.SetParent(canvas, false);
+            frame.sizeDelta = canvas.sizeDelta;
+            PosterOverlay("Left", frame, Vector2.zero, Vector2.up, new Vector2(6, 0), Accent);
+            PosterOverlay("Right", frame, Vector2.right, Vector2.one, new Vector2(6, 0), Accent);
+            PosterOverlay("Top", frame, Vector2.up, Vector2.one, new Vector2(0, 6), Accent);
+            PosterOverlay("Bottom", frame, Vector2.zero, Vector2.right, new Vector2(0, 6), Accent);
+            song.FocusFrame = frame.gameObject;
+            song.FocusFrame.SetActive(false);
+            song.Flash = PosterOverlay("Start flash", canvas, Vector2.zero, Vector2.one, Vector2.zero, Color.clear);
             return canvas;
         }
 
@@ -570,6 +969,8 @@ namespace Freeman
 
         public void Dispose()
         {
+            StopPreview();
+            CloseSettings();
             if (tracking != null) tracking.trackingOriginUpdated -= OnOriginChanged;
             Passthrough(false);
             foreach (var song in songs)

@@ -14,6 +14,24 @@ namespace Freeman.Tests
             return Beatmap.Parse(File.ReadAllText(folder+"/index.json"),File.ReadAllText(folder+"/ovo.json"));
         }
 
+        [Test] public void MeinichiResourcesLoadCompleteChartWithinAudioLength()
+        {
+            const string folder="FreemanSongs/Meinichi/";
+            var metadata=Resources.Load<TextAsset>(folder+"index");
+            var chart=Resources.Load<TextAsset>(folder+"debug");
+            var music=Resources.Load<AudioClip>(folder+"Meinichi");
+            var cover=Resources.Load<Texture2D>(folder+"Cover");
+            Assert.NotNull(metadata);
+            Assert.NotNull(chart);
+            Assert.NotNull(music);
+            Assert.NotNull(cover);
+            var map=Beatmap.Parse(metadata.text,chart.text);
+            Assert.AreEqual(1122,map.Notes.Length);
+            Assert.AreEqual(121,map.Notes.Count(note=>note.Hold.Length>1));
+            Assert.AreEqual(592,map.EndBeat);
+            Assert.Less(map.BeatToSeconds(map.EndBeat),music.length);
+        }
+
         [Test] public void CompleteUpstreamChartRetainsAllNotesAndTiming()
         {
             var map=FullMap();
@@ -50,7 +68,7 @@ namespace Freeman.Tests
                 {
                     // A flick can be authored on a held path at the same contact point.
                     int index=Array.FindIndex(map.Notes,n=>n.RightHand==(h==1)&&Math.Abs(map.BeatToSeconds(n.Beat)-seconds)<.0026&&judge.States[Array.IndexOf(map.Notes,n)]==NoteState.Pending);
-                    if(index<0)index=Array.FindIndex(map.Notes,n=>n.RightHand==(h==1)&&n.Beat<=beat&&n.EndBeat>beat&&judge.States[Array.IndexOf(map.Notes,n)]==NoteState.Holding);
+                    if(index<0)index=Array.FindIndex(map.Notes,n=>n.RightHand==(h==1)&&n.Beat<=beat&&seconds<=map.BeatToSeconds(n.EndBeat)+.006&&judge.States[Array.IndexOf(map.Notes,n)]==NoteState.Holding);
                     if(index<0)continue;
                     var note=map.Notes[index];var p=map.WorldPosition(note,beat,.7f);
                     if(!note.Swing.HasValue && note.Hold.Length<=1)
@@ -65,7 +83,8 @@ namespace Freeman.Tests
                 judge.Step(seconds,hands[0],hands[1]);
             }
             Assert.AreEqual(310,judge.Perfect+judge.Good);
-            Assert.AreEqual(44,judge.HoldsCompleted);
+            var unfinished = map.Notes.Where((note, index) => note.Hold.Length > 1 && judge.States[index] != NoteState.Hit);
+            Assert.AreEqual(44,judge.HoldsCompleted, string.Join(", ", unfinished.Select(note => $"{note.Beat}–{note.EndBeat}")));
             Assert.AreEqual(0,judge.Misses);Assert.AreEqual(0,judge.HoldsBroken);
             Assert.AreEqual(judge.Perfect*1000+judge.Good*600+44*500,judge.Score);
         }

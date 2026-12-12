@@ -21,8 +21,6 @@ namespace Freeman
         public Shader handDotShader;
         [Tooltip("Show the x -> x + k·v Tap prediction segment in the playfield.")]
         public bool showTapPredictionRay;
-        [Tooltip("Show the web chart's guide hands. When off, the dots follow the tracked hit points.")]
-        public bool showChartHands = true;
         [Header("Hit feedback")]
         public AudioClip tapHitSound, flickHitSound;
         [Range(0, 1)] public float hitSoundVolume = .22f;
@@ -68,6 +66,7 @@ namespace Freeman
         readonly InputAction[] tracked = new InputAction[2], trackingState = new InputAction[2], trigger = new InputAction[2];
         readonly Vector3[] previous = new Vector3[2];
         readonly bool[] hadTracking = new bool[2];
+        readonly HandVelocityAverage[] velocityAverages = { new HandVelocityAverage(), new HandVelocityAverage() };
         readonly List<Behaviour> hiddenRayVisuals = new List<Behaviour>();
         readonly List<LineRenderer> hiddenRays = new List<LineRenderer>();
         double dspStart, frozenSeconds;
@@ -145,6 +144,7 @@ namespace Freeman
         }
         void OnDisable()
         {
+            room?.StopPreview();
             if (State == SessionState.Playing) TogglePause();
             if (UsesRoom) RhythmRoom.Passthrough(false);
             HitFeedback?.ClearEffects();
@@ -154,8 +154,16 @@ namespace Freeman
             hiddenRayVisuals.Clear(); hiddenRays.Clear();
         }
         void OnDestroy() { actions?.Dispose(); room?.Dispose(); ReleaseChart(); }
-        void OnApplicationPause(bool paused) { if (paused && !RecordingAutoplay && State == SessionState.Playing) TogglePause(); }
-        void OnApplicationFocus(bool focused) { if (!focused && !RecordingAutoplay && State == SessionState.Playing) TogglePause(); }
+        void OnApplicationPause(bool paused)
+        {
+            room?.SetApplicationPaused(paused);
+            if (paused && !RecordingAutoplay && State == SessionState.Playing) TogglePause();
+        }
+        void OnApplicationFocus(bool focused)
+        {
+            room?.SetApplicationPaused(!focused);
+            if (!focused && !RecordingAutoplay && State == SessionState.Playing) TogglePause();
+        }
 
         public void SetRecordingTrack(AudioClip track, double startSeconds = 0)
         {
@@ -182,11 +190,11 @@ namespace Freeman
         {
             if (Judge != null) Judge.Judged -= OnJudged;
             Judge = new RhythmJudge(Map, reach, Stride, RhythmRoom.TapPredictionSeconds(tapPredictionSeconds),
-                RhythmRoom.FlickHitRadius, RhythmRoom.FlickDirectionToleranceDegrees);
+                RhythmRoom.FlickHitRadius, RhythmRoom.FlickDirectionToleranceDegrees, RhythmRoom.HoldJudgementRadius, NoteApproachSeconds);
             Judge.Judged += OnJudged;
             stage?.ResetAnimations();
             HitFeedback?.ResetSession();
-            hadTracking[0] = hadTracking[1] = false;
+            ResetHandVelocityHistory();
         }
 
         public void StartSong()
@@ -245,7 +253,7 @@ namespace Freeman
             Map = null;
         }
 
-        void ScheduleSong()
+        internal void ScheduleSong()
         {
             hitAudioSource.Stop();
             audioSource.Stop(); audioSource.timeSamples = 0;
@@ -261,6 +269,7 @@ namespace Freeman
         {
             if (State == SessionState.Playing)
             {
+                ResetHandVelocityHistory();
                 frozenSeconds = SongSeconds;
                 hitAudioSource.Stop();
                 if (frozenSeconds < 0) audioSource.Stop(); else audioSource.Pause();
@@ -269,10 +278,10 @@ namespace Freeman
             }
             else if (State == SessionState.Paused)
             {
+                ResetHandVelocityHistory();
                 dspStart = AudioSettings.dspTime - frozenSeconds;
                 if (frozenSeconds < 0) audioSource.PlayScheduled(dspStart); else audioSource.UnPause();
                 ScheduleRecordingTrack(frozenSeconds);
-                hadTracking[0] = hadTracking[1] = false;
                 State = SessionState.Playing;
             }
         }
@@ -314,7 +323,7 @@ namespace Freeman
                     judgingSeconds = time; judging = true;
                     try { Judge.Step(time, left, right); }
                     finally { judging = false; }
-                    HitFeedback.FlushHaptics();
+                    HitFeedback.FlushHaptics(Time.unscaledTimeAsDouble, Judge.LeftOnHold, Judge.RightOnHold);
                 }
                 else HitFeedback.ClearPendingHaptics();
                 if (time > Map.BeatToSeconds(Map.EndBeat) + .65 && (!PlayThroughAudio || time >= music.length))
@@ -334,8 +343,18 @@ namespace Freeman
             Vector3 point = stage.Root.InverseTransformPoint(controller.TransformPoint(new Vector3(0, 0, .08f)));
             bool continuous = valid && hadTracking[i] && dt > 0 && dt < .1f;
             Vector3 old = continuous ? previous[i] : point;
+            Vector3 velocity = velocityAverages[i].Add(Time.unscaledTimeAsDouble, point, continuous);
             previous[i] = point; hadTracking[i] = valid;
-            return new HandSample(valid, point, old, continuous ? dt : 0, valid && trigger[i].WasPressedThisFrame());
+            return new HandSample(valid, point, old, continuous ? dt : 0, velocity, valid && trigger[i].WasPressedThisFrame());
+        }
+
+        void ResetHandVelocityHistory()
+        {
+            for (int index = 0; index < velocityAverages.Length; index++)
+            {
+                velocityAverages[index].Reset();
+                hadTracking[index] = false;
+            }
         }
 
         bool ControllerTracked(int index, Transform controller) => controller.gameObject.activeInHierarchy &&
@@ -354,9 +373,9 @@ namespace Freeman
                 hitAudioSource.PlayOneShot(clip, hitSoundVolume);
             Feedback = judgement == Judgement.HoldComplete ? "HOLD COMPLETE" : judgement == Judgement.HoldBreak ? "HOLD BREAK" : judgement.ToString().ToUpperInvariant();
             feedbackUntil = Time.unscaledTime + .4f;
-            double time = RecordingAutoplay ? Judge.AutoplayEventSeconds : judging ? judgingSeconds : SongSeconds;
+            double time = RecordingAutoplay ? Judge.JudgementSeconds : judging ? judgingSeconds : SongSeconds;
             stage.OnJudged(index, judgement, time);
-            HitFeedback.OnJudged(index, judgement, time);
+            HitFeedback.OnJudged(index, judgement, time, Judge.LastContactWasRight(index));
         }
     }
 }

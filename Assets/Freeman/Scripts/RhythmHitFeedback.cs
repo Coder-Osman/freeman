@@ -28,6 +28,8 @@ namespace Freeman
     {
         public const int PoolCapacity = 32, ParticlesPerSlot = 12;
         public const float FlickAlong = 1.65f, FlickAcross = .70f;
+        const float HoldPulseDuration = .05f;
+        const double HoldPulseInterval = .035;
 
         public static float SourceSpawnRadius(Request request, Vector3 offset)
         {
@@ -41,10 +43,11 @@ namespace Freeman
         {
             public bool hapticsEnabled = true;
             [Range(0, 2)] public float masterStrength = 1;
-            [Range(0, 1)] public float tapAmplitude = .45f;
+            [Range(0, 1)] public float tapAmplitude = .60f;
             [Range(0, .05f)] public float tapDuration = .035f;
             [Range(0, 1)] public float flickAmplitude = .60f;
             [Range(0, .05f)] public float flickDuration = .05f;
+            [Range(0, 1)] public float holdSustainAmplitude = .12f;
             [Range(0, 1)] public float holdCompleteAmplitude = .25f;
             [Range(0, .05f)] public float holdCompleteDuration = .025f;
             public bool particlesEnabled = true;
@@ -59,14 +62,14 @@ namespace Freeman
             public readonly Vector3 Position, Direction, Normal;
             public readonly Quaternion PlaneRotation;
             public readonly Color Color;
-            public bool RightHand => Note.RightHand;
+            public readonly bool RightHand;
             public bool Complete => Judgement == Judgement.HoldComplete;
             public Request(int index, Beatmap.Note note, Judgement judgement, double seconds,
-                Vector3 position, Quaternion planeRotation, Vector3 direction, Color color)
+                Vector3 position, Quaternion planeRotation, Vector3 direction, Color color, bool rightHand)
             {
                 NoteIndex = index; Note = note; Judgement = judgement; SongSeconds = seconds;
                 Position = position; PlaneRotation = planeRotation; Direction = direction.normalized;
-                Normal = planeRotation * Vector3.forward; Color = color;
+                Normal = planeRotation * Vector3.forward; Color = color; RightHand = rightHand;
             }
         }
 
@@ -110,6 +113,7 @@ namespace Freeman
         readonly byte[] events;
         readonly Slot[] slots = new Slot[PoolCapacity];
         readonly Impulse[] pending = new Impulse[2];
+        readonly double[] nextHoldPulse = new double[2];
         readonly GameObject root;
         readonly Settings settings;
         double lastSeconds = double.NegativeInfinity;
@@ -176,15 +180,16 @@ namespace Freeman
         }
 
         public static Request BuildRequest(Beatmap map, int index, Judgement judgement, double seconds,
-            float reach, Transform stageRoot, Color tapColor, Color flickColor, float? stride = null)
+            float reach, Transform stageRoot, Color tapColor, Color flickColor, float? stride = null, bool? rightHand = null,
+            double? completionBeat = null)
         {
             var note = map.Notes[index]; bool complete = judgement == Judgement.HoldComplete;
-            double beat = complete ? note.EndBeat : note.Beat;
+            double beat = complete ? completionBeat ?? note.EndBeat : note.Beat;
             float yaw = complete && note.Hold.Length > 1 ? note.Hold[note.Hold.Length - 1].Yaw : note.Yaw;
             float pitch = complete && note.Hold.Length > 1 ? note.Hold[note.Hold.Length - 1].Pitch : note.Pitch;
             var plane = stageRoot.rotation * Quaternion.Euler(pitch, (float)map.TrailAt(beat).Heading + yaw, 0);
             return new Request(index, note, judgement, seconds, stageRoot.TransformPoint(map.WorldPosition(note, beat, reach, stride)),
-                plane, stageRoot.TransformDirection(map.WorldSwingDirection(note)), note.Swing.HasValue ? flickColor : tapColor);
+                plane, stageRoot.TransformDirection(map.WorldSwingDirection(note)), note.Swing.HasValue ? flickColor : tapColor, rightHand ?? note.RightHand);
         }
 
         // Called before Judge.Step; also safe for a direct event during controlled inspection.
@@ -198,7 +203,7 @@ namespace Freeman
             UpdateCounts();
         }
 
-        public bool OnJudged(int index, Judgement judgement, double seconds)
+        public bool OnJudged(int index, Judgement judgement, double seconds, bool? rightHand = null, double? completionBeat = null)
         {
             if (disposed || index < 0 || index >= events.Length) return false;
             bool head = judgement == Judgement.Perfect || judgement == Judgement.Good || judgement == Judgement.Miss;
@@ -212,7 +217,7 @@ namespace Freeman
             if (judgement != Judgement.Perfect && judgement != Judgement.Good && !complete) return false;
             if (head) events[index] |= HeadSuccess;
             Advance(seconds); // Old particles first; new particles begin at age zero exactly once.
-            var request = BuildRequest(map, index, judgement, seconds, reach, stageRoot, tapColor, flickColor, stride);
+            var request = BuildRequest(map, index, judgement, seconds, reach, stageRoot, tapColor, flickColor, stride, rightHand, completionBeat);
             QueueHaptic(request);
             if (settings.particlesEnabled) Spawn(request);
             return true;
@@ -233,13 +238,22 @@ namespace Freeman
         }
 
         // Once after all judgements for the frame: at most one request per hand.
-        public void FlushHaptics()
+        public void FlushHaptics(double realtimeSeconds = 0, bool leftOnHold = false, bool rightOnHold = false)
         {
             if (disposed) return;
+            float holdAmplitude = Mathf.Clamp01(settings.holdSustainAmplitude * Mathf.Clamp(settings.masterStrength, 0, 2));
             for (int hand = 0; hand < 2; hand++)
             {
                 var impulse = pending[hand]; pending[hand] = default;
-                if (!settings.hapticsEnabled || impulse.Amplitude <= 0) continue;
+                if (!settings.hapticsEnabled) continue;
+                if (impulse.Amplitude > 0)
+                    nextHoldPulse[hand] = realtimeSeconds + impulse.Duration;
+                else if ((hand == 0 ? leftOnHold : rightOnHold) && holdAmplitude > 0 && realtimeSeconds >= nextHoldPulse[hand])
+                {
+                    impulse = new Impulse { Amplitude = holdAmplitude, Duration = HoldPulseDuration };
+                    nextHoldPulse[hand] = realtimeSeconds + HoldPulseInterval;
+                }
+                else continue;
                 HapticRequests++;
                 if (hand == 0) LeftRequests++; else RightRequests++;
                 if (haptics != null && haptics.Send(hand == 1, impulse.Amplitude, impulse.Duration)) HapticAccepted++;
@@ -345,7 +359,11 @@ namespace Freeman
         // Diagnostics use the persistent seed identity, including after expired particles are compacted.
         public Vector3 GetSpawnOffset(int slotIndex, uint particleSeed) => slots[slotIndex].Seeds[(int)particleSeed - 1].Offset;
         public float GetSpawnDelay(int slotIndex, uint particleSeed) => slots[slotIndex].Seeds[(int)particleSeed - 1].Delay;
-        public void ClearPendingHaptics() { pending[0] = pending[1] = default; }
+        public void ClearPendingHaptics()
+        {
+            pending[0] = pending[1] = default;
+            nextHoldPulse[0] = nextHoldPulse[1] = 0;
+        }
 
         public void ClearEffects()
         {

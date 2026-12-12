@@ -7,7 +7,7 @@ namespace Freeman
 {
     internal sealed class RhythmPositionBeacon : IDisposable
     {
-        const float Radius = .5f;
+        const float Radius = RhythmRoomArea.StartRadius;
         const float Height = 1.6f;
         const float RiseSeconds = .6f;
         const int Segments = 64;
@@ -39,9 +39,12 @@ namespace Freeman
             root.transform.SetParent(parent, false);
             root.SetActive(false);
             mesh = BuildMesh();
-            var filter = root.AddComponent<MeshFilter>();
+            var shaft = new GameObject("Beacon shaft");
+            shaft.transform.SetParent(root.transform, false);
+            var filter = shaft.AddComponent<MeshFilter>();
             filter.sharedMesh = mesh;
-            shaftRenderer = root.AddComponent<MeshRenderer>();
+            shaftRenderer = shaft.AddComponent<MeshRenderer>();
+            shaftRenderer.enabled = false;
             shaftRenderer.shadowCastingMode = ShadowCastingMode.Off;
             shaftRenderer.receiveShadows = false;
             shaftMaterial = new Material(shader);
@@ -82,19 +85,20 @@ namespace Freeman
                 riseTime = 0;
                 flow = 0;
                 opacityInitialized = false;
+                shaftRenderer.enabled = false;
                 root.SetActive(true);
             }
             else root.SetActive(false);
         }
 
-        public void Update(bool show, float playerDistance, float deltaTime, bool paused)
+        public void Update(bool show, float playerDistance, float deltaTime, bool paused, bool showShaft = true)
         {
             SetVisible(show);
             if (!visible) return;
             if (!paused)
             {
-                riseTime = Mathf.Min(RiseSeconds, riseTime + deltaTime);
-                flow = (flow + deltaTime * .5f) % 1;
+                riseTime = showShaft ? Mathf.Min(RiseSeconds, riseTime + deltaTime) : 0;
+                flow = showShaft ? (flow + deltaTime * .5f) % 1 : 0;
             }
             if (!paused || !opacityInitialized)
             {
@@ -103,7 +107,8 @@ namespace Freeman
             }
 
             float rise = Mathf.SmoothStep(0, 1, riseTime / RiseSeconds);
-            root.transform.localScale = new Vector3(1, rise, 1);
+            shaftRenderer.enabled = rise > 0;
+            shaftRenderer.transform.localScale = new Vector3(1, rise, 1);
             shaftRenderer.GetPropertyBlock(shaftProperties);
             shaftProperties.SetColor(BaseColor, new Color(Accent.r, Accent.g, Accent.b, opacity));
             shaftProperties.SetFloat(Flow, flow);

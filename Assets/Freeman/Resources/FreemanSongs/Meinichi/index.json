@@ -1,0 +1,22 @@
+{
+    "title": "命日",
+    "artist": "LeaF",
+    "cover": "Meinichi.jpg",
+    "music": "Meinichi.mp3",
+    "bpm": 248,
+    "offset": 954,
+    "start": -8,
+    "end": 600,
+    "preview": 222,
+    "x": 3.7,
+    "y": 6.1,
+    "o": -15,
+    "diffs": [
+        {
+            "id": "debug",
+            "name": "DEBUG",
+            "diff": "✝️",
+            "mapper": "叶帅"
+        }
+    ]
+}
