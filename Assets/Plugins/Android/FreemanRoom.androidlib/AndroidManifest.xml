@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.freeman.rhythmroom">
     <application>
+        <activity android:name="com.freeman.rhythmroom.WorkshopAudioPicker" android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <meta-data android:name="enable_vst" android:value="1" />
     </application>
 </manifest>
