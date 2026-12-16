@@ -297,6 +297,52 @@ namespace Freeman.Tests
             Assert.That((map.TrailPosition(map.StartBeat, .7f) - other.TrailPosition(other.StartBeat, .7f)).magnitude, Is.GreaterThan(1));
         }
 
+        [UnityTest]
+        public IEnumerator CorridorShowsOnlyTheNextTurnWhenThePathDoublesBack()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var map = Load("Gekkou", "freedom");
+            var field = new GameObject("Rotated playfield").transform;
+            field.SetPositionAndRotation(new Vector3(3, 1.47f, 4), Quaternion.Euler(0, 73, 0));
+            var corridor = new MovementCorridor(field, map, .65f, .75f, map.ApproachSeconds);
+            try
+            {
+                corridor.Place(.06f, new Rect(-10, -10, 20, 20));
+                var guide = field.Find("Movement corridor");
+                Assert.That(guide.position.y, Is.EqualTo(.072f).Within(.0001f));
+                foreach (double beat in new[] { 16d, 17.55, 16d })
+                {
+                    corridor.Render(map.BeatToSeconds(beat), SessionState.Playing, false);
+                    var mesh = guide.GetComponent<MeshFilter>().sharedMesh;
+                    var triangle = mesh.triangles;
+                    var points = mesh.vertices;
+                    var uv = mesh.uv;
+                    var center = map.TrailPosition(beat, .65f);
+                    int arrows = 0;
+                    for (int i = 0; i < triangle.Length; i += 3)
+                    {
+                        int a = triangle[i], b = triangle[i + 1];
+                        if (uv[a].y >= 0) continue; // Only the floating turn indicator.
+                        float turn = Vector3.Cross(points[a] - center, points[b] - center).y;
+                        Assert.That(beat == 16 ? -turn : turn, Is.GreaterThan(0));
+                        arrows++;
+                    }
+                    Assert.That(arrows, Is.GreaterThan(0));
+                }
+                corridor.Render(map.BeatToSeconds(16), SessionState.Paused, false);
+                Assert.That(guide.gameObject.activeSelf, Is.False);
+                corridor.Render(map.BeatToSeconds(map.EndBeat) + .01, SessionState.Playing, false);
+                Assert.That(guide.gameObject.activeSelf, Is.False);
+            }
+            finally
+            {
+                corridor.Dispose();
+                Object.Destroy(field.gameObject);
+            }
+            yield return new ExitPlayMode();
+        }
+
         [Test]
         public void CalibrationEyeBufferPreservesPassthroughAlpha()
         {
@@ -579,7 +625,7 @@ namespace Freeman.Tests
             Assert.That(status.text.Split('\n'), Has.Length.EqualTo(12));
             Assert.That(status.text, Does.StartWith("> 步长（全曲）"));
             Assert.That(status.text, Does.Contain("伸手距离（全曲）").And.Contain("音符半径（全曲）"));
-            Assert.That(status.text, Does.Contain("渐显 1.00 秒").And.Contain("点击预测"));
+            Assert.That(status.text, Does.Contain("渐显 1.00 秒").And.Contain("通道 4.00 秒").And.Contain("点击预测"));
             Assert.That(status.preferredWidth, Is.LessThanOrEqualTo(((RectTransform)panel).rect.width));
             Assert.That(hall.gameObject.activeSelf, Is.True);
             var previewField = room.GetType().GetField("preview", privateField);
@@ -608,7 +654,7 @@ namespace Freeman.Tests
             Assert.That(status.text, Does.Contain("> 流速（全曲）   1.0 倍"));
             for (int index = 0; index < 7; index++) { Tick(stick: Vector2.left); Tick(); }
             Assert.That(PlayerPrefs.GetInt(ScrollSpeedPreference), Is.EqualTo(5));
-            Assert.That(status.text, Does.Contain("渐显 2.00 秒"));
+            Assert.That(status.text, Does.Contain("渐显 2.00 秒").And.Contain("通道 8.00 秒"));
             Tick(stick: Vector2.down); Tick();
             Assert.That(status.text, Does.Contain("> 音符高度（全曲）   -15 厘米"));
             var sphere = previewRoot.Find("Reach sphere");
@@ -926,7 +972,8 @@ namespace Freeman.Tests
             Assert.That(game.Judge.Reach, Is.EqualTo(.75f).Within(.00001f));
             Assert.That(game.NoteApproachSeconds, Is.EqualTo(game.Map.ApproachSeconds / 1.1).Within(.00001));
             Assert.That(game.Judge.TapPredictionSeconds, Is.EqualTo(.24f).Within(.00001f));
-            Assert.That(gekkouBeacon.gameObject.activeSelf, Is.True);
+            Assert.That(gekkouBeacon.gameObject.activeSelf, Is.False);
+            Assert.That(shaftRenderer.enabled, Is.False);
             Assert.That(umiyuriBeacon.gameObject.activeSelf, Is.False);
             var playfield = owner.transform.Find("Freeman Playfield (Runtime)");
             var stage = typeof(RhythmGame).GetField("stage", privateField).GetValue(game);
@@ -946,6 +993,25 @@ namespace Freeman.Tests
             Assert.That(Vector2.Distance(RhythmRoomArea.Horizontal(chartStart), RhythmRoomArea.Horizontal(start)), Is.LessThan(.0001f));
             Assert.That(chartStart.y, Is.EqualTo(1.40f).Within(.0001f));
             Assert.That(playfield.Find("Ground reference grid").position.y, Is.EqualTo(.012f).Within(.0001f));
+            Assert.That(playfield.Find("Standing position light guide"), Is.Null);
+            var corridor = playfield.Find("Movement corridor");
+            Assert.That(corridor.position.y, Is.EqualTo(.024f).Within(.0001f));
+            double startTime = game.Map.BeatToSeconds(0);
+            render.Invoke(stage, new object[] { sample, sample, startTime });
+            Assert.That(corridor.gameObject.activeSelf, Is.True);
+            var corridorMesh = corridor.GetComponent<MeshFilter>().sharedMesh;
+            var points = corridorMesh.vertices;
+            Assert.That(corridorMesh.triangles.Length, Is.GreaterThan(0));
+            var fade = new System.Collections.Generic.List<Vector4>();
+            corridorMesh.GetUVs(0, fade);
+            Assert.That(fade[0].w, Is.EqualTo(1).Within(.0001f));
+            Assert.That(fade[fade.Count - 1].w, Is.Zero.Within(.0001f));
+            var leftEdge = points[fade.FindLastIndex(uv => uv.y == 1 && uv.x == -1)];
+            var rightEdge = points[fade.FindLastIndex(uv => uv.y == 1 && uv.x == 1)];
+            Assert.That(Vector3.Distance(leftEdge, rightEdge), Is.EqualTo(2.5f * game.Judge.Reach).Within(.0001f));
+            var endPoint = (leftEdge + rightEdge) * .5f;
+            var future = game.Map.SecondsToBeat(startTime + 4 * game.NoteApproachSeconds);
+            Assert.That(Vector3.Distance(endPoint, game.Map.TrailPosition(future, game.Judge.Stride)), Is.LessThan(.0001f));
 
             var firstNote = game.Map.Notes[0];
             render.Invoke(stage, new object[] { sample, sample, game.Map.BeatToSeconds(firstNote.Beat) - .02 });
@@ -959,27 +1025,39 @@ namespace Freeman.Tests
             VerifySliderRibbon(game, (RhythmStage)stage, playfield);
 
             var roomArea = (RhythmRoomArea)room.GetType().GetField("area", privateField).GetValue(room);
-            double targetBeat = game.Map.StartBeat + 1;
+            double targetBeat = -2; // During the first step of Gekkou.
             double targetSeconds = game.Map.BeatToSeconds(targetBeat);
             typeof(RhythmGame).GetField("dspStart", privateField).SetValue(game, AudioSettings.dspTime - targetSeconds);
             Tick();
+            render.Invoke(stage, new object[] { sample, sample, targetSeconds });
             Vector3 trailMovement = game.Map.TrailPosition(targetBeat, game.Judge.Stride) -
                 game.Map.TrailPosition(game.Map.StartBeat, game.Judge.Stride);
             Vector2 expectedRoomPosition = roomArea.ToRoom(start) + RhythmRoomArea.Horizontal(trailMovement);
-            Vector3 expectedWorldPosition = roomArea.ToWorld(expectedRoomPosition, .012f);
-            Assert.That(Vector3.Distance(gekkouBeacon.position, expectedWorldPosition), Is.LessThan(.002f));
-            Assert.That(shaftRenderer.enabled, Is.True);
-            var beaconProperties = new MaterialPropertyBlock();
-            shaftRenderer.GetPropertyBlock(beaconProperties);
-            float opacityBeforePause = beaconProperties.GetColor("_BaseColor").a;
+            Vector3 expectedWorldPosition = roomArea.ToWorld(expectedRoomPosition, .024f);
+            points = corridorMesh.vertices;
+            corridorMesh.GetUVs(0, fade);
+            leftEdge = points[fade.FindIndex(uv => uv.y == 1 && uv.x == -1)];
+            rightEdge = points[fade.FindIndex(uv => uv.y == 1 && uv.x == 1)];
+            Assert.That(Vector3.Distance(corridor.TransformPoint((leftEdge + rightEdge) * .5f), expectedWorldPosition),
+                Is.LessThan(.002f));
+            Assert.That(gekkouBeacon.gameObject.activeSelf, Is.False);
+
+            // The finish screen can show a replay ring. Replaying must hide it again.
+            typeof(RhythmGame).GetProperty("State").SetValue(game, SessionState.Finished);
+            Tick();
+            Assert.That(gekkouBeacon.gameObject.activeSelf, Is.True);
+            Assert.That(shaftRenderer.enabled, Is.False);
+            game.head.position = new Vector3(start.x, 1.65f, start.z);
+            Tick(confirm: true);
+            Assert.That(game.State, Is.EqualTo(SessionState.Playing));
+            Assert.That(gekkouBeacon.gameObject.activeSelf, Is.False);
 
             game.head.position = new Vector3(30, 1.65f, 30);
             Tick();
             Assert.That(game.State, Is.EqualTo(SessionState.Paused));
-            Assert.That(gekkouBeacon.gameObject.activeSelf, Is.True);
-            Assert.That(Vector3.Distance(gekkouBeacon.position, expectedWorldPosition), Is.LessThan(.002f));
-            shaftRenderer.GetPropertyBlock(beaconProperties);
-            Assert.That(beaconProperties.GetColor("_BaseColor").a, Is.EqualTo(opacityBeforePause).Within(.0001f));
+            Assert.That(gekkouBeacon.gameObject.activeSelf, Is.False);
+            render.Invoke(stage, new object[] { sample, sample, targetSeconds });
+            Assert.That(corridor.gameObject.activeSelf, Is.False);
             Tick(pause: true);
             Assert.That(game.State, Is.EqualTo(SessionState.Paused));
             game.SetRecordingTrack(Resources.Load<AudioClip>("FreemanSongs/Gekkou/Gekkou"));
@@ -991,6 +1069,8 @@ namespace Freeman.Tests
             Tick();
             Assert.That(game.State, Is.EqualTo(SessionState.Ready));
             Assert.That(hall.gameObject.activeSelf, Is.True);
+            Assert.That(gekkouBeacon.gameObject.activeSelf, Is.True);
+            Assert.That(umiyuriBeacon.gameObject.activeSelf, Is.True);
             Assert.That(poster.gameObject.activeInHierarchy, Is.True);
             Assert.That(group.alpha, Is.EqualTo(1));
             Assert.That(flash.color.a, Is.Zero);

@@ -31,6 +31,7 @@ namespace Freeman
         {
             public readonly double X, Y, Heading;
             public TrailPose(double x, double y, double heading) { X = x; Y = y; Heading = heading; }
+            internal Vector3 Position(float stride) => new Vector3((float)Y, 0, (float)X) * stride;
         }
 
         sealed class TrailSegment
@@ -179,6 +180,15 @@ namespace Freeman
             return trail[trail.Count - 1].At(beat);
         }
 
+        // A forward sweep can include every exact stop and turn without scanning the
+        // whole trail per cross-section. Start each sweep with cursor = 0.
+        internal TrailPose SampleTrail(double beat, ref int cursor, out double nextChange)
+        {
+            while (cursor + 1 < trail.Count && beat >= trail[cursor + 1].Start) cursor++;
+            nextChange = cursor + 1 < trail.Count ? trail[cursor + 1].Start : double.PositiveInfinity;
+            return trail[cursor].At(beat);
+        }
+
         static Vector3 Direction(double yaw, double pitch)
         {
             double a = yaw * Math.PI / 180, b = pitch * Math.PI / 180;
@@ -187,11 +197,7 @@ namespace Freeman
             return new Vector3((float)(Math.Sin(a) * Math.Cos(b)), (float)-Math.Sin(b), (float)(Math.Cos(a) * Math.Cos(b)));
         }
 
-        public Vector3 TrailPosition(double beat, float scale)
-        {
-            var pose = TrailAt(beat);
-            return new Vector3((float)pose.Y, 0, (float)pose.X) * scale;
-        }
+        public Vector3 TrailPosition(double beat, float scale) => TrailAt(beat).Position(scale);
 
         // Fixed chart-space coordinates. Player movement must never be subtracted here:
         // the camera and tracked hands move through this world, just as in the source.

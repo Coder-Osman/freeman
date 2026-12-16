@@ -811,7 +811,7 @@ namespace Freeman.Tests
             var stage = (RhythmStage)typeof(RhythmGame).GetField("stage", field).GetValue(game);
             stage.Render(default, default, .95);
             Assert.That(Vector3.Distance(stage.Root.Find("Note 0 L").position, target), Is.LessThan(.001f));
-            Assert.That(stage.Root.Find("Standing position light guide").gameObject.activeSelf, Is.False);
+            Assert.That(stage.Root.Find("Movement corridor"), Is.Null, "Free play has no authored walking path.");
             room.UpdateWorkshop(default, default, true, false, Vector2.zero, false, false);
             Assert.That(game.State, Is.EqualTo(SessionState.Paused));
             room.UpdateWorkshop(default, default, true, false, Vector2.zero, false, false);

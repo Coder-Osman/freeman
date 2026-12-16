@@ -25,10 +25,8 @@ namespace Freeman
         readonly LineRenderer baseRing;
         readonly MaterialPropertyBlock shaftProperties = new MaterialPropertyBlock();
         bool visible;
-        bool opacityInitialized;
         float riseTime;
         float flow;
-        float opacity;
 
         public RhythmPositionBeacon(Transform parent, Material ringSource, string name)
         {
@@ -80,32 +78,18 @@ namespace Freeman
         {
             if (visible == value) return;
             visible = value;
-            if (visible)
-            {
-                riseTime = 0;
-                flow = 0;
-                opacityInitialized = false;
-                shaftRenderer.enabled = false;
-                root.SetActive(true);
-            }
-            else root.SetActive(false);
+            riseTime = 0;
+            flow = 0;
+            shaftRenderer.enabled = false;
+            root.SetActive(visible);
         }
 
-        public void Update(bool show, float playerDistance, float deltaTime, bool paused, bool showShaft = true)
+        public void UpdateLobby(float playerDistance, float deltaTime, bool showShaft)
         {
-            SetVisible(show);
-            if (!visible) return;
-            if (!paused)
-            {
-                riseTime = showShaft ? Mathf.Min(RiseSeconds, riseTime + deltaTime) : 0;
-                flow = showShaft ? (flow + deltaTime * .5f) % 1 : 0;
-            }
-            if (!paused || !opacityInitialized)
-            {
-                opacity = OpacityAtDistance(playerDistance);
-                opacityInitialized = true;
-            }
-
+            SetVisible(true);
+            riseTime = showShaft ? Mathf.Min(RiseSeconds, riseTime + deltaTime) : 0;
+            flow = showShaft ? (flow + deltaTime * .5f) % 1 : 0;
+            float opacity = OpacityAtDistance(playerDistance);
             float rise = Mathf.SmoothStep(0, 1, riseTime / RiseSeconds);
             shaftRenderer.enabled = rise > 0;
             shaftRenderer.transform.localScale = new Vector3(1, rise, 1);

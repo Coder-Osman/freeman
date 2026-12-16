@@ -25,11 +25,7 @@ namespace Freeman
         readonly Text resultSong, resultScore, resultMeta, resultHoldStatus;
         readonly Text[,] resultCells = new Text[3, 4];
         readonly Transform hudRoot;
-        readonly Transform standingGuide;
-        readonly GameObject standingGuideEdgeDot;
-        readonly Camera headCamera;
-        readonly Material standingGuideConeMaterial, standingGuideDotMaterial;
-        readonly Mesh standingGuideConeMesh;
+        readonly MovementCorridor corridor;
         readonly Material tap, flick, holdMaterial;
         readonly float noteRadius, noteHeightOffset;
         readonly Color holdColor = new Color(.78f,.84f,.92f,1);
@@ -39,17 +35,6 @@ namespace Freeman
         bool unbounded;
         public Transform Root { get; }
         public double RenderSeconds { get; private set; }
-        internal const double PositionGuidePredictionSeconds = .5;
-        internal const float PositionGuideHeight = 1.7f;
-        internal const float PositionGuideViewportMargin = .06f;
-        const float PositionGuideConeHeight = 1.66f;
-        const float PositionGuideConeBaseRadius = .24f;
-        const float PositionGuideConeTopRadius = .025f;
-        const float PositionGuideDotDiameter = .07f;
-        const float PositionGuideEdgeDepth = 2f;
-        const float PositionGuideEdgeDotDiameter = .035f;
-        static readonly Color PositionGuideColor = new Color(.46f, .95f, .81f);
-
         public RhythmStage(RhythmGame owner)
         {
             game = owner;
@@ -59,27 +44,14 @@ namespace Freeman
             Root = new GameObject("Freeman Playfield (Runtime)").transform;
             Root.SetParent(owner.transform, false);
             floor = MakePrimitive("Ground reference grid", PrimitiveType.Plane, game.floorMaterial, Root);
+            // Workshop charts store note positions directly and have no authored walking trail.
+            if (!game.Map.AudioEnd.HasValue)
+                corridor = new MovementCorridor(Root, game.Map, game.Stride, game.reach, game.NoteApproachSeconds);
             Recenter();
-            headCamera = game.head.GetComponent<Camera>() ?? game.head.GetComponentInChildren<Camera>();
             tap = RhythmNoteVisuals.TransparentMaterial(game.leftMaterial);
             flick = RhythmNoteVisuals.TransparentMaterial(game.rightMaterial);
             holdMaterial = RhythmNoteVisuals.TransparentMaterial(game.neutralMaterial);
             holdMaterial.SetColor(BaseColor,holdColor);
-            standingGuideConeMaterial = RhythmNoteVisuals.TransparentMaterial(game.neutralMaterial);
-            standingGuideConeMaterial.SetColor(BaseColor, new Color(PositionGuideColor.r, PositionGuideColor.g,
-                PositionGuideColor.b, .16f));
-            standingGuideConeMaterial.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
-            standingGuideConeMaterial.EnableKeyword("_EMISSION");
-            standingGuideConeMaterial.SetColor("_EmissionColor", PositionGuideColor * .28f);
-            standingGuideDotMaterial = RhythmNoteVisuals.TransparentMaterial(game.neutralMaterial);
-            standingGuideDotMaterial.SetColor(BaseColor, new Color(PositionGuideColor.r, PositionGuideColor.g,
-                PositionGuideColor.b, 1));
-            standingGuideDotMaterial.EnableKeyword("_EMISSION");
-            standingGuideDotMaterial.SetColor("_EmissionColor", PositionGuideColor * .65f);
-            standingGuideConeMesh = BuildPositionGuideConeMesh(PositionGuideConeHeight,
-                PositionGuideConeBaseRadius, PositionGuideConeTopRadius);
-            standingGuide = CreatePositionGuide();
-            standingGuideEdgeDot = headCamera ? CreatePositionGuideEdgeDot() : null;
             for (int index = 0; index < tapPredictionRays.Length; index++)
             {
                 var rayColor = index == 0 ? new Color32(136,255,204,220) : new Color32(255,204,136,220);
@@ -203,43 +175,6 @@ namespace Freeman
             return new Pose(headPosition + Vector3.down * .05f - rotation * map.TrailPosition(beat, reach), rotation);
         }
 
-        internal static Vector3 PredictedStandingPosition(Beatmap map, Transform playfield, float stride, double songSeconds)
-        {
-            double futureBeat = map.SecondsToBeat(songSeconds + PositionGuidePredictionSeconds);
-            return playfield.TransformPoint(map.TrailPosition(futureBeat, stride));
-        }
-
-        internal static Vector3 PositionGuideGroundPosition(Vector3 predictedPosition, float floorHeight) =>
-            new Vector3(predictedPosition.x, floorHeight, predictedPosition.z);
-
-        internal static Vector3 PositionGuideMarkerPosition(Vector3 groundPosition) =>
-            groundPosition + Vector3.up * PositionGuideHeight;
-
-        internal static bool IsPositionGuideActive(SessionState state) => state == SessionState.Playing;
-
-        internal static bool IsPositionGuideTargetInView(Vector3 viewportPosition)
-        {
-            float margin = PositionGuideViewportMargin;
-            return viewportPosition.z > 0 && viewportPosition.x >= margin && viewportPosition.x <= 1 - margin &&
-                viewportPosition.y >= margin && viewportPosition.y <= 1 - margin;
-        }
-
-        internal static Vector2 PositionGuideScreenDirection(Vector3 viewportPosition)
-        {
-            var direction = new Vector2(viewportPosition.x - .5f, viewportPosition.y - .5f);
-            if (viewportPosition.z <= 0) direction = -direction;
-            return direction.sqrMagnitude < .000001f ? Vector2.up : direction.normalized;
-        }
-
-        internal static Vector2 PositionGuideEdgePosition(Vector2 direction)
-        {
-            direction = direction.sqrMagnitude < .000001f ? Vector2.up : direction.normalized;
-            float extent = .5f - PositionGuideViewportMargin;
-            float xScale = Mathf.Abs(direction.x) < .000001f ? float.PositiveInfinity : extent / Mathf.Abs(direction.x);
-            float yScale = Mathf.Abs(direction.y) < .000001f ? float.PositiveInfinity : extent / Mathf.Abs(direction.y);
-            return new Vector2(.5f, .5f) + direction * Mathf.Min(xScale, yScale);
-        }
-
         public void Recenter()
         {
             // Transform the authored origin/heading once; retain original chart coordinates.
@@ -258,6 +193,7 @@ namespace Freeman
         {
             var offset = game.Map.AudioEnd.HasValue ? Vector3.zero : Vector3.up * noteHeightOffset;
             Root.SetPositionAndRotation(pose.position + offset, pose.rotation);
+            corridor?.Place(floorHeight, clip);
             float side = RhythmRoomArea.GroundCells * game.Stride;
             if (side <= .0001f)
             {
@@ -282,7 +218,7 @@ namespace Freeman
             double seconds = songSeconds ?? game.SongSeconds;
             double beat = game.Map.SecondsToBeat(seconds);
             RenderSeconds = seconds;
-            UpdatePositionGuide(seconds);
+            corridor?.Render(seconds, game.State, unbounded);
             if (game.State == SessionState.Finished && resultsPanel.activeSelf) return;
             for (int index = 0; index < tapPredictionRays.Length; index++)
             {
@@ -394,95 +330,6 @@ namespace Freeman
             return line;
         }
 
-        Transform CreatePositionGuide()
-        {
-            var guide = new GameObject("Standing position light guide").transform;
-            guide.SetParent(Root, false);
-            var cone = new GameObject("Position light cone");
-            cone.transform.SetParent(guide, false);
-            cone.AddComponent<MeshFilter>().sharedMesh = standingGuideConeMesh;
-            var coneRenderer = cone.AddComponent<MeshRenderer>();
-            coneRenderer.sharedMaterial = standingGuideConeMaterial;
-            coneRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            coneRenderer.receiveShadows = false;
-            var dot = MakePrimitive("Position target light", PrimitiveType.Sphere,
-                standingGuideDotMaterial, guide);
-            dot.localPosition = PositionGuideMarkerPosition(Vector3.zero);
-            dot.localScale = Vector3.one * PositionGuideDotDiameter;
-            guide.gameObject.SetActive(false);
-            return guide;
-        }
-
-        GameObject CreatePositionGuideEdgeDot()
-        {
-            var dot = MakePrimitive("Position guide screen-edge dot", PrimitiveType.Sphere,
-                standingGuideDotMaterial, Root);
-            dot.localScale = Vector3.one * PositionGuideEdgeDotDiameter;
-            dot.gameObject.SetActive(false);
-            return dot.gameObject;
-        }
-
-        void UpdatePositionGuide(double seconds)
-        {
-            var target = PredictedStandingPosition(game.Map, Root, game.Stride, seconds);
-            if (unbounded || !IsPositionGuideActive(game.State))
-            {
-                standingGuide.gameObject.SetActive(false);
-                if (standingGuideEdgeDot) standingGuideEdgeDot.SetActive(false);
-                return;
-            }
-
-            var groundTarget = PositionGuideGroundPosition(target, floor.position.y);
-            standingGuide.position = groundTarget;
-            standingGuide.gameObject.SetActive(true);
-            if (!headCamera || !standingGuideEdgeDot) return;
-
-            var viewport = headCamera.WorldToViewportPoint(PositionGuideMarkerPosition(groundTarget));
-            if (IsPositionGuideTargetInView(viewport))
-            {
-                standingGuideEdgeDot.SetActive(false);
-                return;
-            }
-
-            var direction = PositionGuideScreenDirection(viewport);
-            var edge = PositionGuideEdgePosition(direction);
-            standingGuideEdgeDot.transform.position = headCamera.ViewportToWorldPoint(
-                new Vector3(edge.x, edge.y, PositionGuideEdgeDepth));
-            standingGuideEdgeDot.SetActive(true);
-        }
-
-        static Mesh BuildPositionGuideConeMesh(float height, float baseRadius, float topRadius)
-        {
-            const int segments = 32;
-            var vertices = new Vector3[segments * 2];
-            var normals = new Vector3[segments * 2];
-            var triangles = new int[segments * 6];
-            for (int index = 0; index < segments; index++)
-            {
-                float angle = 2 * Mathf.PI * index / segments;
-                float x = Mathf.Cos(angle), z = Mathf.Sin(angle);
-                vertices[index] = new Vector3(x * baseRadius, 0, z * baseRadius);
-                vertices[segments + index] = new Vector3(x * topRadius, height, z * topRadius);
-                var normal = new Vector3(x, (baseRadius - topRadius) / height, z).normalized;
-                normals[index] = normals[segments + index] = normal;
-
-                int next = (index + 1) % segments;
-                int triangle = index * 6;
-                triangles[triangle] = index;
-                triangles[triangle + 1] = next;
-                triangles[triangle + 2] = segments + next;
-                triangles[triangle + 3] = index;
-                triangles[triangle + 4] = segments + next;
-                triangles[triangle + 5] = segments + index;
-            }
-            var mesh = new Mesh { name = "Position guide light cone" };
-            mesh.vertices = vertices;
-            mesh.normals = normals;
-            mesh.triangles = triangles;
-            mesh.RecalculateBounds();
-            return mesh;
-        }
-
         internal static Text MakeText(string name, RectTransform parent, Vector2 position, int size, Color color)
         {
             var obj = new GameObject(name, typeof(RectTransform), typeof(Text));
@@ -508,9 +355,7 @@ namespace Freeman
         {
             Object.Destroy(tap); Object.Destroy(flick);
             Object.Destroy(holdMaterial);
-            if (standingGuideConeMaterial) Object.Destroy(standingGuideConeMaterial);
-            if (standingGuideDotMaterial) Object.Destroy(standingGuideDotMaterial);
-            if (standingGuideConeMesh) Object.Destroy(standingGuideConeMesh);
+            corridor?.Dispose();
             if (hudRoot != null) Object.Destroy(hudRoot.gameObject);
             if (resultsPanel != null) Object.Destroy(resultsPanel);
             if (Root != null) Object.Destroy(Root.gameObject);

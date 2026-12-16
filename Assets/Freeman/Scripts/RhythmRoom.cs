@@ -301,6 +301,7 @@ namespace Freeman
                 }
                 if (confirm && tracked && playingSong != null && area.CanPreview(game.head.position, playingSong.Anchor))
                 {
+                    HideBeacons();
                     game.ScheduleSong();
                     return true;
                 }
@@ -325,7 +326,6 @@ namespace Freeman
                 bool stopped = game.State == SessionState.Paused;
                 if (!stopped) UpdatePosterExit(Time.unscaledDeltaTime);
                 else posters.SetActive(false);
-                UpdateGameplayBeacons(tracked, Time.unscaledDeltaTime, stopped);
                 Show(stopped && !inside, "已暂停", tracked ? "请返回已校准的区域" : "正在等待位置追踪", "X 恢复    B 返回大厅");
                 outline.enabled = stopped && tracked;
                 return true;
@@ -576,7 +576,7 @@ namespace Freeman
             string label = $"流速（全曲）   {speed:0.0} 倍";
             if (settingsSong == null) return label;
             double lead = settingsSong.Current.Map.ApproachSeconds / speed;
-            return label + $"（音符渐显 {lead:0.00} 秒）";
+            return label + $"（音符渐显 {lead:0.00} 秒    通道 {MovementCorridor.LeadSeconds(lead):0.00} 秒）";
         }
 
         string SettingText(Setting setting) => setting switch
@@ -827,11 +827,10 @@ namespace Freeman
             playingSong = song;
             centeredSong = focused = null;
             CloseSettings();
+            // The lobby shafts must not follow the trail over the walking corridor.
+            HideBeacons();
             foreach (var candidate in songs)
-            {
-                candidate.Beacon.SetVisible(candidate == song);
                 candidate.Poster.gameObject.SetActive(candidate == song);
-            }
             posterExitTime = 0;
             UpdatePosterExit(0);
             outline.enabled = false;
@@ -926,27 +925,7 @@ namespace Freeman
             foreach (var song in songs)
             {
                 song.Beacon.SetFloorPosition(area.ToWorld(song.Anchor, .012f));
-                song.Beacon.Update(true, Vector2.Distance(player, song.Anchor), deltaTime, false, song == centeredSong);
-            }
-        }
-
-        void UpdateGameplayBeacons(bool tracked, float deltaTime, bool paused)
-        {
-            foreach (var song in songs)
-            {
-                if (song != playingSong || !tracked || game.Map == null)
-                {
-                    song.Beacon.SetVisible(false);
-                    continue;
-                }
-
-                double beat = System.Math.Max(game.Map.StartBeat, game.Map.SecondsToBeat(game.SongSeconds));
-                Vector3 movement = game.Map.TrailPosition(beat, game.Stride) -
-                    game.Map.TrailPosition(game.Map.StartBeat, game.Stride);
-                Vector2 roomPosition = song.Anchor + RhythmRoomArea.Horizontal(movement);
-                song.Beacon.SetFloorPosition(area.ToWorld(roomPosition, .012f));
-                float distance = Vector2.Distance(area.ToRoom(game.head.position), roomPosition);
-                song.Beacon.Update(true, distance, deltaTime, paused);
+                song.Beacon.UpdateLobby(Vector2.Distance(player, song.Anchor), deltaTime, song == centeredSong);
             }
         }
 
