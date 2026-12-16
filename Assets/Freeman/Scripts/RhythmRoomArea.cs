@@ -12,10 +12,19 @@ namespace Freeman
         public readonly Vector3 Origin;
         public readonly Quaternion Rotation;
         public readonly Rect Area;
+        public readonly bool IsUnbounded;
         public Rect Interior => Area;
 
-        RhythmRoomArea(Vector3 origin, Quaternion rotation, Rect area)
-        { Origin = origin; Rotation = rotation; Area = area; }
+        RhythmRoomArea(Vector3 origin, Quaternion rotation, Rect area, bool unbounded = false)
+        { Origin = origin; Rotation = rotation; Area = area; IsUnbounded = unbounded; }
+
+        // Anchor once on entry. Avoid infinite Rect coordinates in transforms and rendering.
+        internal static RhythmRoomArea FreeWorkshop(Vector3 head, float yaw, float floor) =>
+            new RhythmRoomArea(new Vector3(head.x, floor, head.z), Quaternion.Euler(0, yaw, 0), default, true);
+
+        internal bool ContainsLocal(Vector2 point) => IsUnbounded
+            ? float.IsFinite(point.x) && float.IsFinite(point.y)
+            : Contains(Area, point);
 
         public static bool TryMeasure(Vector3 firstCorner, Vector3 secondCorner, Vector3 thirdCorner, out RhythmRoomArea result)
         {

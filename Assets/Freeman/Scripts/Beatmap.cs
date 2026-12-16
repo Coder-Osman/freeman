@@ -12,6 +12,7 @@ namespace Freeman
         {
             public double Beat;
             public float Yaw, Pitch;
+            internal Vector3 Position;
         }
 
         public sealed class Note
@@ -20,6 +21,8 @@ namespace Freeman
             public float Yaw, Pitch;
             public bool RightHand;
             public float? Swing;
+            internal Vector3? Position, StrikeDirection;
+            internal Quaternion Orientation;
             public Point[] Hold = Array.Empty<Point>();
             public double EndBeat => Hold.Length == 0 ? Beat : Hold[Hold.Length - 1].Beat;
         }
@@ -64,10 +67,23 @@ namespace Freeman
         public double EndBeat { get; private set; }
         public double StartBeat { get; private set; }
         public double? PreviewBeat { get; private set; }
+        internal double AudioStart { get; private set; }
+        internal double? AudioEnd { get; private set; }
         readonly List<TrailSegment> trail = new List<TrailSegment>();
 
         public double BeatToSeconds(double beat) => OffsetSeconds + beat * 60 / Bpm;
         public double SecondsToBeat(double seconds) => (seconds - OffsetSeconds) * Bpm / 60;
+
+        internal static Beatmap ForWorkshop(string title, double first, double last, Note[] notes)
+        {
+            var map = new Beatmap
+            {
+                Title = title, Name = "创意工坊", Bpm = 60, ApproachSeconds = 1,
+                AudioStart = first, AudioEnd = last, EndBeat = last - first, Notes = notes
+            };
+            map.BuildTrail(new JObject(), new JArray());
+            return map;
+        }
 
         public static Beatmap Parse(string songJson, string chartJson)
         {
@@ -181,6 +197,15 @@ namespace Freeman
         // the camera and tracked hands move through this world, just as in the source.
         public Vector3 WorldPosition(Note note, double sampleBeat, float reach, float? stride = null)
         {
+            if (note.Position is Vector3 position)
+            {
+                if (note.Hold.Length < 2) return position;
+                int segment = 0;
+                while (segment + 2 < note.Hold.Length && sampleBeat > note.Hold[segment + 1].Beat) segment++;
+                var from = note.Hold[segment];
+                var to = note.Hold[segment + 1];
+                return Vector3.Lerp(from.Position, to.Position, (float)((sampleBeat - from.Beat) / (to.Beat - from.Beat)));
+            }
             var stamp = TrailAt(note.Beat);
             var direction = Direction(stamp.Heading + note.Yaw, note.Pitch);
             if (note.Hold.Length > 1)
@@ -246,6 +271,7 @@ namespace Freeman
 
         public Vector3 WorldSwingDirection(Note note)
         {
+            if (note.StrikeDirection is Vector3 direction) return direction;
             float heading = (float)TrailAt(note.Beat).Heading + note.Yaw;
             float angle = (note.Swing ?? 0) * Mathf.Deg2Rad;
             // Authored flick angles are clockwise on screen: 0 up, 90 right,
