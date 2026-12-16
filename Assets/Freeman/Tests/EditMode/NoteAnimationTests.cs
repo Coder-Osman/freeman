@@ -5,6 +5,112 @@ namespace Freeman.Tests
 {
     public class NoteAnimationTests
     {
+        [TestCase(false, false)] [TestCase(false, true)]
+        [TestCase(true, false)] [TestCase(true, true)]
+        public void IceMeshHasCompleteNonDegenerateTriangles(bool flick, bool rail)
+        {
+            var mesh = new IceNoteGeometry(flick, rail);
+            Assert.AreEqual(mesh.Points.Count, mesh.Colors.Count);
+            Assert.AreEqual(mesh.Points.Count, mesh.UV.Count);
+            Assert.Greater(mesh.Triangles.Count, 0);
+            Assert.AreEqual(0, mesh.Triangles.Count % 3);
+            for (int i = 0; i < mesh.Triangles.Count; i += 3)
+            {
+                Vector3 a = mesh.Points[mesh.Triangles[i]];
+                Vector3 b = mesh.Points[mesh.Triangles[i + 1]];
+                Vector3 c = mesh.Points[mesh.Triangles[i + 2]];
+                Assert.Greater(Vector3.Cross(b - a, c - a).sqrMagnitude, 1e-12f);
+            }
+            if (!rail)
+            {
+                Assert.Greater(mesh.SolidIndexCount, 0);
+                Assert.Less(mesh.SolidIndexCount, mesh.Triangles.Count);
+                Assert.AreEqual(0, mesh.SolidIndexCount % 3);
+                Assert.IsTrue(mesh.Points.Exists(v => v.z <= -.1f));
+                Assert.IsTrue(mesh.Points.Exists(v => v.z >= .25f));
+                return;
+            }
+            Assert.AreEqual(0, mesh.SolidIndexCount);
+            Assert.AreEqual(0f, mesh.UV[0].x);
+            Assert.AreEqual(1f, mesh.UV[mesh.UV.Count - 1].x);
+        }
+
+        [TestCase(false, .078f)] [TestCase(true, .065f)]
+        public void PureResizesOnlyTapAndClosesOnItsVisibleEdge(bool flick, float display)
+        {
+            const float radius = .065f;
+            Assert.That(IceNoteSkin.DisplayRadius(radius, flick), Is.EqualTo(display).Within(1e-6));
+            Assert.That(IceNoteSkin.RailRadius(radius, flick, RhythmNoteVisuals.ApproachEndScale),
+                Is.EqualTo(display).Within(1e-6));
+            Assert.That(IceNoteSkin.RailRadius(radius, flick, RhythmNoteVisuals.ApproachStartScale),
+                Is.EqualTo(display + 4.1f * radius).Within(1e-6));
+        }
+
+        [Test] public void PureSharesMeshesAndKeepsOpacityPerHead()
+        {
+            Assert.IsNull(IceNoteSkin.Create(false));
+            var shader = Resources.Load<Shader>("Freeman/IceNote");
+            Assert.IsNotNull(shader);
+            Assert.IsNotNull(Resources.Load<Shader>("Freeman/IceShard"));
+            if (!shader.isSupported) Assert.Ignore("Graphics device does not support the ice shader.");
+            using var skin = IceNoteSkin.Create(true);
+            var root = new GameObject("Pure test");
+            var material = new Material(shader);
+            try
+            {
+                var a = new RhythmNoteVisuals.Head(root.transform, material, false, .065f, skin);
+                var b = new RhythmNoteVisuals.Head(root.transform, material, false, .065f, skin);
+                var block = new MaterialPropertyBlock();
+                a.Draw(new RhythmNoteVisuals.Frame(true, true, false, 1, 1.1f, 1, 0), block);
+                b.Draw(new RhythmNoteVisuals.Frame(true, false, true, 0, 1.1f, 2.5f, 0), block);
+                var target = a.Glyph.Find("Hit target").GetComponent<MeshRenderer>();
+                var faded = b.Glyph.Find("Hit target").GetComponent<MeshRenderer>();
+                Assert.AreSame(target.GetComponent<MeshFilter>().sharedMesh, faded.GetComponent<MeshFilter>().sharedMesh);
+                Assert.AreSame(target.sharedMaterial, faded.sharedMaterial);
+                Assert.AreEqual(2, target.sharedMaterials.Length);
+                Assert.IsTrue(target.enabled);
+                Assert.IsFalse(faded.enabled);
+                Assert.IsFalse(b.Glyph.Find("Shrinking approach").GetComponent<Renderer>().enabled);
+                Assert.That(a.Glyph.Find("Shrinking approach").localScale.x, Is.EqualTo(.078f).Within(1e-6));
+                target.GetPropertyBlock(block);
+                Assert.AreEqual(1f, block.GetColor("_BaseColor").a);
+                Assert.That(RhythmNoteVisuals.SourceWidth(faded, block),
+                    Is.EqualTo(2.5f * RhythmNoteVisuals.TargetWidth).Within(1e-6));
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+                Object.DestroyImmediate(material);
+            }
+        }
+
+        [TestCase(.5)] [TestCase(1)] [TestCase(3)]
+        public void IceRailClosesMonotonicallyWithoutChangingJudgement(double speed)
+        {
+            const double authored = .665;
+            double lead = authored / speed;
+            var animation = new RhythmNoteVisuals.Animation();
+            animation.BeginApproach(lead);
+            float previous = RhythmNoteVisuals.ApproachStartScale;
+            for (int i = 0; i <= 1000; i++)
+            {
+                double remaining = (1000 - i) * lead / 1000;
+                var frame = RhythmNoteVisuals.Evaluate(remaining, authored, -remaining, animation, true, lead);
+                float scale = IceNoteSkin.ClosedScale(frame.ApproachScale);
+                Assert.LessOrEqual(scale, previous);
+                if (i <= 880) Assert.That(scale, Is.EqualTo(frame.ApproachScale).Within(1e-6));
+                Assert.IsFalse(frame.White);
+                previous = scale;
+            }
+            Assert.AreEqual(1f, previous);
+            Assert.IsFalse(animation.HasHeadResult);
+            animation.OnJudged(Judgement.Miss, .1);
+            var miss = RhythmNoteVisuals.Evaluate(-.1, authored, .1, animation, true, lead);
+            Assert.IsFalse(miss.ApproachVisible);
+            Assert.IsFalse(miss.White);
+            Assert.AreEqual(0f, miss.OffsetInReach);
+        }
+
         [TestCase(.5, false)] [TestCase(.5, true)] [TestCase(2, false)] [TestCase(2, true)]
         public void ScrollSpeedOnlyChangesEntry(double speed, bool flick)
         {

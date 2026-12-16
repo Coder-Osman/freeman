@@ -46,7 +46,7 @@ namespace Freeman.Editor
         readonly System.Text.StringBuilder hitFeedbackChecks = new System.Text.StringBuilder("seconds,index,complete,count,anchorError,planeError,minDirectionDot,opacityError,activeBursts,activeParticles,spawnError,circleError,age,firstWaveCount,totalCount,secondWaveDelay,firstLive,secondLive,timingError\n",262144);
         readonly ParticleSystem.Particle[] feedbackParticles = new ParticleSystem.Particle[RhythmHitFeedback.ParticlesPerSlot];
         Transform[] noteRoots, glyphs, cursors;
-        LineRenderer[] targets, approaches;
+        Renderer[] targets, approaches;
         readonly List<double> frameIntervals = new List<double>();
         MaterialPropertyBlock captureOpacity;
         Text score, combo, feedback, detail;
@@ -306,7 +306,7 @@ namespace Freeman.Editor
         {
             int count=game.Map.Notes.Length;
             noteRoots=new Transform[count]; glyphs=new Transform[count]; cursors=new Transform[count];
-            targets=new LineRenderer[count]; approaches=new LineRenderer[count];
+            targets=new Renderer[count]; approaches=new Renderer[count];
             var field=game.transform.Find("Freeman Playfield (Runtime)");
             for(int i=0;i<count;i++)
             {
@@ -314,8 +314,8 @@ namespace Freeman.Editor
                 noteRoots[i]=field.Find("Note "+i+(note.RightHand?" R":" L"));
                 glyphs[i]=noteRoots[i].Find(note.Swing.HasValue?"Flick silhouette":"Tap circle");
                 cursors[i]=noteRoots[i].Find("Hold cursor");
-                targets[i]=glyphs[i].Find("Hit target").GetComponent<LineRenderer>();
-                approaches[i]=glyphs[i].Find("Shrinking approach").GetComponent<LineRenderer>();
+                targets[i]=glyphs[i].Find("Hit target").GetComponent<Renderer>();
+                approaches[i]=glyphs[i].Find("Shrinking approach").GetComponent<Renderer>();
             }
         }
 
@@ -353,7 +353,7 @@ namespace Freeman.Editor
                     color.a,error,glyph.localPosition.magnitude,directionError,
                     Quaternion.Angle(glyph.localRotation,RhythmNoteVisuals.Rotation(game.Map,note,note.Beat,game.reach)),
                     Vector3.Distance(root.localPosition,game.Map.WorldPosition(note,note.Beat,game.reach)),
-                    color.r==1 && color.g==1 && color.b==1,approachAlpha,approaches[i].transform.localScale.x);
+                    color.r==1 && color.g==1 && color.b==1,approachAlpha,RhythmNoteVisuals.SourceScale(approaches[i],captureOpacity));
             }
         }
 

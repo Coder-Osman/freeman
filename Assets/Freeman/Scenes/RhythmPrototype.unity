@@ -441,6 +441,7 @@ MonoBehaviour:
   neutralMaterial: {fileID: 2100000, guid: cc38538d5cbee4c37b1521e3666c7364, type: 2}
   floorMaterial: {fileID: 2100000, guid: bd7d6ef11d0934a2da7ed1ce384cb286, type: 2}
   handDotShader: {fileID: 4800000, guid: c17aac314e9e4f08b1ede530c72880cb, type: 3}
+  useIceNotes: 1
   tapHitSound: {fileID: 8300000, guid: 461ffa0c895b48c48a77f86c567966f4, type: 3}
   flickHitSound: {fileID: 8300000, guid: 34ad05d46c4e44d391018960bad1153a, type: 3}
   hitSoundVolume: 0.22

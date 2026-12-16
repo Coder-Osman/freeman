@@ -19,6 +19,8 @@ namespace Freeman
         public Transform head, leftController, rightController;
         public Material leftMaterial, rightMaterial, neutralMaterial, floorMaterial;
         public Shader handDotShader;
+        [Tooltip("Pure ice notes. Disable before entering play mode to use the original outlines.")]
+        public bool useIceNotes = true;
         [Tooltip("Show the x -> x + k·v Tap prediction segment in the playfield.")]
         public bool showTapPredictionRay;
         [Header("Hit feedback")]
@@ -230,10 +232,12 @@ namespace Freeman
             NoteApproachSeconds = map.ApproachSeconds / RhythmRoom.ScrollSpeed;
             if (clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
             stage = new RhythmStage(this);
-            HitFeedback = new RhythmHitFeedback(Map, reach, stage.Root, transform, hitParticleMaterial,
-                leftMaterial.GetColor("_BaseColor"), rightMaterial.GetColor("_BaseColor"), hitFeedbackSettings,
+            var shards = stage.IceParticles;
+            HitFeedback = new RhythmHitFeedback(Map, reach, stage.Root, transform, shards ? shards : hitParticleMaterial,
+                stage.UsesIce ? IceNoteSkin.Blue : leftMaterial.GetColor("_BaseColor"),
+                stage.UsesIce ? IceNoteSkin.Pink : rightMaterial.GetColor("_BaseColor"), hitFeedbackSettings,
                 AutoPlaying ? null : new XriRhythmHapticOutput(leftController.GetComponent<HapticImpulsePlayer>(),
-                    rightController.GetComponent<HapticImpulsePlayer>()), Stride, stageLocal: AutoPlaying);
+                    rightController.GetComponent<HapticImpulsePlayer>()), Stride, stageLocal: AutoPlaying, iceShards: shards != null);
             ResetJudge();
             frozenSeconds = -countdownSeconds;
         }

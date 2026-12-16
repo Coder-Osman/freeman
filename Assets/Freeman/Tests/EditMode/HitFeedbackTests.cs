@@ -198,6 +198,26 @@ namespace Freeman.Tests
             Assert.AreEqual(3, haptics.Calls.Count);
         }
 
+        [TestCase(0)] [TestCase(1)]
+        public void PureEmitsNineShardsPerHeadAndThreeAtHoldRelease(int index)
+        {
+            feedback.Dispose();
+            var material = AssetDatabase.LoadAssetAtPath<Material>("Assets/Freeman/Materials/Hit Geometry.mat");
+            feedback = new RhythmHitFeedback(map, .7f, stage.transform, owner.transform, material,
+                Blue, Red, settings, haptics, iceShards: true);
+            feedback.OnJudged(index, Judgement.Perfect, 3);
+            Assert.AreEqual(5, feedback.CopyParticles(0, particles));
+            feedback.Advance(3.05);
+            Assert.AreEqual(9, feedback.CopyParticles(0, particles));
+            Assert.Greater(particles[0].rotation, 0);
+            feedback.Advance(3.32);
+            Assert.AreEqual(0, feedback.ActiveParticles);
+            if (index != 0) return;
+            feedback.OnJudged(0, Judgement.HoldComplete, 4);
+            feedback.Advance(4.05);
+            Assert.AreEqual(3, feedback.ActiveParticles);
+        }
+
         [Test] public void DuplicateHeadAndHoldEventsDoNotRepeatFeedback()
         {
             Assert.IsTrue(feedback.OnJudged(0,Judgement.Perfect,3));

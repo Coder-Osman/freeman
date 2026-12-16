@@ -34,6 +34,9 @@ namespace Freeman
         float viewingYaw;
         Quaternion initialRotation;
         readonly Material tap, flick, holdMaterial;
+        readonly IceNoteSkin skin;
+        internal bool UsesIce => skin != null;
+        internal Material IceParticles => skin?.Shards;
         readonly float noteRadius, noteHeightOffset;
         readonly Color holdColor = new Color(.78f,.84f,.92f,1);
         readonly MaterialPropertyBlock opacityBlock = new MaterialPropertyBlock();
@@ -45,6 +48,7 @@ namespace Freeman
         public RhythmStage(RhythmGame owner)
         {
             game = owner;
+            skin = IceNoteSkin.Create(game.useIceNotes);
             noteRadius = RhythmRoom.NoteRadius;
             noteHeightOffset = RhythmRoom.NoteHeightOffset;
             float radiusScale = RhythmNoteVisuals.RadiusScale(noteRadius);
@@ -95,11 +99,11 @@ namespace Freeman
                 var material = RhythmNoteVisuals.MaterialFor(note,tap,this.flick);
                 var view = new View { Root = new GameObject("Note " + i + (note.RightHand ? " R" : " L")).transform };
                 view.Root.SetParent(Root, false);
-                view.Head = new RhythmNoteVisuals.Head(view.Root, material, flick, noteRadius);
+                view.Head = new RhythmNoteVisuals.Head(view.Root, material, flick, noteRadius, skin);
                 if (note.Hold.Length > 1)
                 {
                     // Source render.ts separates the initial flick from a circular hold cursor.
-                    view.HoldCursor = RhythmNoteVisuals.Shape("Hold cursor",view.Root,holdMaterial,false,.005f * radiusScale,noteRadius);
+                    view.HoldCursor = RhythmNoteVisuals.Shape("Hold cursor",view.Root,holdMaterial,false,.005f * radiusScale,view.Head.DisplayRadius);
                     view.Trail = MakeLine("Hold ribbon", holdMaterial, view.Root, RhythmNoteVisuals.HoldRibbonWidthAt(noteRadius), 25);
                 }
                 view.Root.gameObject.SetActive(false);
@@ -330,7 +334,7 @@ namespace Freeman
                 view.Root.localPosition = target;
                 view.Head.Glyph.localRotation = RhythmNoteVisuals.Rotation(game.Map,note,note.Beat,game.reach);
                 view.Head.Glyph.localPosition = RhythmNoteVisuals.ExitOffset(game.Map,note,frame,game.reach);
-                corridor?.ProtectHead(target + view.Head.Glyph.localPosition, noteRadius, note.Swing.HasValue, frame);
+                corridor?.ProtectHead(target + view.Head.Glyph.localPosition, view.Head.DisplayRadius, note.Swing.HasValue, frame);
                 if (view.Trail != null)
                 {
                     view.HoldCursor.enabled = holdCursor;
@@ -346,7 +350,7 @@ namespace Freeman
                     double from = game.AutomaticHits ? (state == NoteState.Holding ? seconds : path.Start) : game.Judge.HoldFrontier(i);
                     double to = game.Judge.VisibleEnd(i, seconds);
                     view.Trail.enabled = (state == NoteState.Pending || state == NoteState.Holding) && from < to;
-                    if (holdCursor) corridor?.Protect(target + view.HoldCursor.transform.localPosition, noteRadius * 1.35f);
+                    if (holdCursor) corridor?.Protect(target + view.HoldCursor.transform.localPosition, view.Head.DisplayRadius * 1.35f);
                     if (view.Trail.enabled)
                     {
                         path.Draw(view.Trail, from, to, target);
@@ -395,7 +399,7 @@ namespace Freeman
             if (game.State == SessionState.Ready)
             {
                 message.text = "ENTER / A TO START";
-                hint.text = "BLUE = TAP   /   RED = FLICK\nStrike as the outer outline reaches its smallest size.";
+                hint.text = (UsesIce ? "BLUE = TAP   /   PINK = FLICK" : "BLUE = TAP   /   RED = FLICK") + "\nStrike as the outer outline reaches its smallest size.";
             }
             else if (game.State == SessionState.Paused)
             {
@@ -452,6 +456,7 @@ namespace Freeman
 
         public void Dispose()
         {
+            skin?.Dispose();
             Object.Destroy(tap); Object.Destroy(flick);
             Object.Destroy(holdMaterial);
             if (handMaterial) Object.Destroy(handMaterial);

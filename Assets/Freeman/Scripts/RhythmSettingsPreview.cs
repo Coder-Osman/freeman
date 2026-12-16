@@ -26,6 +26,7 @@ namespace Freeman
         double revealedAt;
         float guideVisibility = -1;
         readonly Material material;
+        readonly IceNoteSkin skin;
         readonly MaterialPropertyBlock properties = new MaterialPropertyBlock();
         readonly Transform sphere, stance, playerMarker;
         readonly LineRenderer stepGuide;
@@ -35,9 +36,10 @@ namespace Freeman
         public Transform Root { get; }
 
         public RhythmSettingsPreview(Transform parent, Pose pose, Material tapMaterial, double authoredSeconds,
-            float radius, float floorHeight)
+            float radius, float floorHeight, bool useIceNotes)
         {
             this.authoredSeconds = authoredSeconds;
+            skin = IceNoteSkin.Create(useIceNotes);
             Root = new GameObject("Common settings preview").transform;
             Root.gameObject.SetActive(false);
             Root.SetParent(parent, false);
@@ -70,7 +72,7 @@ namespace Freeman
             {
                 int corner = slot % Corners;
                 const float extent = .42f;
-                var head = new RhythmNoteVisuals.Head(Root, material, false, radius);
+                var head = new RhythmNoteVisuals.Head(Root, material, false, radius, skin);
                 head.Glyph.name = $"Corner {corner} Tap {slot / Corners}";
                 var normal = new Vector3(corner == 0 || corner == 3 ? -extent : extent, corner < 2 ? extent : -extent,
                     Mathf.Sqrt(1 - 2 * extent * extent));
@@ -184,6 +186,7 @@ namespace Freeman
         {
             Root.gameObject.SetActive(false);
             Object.Destroy(Root.gameObject);
+            skin?.Dispose();
             Object.Destroy(material);
         }
     }
