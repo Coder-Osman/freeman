@@ -51,6 +51,7 @@ namespace Freeman
         readonly List<Vector3> drawing = new List<Vector3>();
         WorkshopProject project;
         string folder, importFolder;
+        (string Folder, DateTime Saved)? pendingDeletion;
         AudioClip clip;
         Note selected, pendingHold;
         Note deleteCandidate;
@@ -135,6 +136,7 @@ namespace Freeman
             panel.AddTool(Icon.Next, "下个谱面", projectTools, 1, () => OpenProject(1));
             panel.AddTool(Icon.Save, "保存谱面", projectTools, 2, () => Save(true));
             panel.AddTool(Icon.Home, homeHint, projectTools, 3, Exit);
+            panel.AddProjectDelete(RequestProjectDeletion, CancelProjectDeletion, ConfirmProjectDeletion);
         }
 
         void AddMode(Icon icon, string hint, WorkshopPanel.Section section, int index, Tool mode) =>
@@ -146,6 +148,9 @@ namespace Freeman
             PollImport();
             if (!visible || ExitRequested) return;
             bool wasAdjustingTime = panel.AdjustingTime;
+            bool wasConfirming = pendingDeletion.HasValue;
+            bool dismiss = wasConfirming && (back || toggleControls || recallPanel || !inArea);
+            if (dismiss) CancelProjectDeletion();
             if (toggleControls || recallPanel)
             {
                 controlsVisible = recallPanel || !controlsVisible;
@@ -153,7 +158,7 @@ namespace Freeman
                 panel.SetVisible(controlsVisible);
             }
             if (!inArea) Pause();
-            if (play && inArea && !wasAdjustingTime) TogglePlay();
+            if (play && inArea && !wasConfirming && !wasAdjustingTime) TogglePlay();
             Advance();
             double beforeDrag = time;
 
@@ -174,9 +179,17 @@ namespace Freeman
             }
 #endif
             if (controlsVisible)
-                panel.Input(ray, inArea && !busy ? left : default, stick.y, Scrub, PanTimeline);
+                panel.Input(ray, inArea && !busy && !dismiss ? left : default, stick.y, Scrub, PanTimeline);
             if (wasAdjustingTime && !panel.AdjustingTime) FinishTimelineDrag();
             if (!visible || ExitRequested) return;
+
+            // Consume both the opening and closing frames so neither hand can edit through the dialog.
+            if (wasConfirming || pendingDeletion.HasValue)
+            {
+                placementCursor.enabled = false;
+                if (!pendingDeletion.HasValue) Refresh(inArea);
+                return;
+            }
 
             bool stickSeek = inArea && !wasAdjustingTime && !panel.Dragging && !recallPanel &&
                 Mathf.Abs(stick.x) > .18f && HasMusic && !busy;
@@ -331,6 +344,7 @@ namespace Freeman
             Pause();
             StopDragAudio();
             scrubHits.Clear();
+            CancelProjectDeletion();
             panel.ClearPointer();
             FinishTimelineDrag();
         }
@@ -416,6 +430,72 @@ namespace Freeman
                 Debug.LogWarning(error.Message);
             }
             dirty = true;
+        }
+
+        void RequestProjectDeletion()
+        {
+            if (!HasMusic || busy || pendingDeletion.HasValue) return;
+            if (drawing.Count > 0) { message = "请先完成手绘"; return; }
+            if (saveFailed) { message = "请先重试保存，再删除谱面"; return; }
+            Pause();
+            StopDragAudio();
+            deleteCandidate = null;
+            try
+            {
+                var saved = library.LastSaved(folder);
+                pendingDeletion = (folder, saved);
+                panel.ShowDeleteConfirmation(project.title,
+                    $"{project.notes.Count} 个音符    ·    {WorkshopPanel.Clock(project.start)} — {WorkshopPanel.Clock(project.end)}    ·    保存于 {saved:yyyy-MM-dd HH:mm:ss}");
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            {
+                message = "无法读取当前谱面，请检查存储空间";
+                Debug.LogWarning(error.Message);
+            }
+        }
+
+        public void CancelProjectDeletion()
+        {
+            if (!pendingDeletion.HasValue) return;
+            pendingDeletion = null;
+            panel.CloseDeleteConfirmation();
+            message = "已取消删除";
+            dirty = true;
+        }
+
+        void ConfirmProjectDeletion()
+        {
+            if (!pendingDeletion.HasValue) return;
+            var target = pendingDeletion.Value;
+            CancelProjectDeletion();
+            if (!HasMusic || busy || folder != target.Folder) return;
+            bool cleanedUp;
+            try
+            {
+                if (library.LastSaved(folder) != target.Saved)
+                {
+                    message = "谱面已更改，请重新打开后再删除";
+                    return;
+                }
+                library.Delete(target.Folder, out cleanedUp);
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            {
+                message = "删除失败，请检查存储权限后重试";
+                Debug.LogWarning(error.Message);
+                return;
+            }
+
+            ReleaseClip();
+            project = null;
+            folder = null;
+            selected = null;
+            time = viewStart = 0;
+            zoom = 0;
+            Choose(Tool.Tap);
+            panel.SetSection(WorkshopPanel.Section.Notes);
+            panel.SetWaveform(null);
+            message = cleanedUp ? "已删除谱面，原始音乐已保留" : "谱面已删除，项目文件未完全清理";
         }
 
         void ReleaseClip()

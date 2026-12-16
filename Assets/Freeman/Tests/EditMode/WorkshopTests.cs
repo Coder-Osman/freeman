@@ -526,6 +526,118 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
+        public IEnumerator ProjectDeletionRequiresASeparateConfirmationAndOnlyRemovesTheOpenDraft()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            yield return VerifyProjectDeletion();
+            yield return new ExitPlayMode();
+        }
+
+        static IEnumerator VerifyProjectDeletion()
+        {
+            string temporary = Path.Combine(Path.GetTempPath(), "freeman-delete-" + Guid.NewGuid().ToString("N"));
+            var library = new WorkshopLibrary(Path.Combine(temporary, "Workshop"));
+            var game = CreatePreviewGame();
+            game.head.position = new Vector3(1, 1.6f, 1);
+            game.leftController.position = game.head.position;
+            game.rightController.position = game.head.position + Vector3.forward * .4f;
+            var workshop = new RhythmWorkshop(game, Room(), null, library);
+            try
+            {
+                var root = GameObject.Find("Workshop controls").transform;
+                var dialog = root.Find("Delete confirmation");
+                var press = new WorkshopHandInput(true, true, true);
+                var release = new WorkshopHandInput(true, false, false);
+                void Frame(WorkshopHandInput left, bool back = false, bool hide = false) =>
+                    workshop.Update(left, default, true, false, hide, Vector2.zero, false, back);
+                void Click(string path)
+                {
+                    var button = root.Find(path);
+                    Assert.That(button.gameObject.activeInHierarchy, Is.True, path);
+                    game.leftController.LookAt(button.position);
+                    Frame(press);
+                    Frame(release);
+                }
+                IEnumerator Open()
+                {
+                    Click("Welcome/Library");
+                    double deadline = Time.realtimeSinceStartupAsDouble + 10;
+                    while (!workshop.CanLeave && Time.realtimeSinceStartupAsDouble < deadline) yield return null;
+                    Frame(release);
+                    Assert.That(root.Find("Editor").gameObject.activeInHierarchy, Is.True);
+                    Click("Editor/Project");
+                }
+
+                var other = library.NewFolder();
+                var current = library.NewFolder();
+                var source = Path.Combine(temporary, "original.wav");
+                WriteTestAudio(source);
+                var data = new WorkshopProject { title = "同名歌曲", audio = "audio.wav", end = 1.5 };
+                File.Copy(source, Path.Combine(other, data.audio));
+                File.Copy(source, Path.Combine(current, data.audio));
+                WorkshopLibrary.Save(other, data);
+                File.SetLastWriteTimeUtc(Path.Combine(other, "chart.json"), DateTime.UtcNow.AddDays(-1));
+                data.notes.Add(new Note { time = .5, position = Vector3.one });
+                WorkshopLibrary.Save(current, data);
+                var foreign = new WorkshopLibrary(Path.Combine(temporary, "Other")).NewFolder();
+                WorkshopLibrary.Save(foreign, data);
+                Assert.Throws<IOException>(() => library.Delete(foreign, out _));
+                Assert.That(WorkshopLibrary.Read(foreign).title, Is.EqualTo(data.title));
+
+                yield return Open();
+                game.leftController.LookAt(root.Find("Editor/Delete project").position);
+                Frame(press);
+                Assert.That(dialog.gameObject.activeSelf, Is.True);
+                Assert.That(dialog.Find("Project name").GetComponent<Text>().text, Is.EqualTo(data.title));
+                Assert.That(dialog.Find("Details").GetComponent<Text>().text, Does.Contain("1 个音符"));
+                Assert.That(root.Find("Editor").gameObject.activeSelf, Is.False);
+                game.leftController.LookAt(dialog.Find("Delete").position);
+                Frame(press); // No release since the first press.
+                Frame(release);
+                Assert.That(dialog.gameObject.activeSelf, Is.True);
+                workshop.Update(release, press, true, true, false, Vector2.right, false, false);
+                Assert.That(WorkshopLibrary.Read(current).notes.Count, Is.EqualTo(1));
+                Frame(press, back: true); // B takes precedence over a simultaneous confirmation.
+                Assert.That(dialog.gameObject.activeSelf, Is.False);
+                Assert.That(library.Projects(), Has.Length.EqualTo(2));
+                Click("Editor/Delete project");
+                Frame(press); // Second click at the original bin position.
+                Assert.That(dialog.gameObject.activeSelf, Is.True);
+                Click("Delete confirmation/Cancel");
+                Assert.That(library.Projects(), Has.Length.EqualTo(2));
+                Click("Editor/Delete project");
+                Frame(release, hide: true);
+                Frame(release, hide: true);
+                Assert.That(dialog.gameObject.activeSelf, Is.False);
+                Click("Editor/Delete project");
+                File.SetLastWriteTimeUtc(Path.Combine(current, "chart.json"), DateTime.UtcNow.AddMinutes(-10));
+                Click("Delete confirmation/Delete");
+                Assert.That(Directory.Exists(current), Is.True, "A changed draft must not be deleted.");
+
+                Click("Editor/Delete project");
+                Click("Delete confirmation/Delete");
+                Assert.That(Directory.Exists(current), Is.False);
+                Assert.That(library.Projects(), Is.EqualTo(new[] { other }));
+                Assert.That(File.ReadAllBytes(Path.Combine(other, data.audio)), Is.EqualTo(File.ReadAllBytes(source)));
+                Assert.That(root.Find("Welcome").gameObject.activeSelf, Is.True);
+                Assert.That(GameObject.Find("Workshop preview").GetComponent<AudioSource>().clip, Is.Null);
+                yield return Open();
+                Click("Editor/Delete project");
+                Click("Delete confirmation/Delete");
+                Assert.That(library.Projects(), Is.Empty);
+                Assert.That(File.Exists(source), Is.True);
+                Assert.That(root.Find("Welcome").gameObject.activeSelf, Is.True);
+            }
+            finally
+            {
+                workshop.Dispose();
+                UnityEngine.Object.Destroy(game.gameObject);
+                if (Directory.Exists(temporary)) Directory.Delete(temporary, true);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator LocalAudioCanBeOpenedAndTestedWithoutAHeadset()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);

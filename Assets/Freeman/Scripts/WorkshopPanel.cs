@@ -53,10 +53,11 @@ namespace Freeman
         }
 
         readonly Transform head;
-        readonly RectTransform root, editor, welcome, startMask, endMask, playhead, stamp;
+        readonly RectTransform root, editor, welcome, deletion, startMask, endMask, playhead, stamp;
         readonly Image handle, pointer;
         readonly LineRenderer ray;
         readonly Text title, time, trimStart, trimEnd, span, status, selection, viewLeft, viewRight;
+        readonly Text deleteName, deleteDetails;
         readonly Image[] bars = new Image[Bars + 1];
         readonly RectTransform[] ticks = new RectTransform[31];
         readonly Text[] tickLabels = new Text[7];
@@ -74,9 +75,9 @@ namespace Freeman
         Drag drag;
         float grabDistance, scrubOffset, waveX;
         Vector3 grabOffset;
-        Button hovered, pressed;
+        Button hovered, pressed, confirmDelete;
         string feedback, hint;
-        bool hasMusic, zoomedIn;
+        bool hasMusic, zoomedIn, triggerReleased;
         public bool Moving => drag == Drag.Window;
         public bool Dragging => drag != Drag.None;
         public bool Panning => drag == Drag.Wave;
@@ -106,6 +107,17 @@ namespace Freeman
 
             welcome = Layer("Welcome");
             editor = Layer("Editor");
+            deletion = Layer("Delete confirmation");
+            deleteName = Label(deletion, "Project name", -415, 104, 830, 58, 36, Ink, TextAnchor.MiddleCenter);
+            deleteName.supportRichText = false;
+            deleteName.resizeTextForBestFit = true;
+            deleteName.resizeTextMinSize = 18;
+            deleteName.resizeTextMaxSize = 36;
+            deleteDetails = Label(deletion, "Details", -435, 47, 870, 44, 22, Subtle, TextAnchor.MiddleCenter);
+            Label(deletion, "Warning", -430, -15, 860, 50, 24, Ink, TextAnchor.MiddleCenter).text =
+                "将删除这份谱面和它的音频副本，原始音乐和其他谱面会保留。";
+            Label(deletion, "Back", 230, -229, 208, 42, 21, Subtle, TextAnchor.MiddleRight).text = "B 取消";
+            deletion.gameObject.SetActive(false);
             viewLeft = Label(editor, "Visible start", Timeline.xMin, 141, 120, 38, 19, Subtle);
             viewRight = Label(editor, "Visible end", Timeline.xMax - 120, 141, 120, 38, 19, Subtle, TextAnchor.MiddleRight);
 
@@ -194,6 +206,47 @@ namespace Freeman
         public void AddTransport(Icon icon, string hint, float x, Action click, Func<bool> selected = null) =>
             Add(editor, icon, hint, x, -2, 78, 56, 33, click, selected: selected, primary: icon == Icon.Play);
 
+        public void AddProjectDelete(Action request, Action cancel, Action confirm)
+        {
+            var bin = Add(editor, Icon.Delete, "删除当前自制谱面", 327, -153, 92, 72, 39,
+                request, Section.Project, tint: WorkshopIcons.Coral);
+            bin.Tile.name = "Delete project";
+            Fill(bin.Tile.rectTransform, "Divider", -110, 0, 2, 44, Divider);
+
+            // Keep confirmation away from the bin so a double-click cannot delete the project.
+            Button Decision(Icon icon, string label, float x, Action click)
+            {
+                var button = Add(deletion, icon, label, x, -112, 250, 78, 32, click);
+                var tile = button.Tile.rectTransform;
+                button.Glyph.rectTransform.anchoredPosition = new Vector2(-72, 0);
+                button.Caption = Label(tile, "Action", -49, 0, 144, 52, 27, Ink, TextAnchor.MiddleCenter);
+                button.Caption.text = label;
+                return button;
+            }
+            Decision(Icon.Cancel, "取消", -148, cancel);
+            confirmDelete = Decision(Icon.Delete, "确认删除", 148, confirm);
+        }
+
+        public void ShowDeleteConfirmation(string name, string details)
+        {
+            triggerReleased = false;
+            editor.gameObject.SetActive(false);
+            deletion.gameObject.SetActive(true);
+            title.text = "删除这份自制谱面？";
+            deleteName.text = name;
+            deleteDetails.text = details;
+            feedback = "删除后无法恢复";
+            ClearPointer();
+            RefreshButtons();
+        }
+
+        public void CloseDeleteConfirmation()
+        {
+            deletion.gameObject.SetActive(false);
+            editor.gameObject.SetActive(hasMusic);
+            ClearPointer();
+        }
+
         public void AddTool(Icon icon, string hint, Section section, int index, Action click, Func<bool> selected = null)
         {
             bool note = section == Section.Notes && index < 3;
@@ -251,6 +304,12 @@ namespace Freeman
             if (icon == Icon.Play && selected) icon = Icon.Pause;
             if (icon == Icon.Zoom && zoomedIn) icon = Icon.ZoomOut;
             button.Glyph.sprite = icons[icon];
+            if (button == confirmDelete)
+            {
+                button.Tile.color = over ? Color.Lerp(WorkshopIcons.Coral, Ink, .28f) : WorkshopIcons.Coral;
+                button.Glyph.color = button.Caption.color = Backdrop;
+                return;
+            }
             if (button.Indicator)
             {
                 button.Tile.color = over ? Surface : Color.clear;
@@ -260,7 +319,7 @@ namespace Freeman
             }
             var tint = button.Tint == Ink && selected ? Accent : button.Tint;
             var parent = button.Tile.transform.parent;
-            Color background = button.Section.HasValue || parent == welcome ? Surface : Color.clear;
+            Color background = button.Section.HasValue || parent == welcome || parent == deletion ? Surface : Color.clear;
             if (selected) background = Color.Lerp(Backdrop, tint, .27f);
             if (over) background = Color.Lerp(Surface, tint, selected ? .44f : .18f);
             button.Tile.color = button.Primary ? (over ? Ink : Accent) : background;
@@ -302,6 +361,7 @@ namespace Freeman
             // Rotate before hit testing, including frames with no tracked controller.
             FaceViewer();
             if (!left.Tracked) { ClearPointer(); return; }
+            if (deletion.gameObject.activeSelf && !left.Held && !left.Pressed) triggerReleased = true;
             if (!left.Held)
             {
                 if (drag == Drag.WavePress) scrub(waveX / TimelineWidth + .5f);
@@ -349,7 +409,7 @@ namespace Freeman
             }
 
             bool header = over == null && drag == Drag.None && local.y >= 166;
-            bool canSeek = hasMusic && over == null;
+            bool canSeek = hasMusic && !deletion.gameObject.activeSelf && over == null;
             bool onStamp = canSeek && stamp.rect.Contains(local - stamp.anchoredPosition);
             bool onLine = canSeek && Mathf.Abs(local.x - playhead.anchoredPosition.x) <= 10 &&
                 Mathf.Abs(local.y - TimelineY) <= TimelineHeight / 2 + 7;
@@ -391,7 +451,7 @@ namespace Freeman
                 pan((waveX - local.x) / TimelineWidth);
                 waveX = local.x;
             }
-            else if (left.Pressed && over != null)
+            else if (left.Pressed && over != null && (over != confirmDelete || triggerReleased))
             {
                 pressed = over;
                 Hover(over, false);
@@ -440,6 +500,7 @@ namespace Freeman
         public void Display(string heading, string message, string selectionLabel,
             double first, double last, double viewStart, double viewEnd, double duration, int zoom)
         {
+            if (deletion.gameObject.activeSelf) return;
             title.text = heading;
             feedback = message;
             status.text = hint ?? feedback;

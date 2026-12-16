@@ -229,6 +229,37 @@ namespace Freeman
 
         public static WorkshopProject Read(string folder) => JsonUtility.FromJson<WorkshopProject>(File.ReadAllText(ChartPath(folder)));
 
+        public DateTime LastSaved(string folder) => File.GetLastWriteTime(ChartPath(ProjectDirectory(folder)));
+
+        string ProjectDirectory(string folder)
+        {
+            var directory = new DirectoryInfo(folder);
+            if (directory.Parent?.FullName != new DirectoryInfo(root).FullName ||
+                !Guid.TryParseExact(directory.Name, "N", out _) || !directory.Exists ||
+                (directory.Attributes & FileAttributes.ReparsePoint) != 0 || !File.Exists(ChartPath(directory.FullName)))
+                throw new IOException("找不到指定的工坊谱面");
+            return directory.FullName;
+        }
+
+        // chart.json is the library entry. Never follow a user-supplied audio path or delete a tree.
+        public void Delete(string folder, out bool cleanedUp)
+        {
+            var path = ProjectDirectory(folder);
+            File.Delete(ChartPath(path));
+            try
+            {
+                foreach (var name in new[] { "chart.json.tmp", "audio.mp3", "audio.wav", "audio.ogg" })
+                    File.Delete(Path.Combine(path, name));
+                Directory.Delete(path);
+                cleanedUp = true;
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            {
+                cleanedUp = false;
+                Debug.LogWarning(error.Message);
+            }
+        }
+
         public static void Save(string folder, WorkshopProject project)
         {
             var file = ChartPath(folder);
