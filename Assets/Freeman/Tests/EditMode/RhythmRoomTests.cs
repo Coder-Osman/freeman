@@ -490,6 +490,103 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
+        public IEnumerator MarkingShowsOnlyThePendingPartInRedOrGreenAndBackRemovesOneStep()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var game = CreateRoomGame();
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var room = (RhythmRoom)typeof(RhythmGame).GetField("room", flags).GetValue(game);
+            var field = game.transform.Find("Freeman Room (Runtime)");
+            var marked = field.Find("Marked boundary").GetComponent<MeshRenderer>();
+            var pending = field.Find("Pending boundary").GetComponent<MeshRenderer>();
+            var mesh = marked.GetComponent<MeshFilter>().sharedMesh;
+            var panel = game.head.Find("Room instructions");
+            var heading = panel.Find("Heading").GetComponent<Text>();
+            var message = panel.Find("Status").GetComponent<Text>();
+            var walker = (RectTransform)panel.Find("Calibration diagram/Walker");
+            var properties = new MaterialPropertyBlock();
+            void Expect(MeshRenderer renderer, Color expected)
+            {
+                Assert.True(renderer.enabled, renderer.name);
+                renderer.GetPropertyBlock(properties);
+                // The material property block round-trips through linear colour space.
+                var actual = properties.GetColor("_Tint");
+                for (int channel = 0; channel < 4; channel++)
+                    Assert.That(actual[channel], Is.EqualTo(expected[channel]).Within(.0001f), renderer.name);
+            }
+            void Tick(bool a = false, bool b = false) => room.Update(a, b, false, Vector2.zero);
+            void Move(float x, float z) => game.head.position = new Vector3(x, 1.65f, z);
+
+            Move(0, 0);
+            Tick();
+            Tick(a: true); // Start
+            Tick(a: true); // Boundary guide
+            Expect(pending, CalibrationShell.Green);
+            var diagram = (CalibrationDiagram)typeof(RhythmRoom).GetField("diagram", flags).GetValue(room);
+            float now = Time.unscaledTime;
+            diagram.Draw(0, default, now);
+            var origin = walker.anchoredPosition;
+            diagram.Draw(0, default, now + 1.9f);
+            Assert.Greater(walker.anchoredPosition.y, origin.y);
+            diagram.Draw(0, default, now + 4);
+            Assert.Greater(walker.anchoredPosition.x, origin.x);
+            diagram.Draw(0, default, now + 4.7f);
+            Assert.AreEqual(origin, walker.anchoredPosition);
+            Tick(a: true);
+            Assert.IsFalse(pending.enabled);
+            Expect(marked, CalibrationShell.Blue);
+            Assert.That(mesh.bounds.size.x, Is.EqualTo(.36f).Within(.001f));
+            Move(0, 1.3f);
+            Tick(a: true);
+            Expect(pending, CalibrationShell.Red);
+            Assert.That(message.text, Does.Contain("太近"));
+            Assert.That(heading.text, Does.Contain("2 / 3"));
+            Move(0, 4);
+            Tick();
+            Expect(pending, CalibrationShell.Green);
+            Tick(a: true);
+            Assert.IsFalse(pending.enabled);
+            Expect(marked, CalibrationShell.Blue);
+            Assert.That(mesh.bounds.size.z, Is.GreaterThan(4));
+            Move(1, 4);
+            Tick(a: true);
+            Expect(pending, CalibrationShell.Red);
+            Assert.That(message.text, Does.Contain("距离不足"));
+            Move(2.2f, 2);
+            Tick(a: true);
+            Assert.That(message.text, Does.Contain("角度"));
+            Expect(pending, CalibrationShell.Red);
+            Expect(marked, CalibrationShell.Blue);
+            Move(3, 4);
+            Tick();
+            Expect(pending, CalibrationShell.Green);
+            Tick(a: true);
+            Assert.That(heading.text, Does.Contain("确认场地"));
+            Assert.IsFalse(pending.enabled);
+            Expect(marked, CalibrationShell.Blue);
+            var complete = mesh.vertices;
+            game.head.position = new Vector3(2, 1.26f, 1);
+            Tick();
+            CollectionAssert.AreEqual(complete, mesh.vertices);
+            Assert.IsNull(field.Find("Song posters"));
+            Assert.False(walker.gameObject.activeSelf);
+            Tick(b: true);
+            Assert.That(heading.text, Does.Contain("3 / 3"));
+            Assert.IsNull(field.Find("Song posters"));
+            Tick(b: true);
+            Assert.That(heading.text, Does.Contain("2 / 3"));
+            Assert.That(mesh.bounds.size.z, Is.EqualTo(.36f).Within(.001f));
+            Tick(b: true);
+            Assert.That(heading.text, Does.Contain("1 / 3"));
+            Assert.IsFalse(marked.enabled);
+            Tick(b: true);
+            Assert.True(game.head.Find("Boundary guide").gameObject.activeSelf);
+            Assert.IsFalse(pending.enabled);
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
         public IEnumerator CalibrationUsesTemporaryPassthroughAndWaitsForTheRuntime()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -539,7 +636,7 @@ namespace Freeman.Tests
                 var backdrop = panel.Find("Backdrop").GetComponent<Image>();
                 var guide = game.head.Find("Boundary guide");
                 var guideAction = guide.Find("Action").GetComponent<Text>();
-                var marker = owner.transform.Find("Freeman Room (Runtime)/Corner 1").GetComponent<LineRenderer>();
+                var marker = owner.transform.Find("Freeman Room (Runtime)/Marked boundary").GetComponent<MeshRenderer>();
                 game.head.position = new Vector3(0, 1.65f, 0);
                 Tick();
                 Assert.That(requested, Is.False);
@@ -603,8 +700,12 @@ namespace Freeman.Tests
                 Assert.That(title.text, Does.Contain("3 / 3"));
                 Tick(confirm: true); // Same point cannot complete a valid area.
                 Assert.That(requested, Is.True);
-                Assert.That(body.text, Does.Contain("直角"));
+                Assert.That(body.text, Does.Contain("距离不足"));
                 game.head.position = new Vector3(0, 1.65f, 3);
+                Tick(confirm: true);
+                Assert.That(title.text, Does.Contain("确认场地"));
+                Assert.IsTrue(requested);
+                Assert.IsNull(owner.transform.Find("Freeman Room (Runtime)/Song posters"));
                 Tick(confirm: true);
                 Assert.That(requested, Is.EqualTo(preference == 1));
                 Assert.That(panel.rect.height, Is.EqualTo(420));
@@ -677,6 +778,8 @@ namespace Freeman.Tests
             Tick(confirm: true);
             game.head.position = new Vector3(0, 1.65f, 3);
             Tick(confirm: true);
+            Assert.IsNull(owner.transform.Find("Freeman Room (Runtime)/Song posters"));
+            Tick(confirm: true); // Accept the completed outline.
             var hall = owner.transform.Find("Freeman Room (Runtime)/Song posters");
             Assert.That(hall, Is.Not.Null);
             Tick();
@@ -980,6 +1083,8 @@ namespace Freeman.Tests
             Tick(confirm: true);
             game.head.position = new Vector3(20, 1.65f, 20);
             Tick(confirm: true);
+            Assert.IsNull(owner.transform.Find("Freeman Room (Runtime)/Song posters"));
+            Tick(confirm: true); // Accept the completed outline.
             var hall = owner.transform.Find("Freeman Room (Runtime)/Song posters");
             Assert.That(hall, Is.Not.Null);
             Text BadgeLabel(string song, string rating) => hall.Find($"{song} poster/Difficulty options/Difficulty {rating}/Rating").GetComponent<Text>();

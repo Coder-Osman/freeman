@@ -155,8 +155,12 @@ namespace Freeman
         readonly Func<bool, bool> setPassthrough;
         readonly Text title, body, controls;
         readonly LineRenderer outline;
-        readonly LineRenderer[] cornerMarkers = new LineRenderer[3];
-        readonly Vector3[] measuredCorners = new Vector3[3];
+        readonly CalibrationShell shell;
+        readonly CalibrationDiagram diagram;
+        readonly Vector3[] measuredCorners = new Vector3[2];
+        bool rejected;
+        (int Step, int Cm, RhythmRoomArea.Check Check) lastReading;
+        string measurement, dimensions;
         readonly List<XRInputSubsystem> subsystems = new List<XRInputSubsystem>();
         XRInputSubsystem tracking;
         GameObject posters;
@@ -212,9 +216,10 @@ namespace Freeman
             previewAudio.loop = false;
             previewAudio.spatialBlend = 0;
             previewAudio.volume = .45f;
-            outline = MakeLine("Measured perimeter", presentation.transform, .026f, Accent);
-            for (int index = 0; index < cornerMarkers.Length; index++)
-                cornerMarkers[index] = MakeLine($"Corner {index + 1}", presentation.transform, .023f, Accent);
+            outline = MakeLine("Measured perimeter", presentation.transform, .026f, CalibrationShell.Blue);
+            RhythmNoteVisuals.SetOpacity(outline, CalibrationShell.Blue, 1, new MaterialPropertyBlock());
+            outline.numCornerVertices = 3;
+            shell = new CalibrationShell(presentation.transform);
             panel = Canvas("Room instructions", game.head, 860, 420);
             panel.localPosition = PanelPosition;
             panel.localScale = Vector3.one * .0014f;
@@ -229,6 +234,11 @@ namespace Freeman
             controls = RhythmStage.MakeText("Actions", panel, new Vector2(0, -175), 24, Amber);
             var roomFont = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
             title.font = body.font = controls.font = roomFont;
+            var demo = new GameObject("Calibration diagram", typeof(RectTransform)).GetComponent<RectTransform>();
+            demo.SetParent(panel, false);
+            demo.anchoredPosition = new Vector2(-315, 0);
+            demo.sizeDelta = new Vector2(290, 244);
+            diagram = new CalibrationDiagram(demo, roomFont);
             var guide = Canvas("Boundary guide", game.head, 916, 436);
             guide.localPosition = PanelPosition;
             guide.localScale = Vector3.one * .00126f;
@@ -403,7 +413,14 @@ namespace Freeman
             if (!locked && !applicationPaused && back)
             {
                 if (!boundaryConfirmed) { ReturnHome(); return false; }
-                ResetCalibration(keepConfirmation: corners > 0);
+                if (corners == 0) ResetCalibration();
+                else
+                {
+                    corners--;
+                    rejected = false;
+                    notice = null;
+                    area = default;
+                }
             }
             if (!locked && !boundaryConfirmed)
             {
@@ -421,6 +438,11 @@ namespace Freeman
                 boundaryConfirmed = true;
                 confirm = false; // Only a separate press can mark the first corner.
             }
+            if (!locked)
+            {
+                Measure(confirm && !back, floor, tracked);
+                return false;
+            }
             if (!tracked)
             {
                 centeredSong = focused = null;
@@ -428,17 +450,10 @@ namespace Freeman
                 CloseSettings();
                 if (posters) posters.SetActive(false);
                 outline.enabled = false;
-                foreach (var marker in cornerMarkers) marker.enabled = false;
                 HideBeacons();
                 Show(true, "场地校准", "请停在原地，正在等待地面和头显追踪", "");
                 return false;
             }
-            if (!locked)
-            {
-                Measure(confirm && !back, floor);
-                return false;
-            }
-
             outline.enabled = true;
             posters.SetActive(true);
             Song previewSong = null;
@@ -889,53 +904,113 @@ namespace Freeman
             }
         }
 
-        void Measure(bool confirm, float floor)
+        void Measure(bool confirm, float floor, bool tracked)
         {
-            if (!realityBackgroundAvailable || applicationPaused)
+            if (!panel.gameObject.activeSelf)
             {
-                Show(true, $"场地校准  /  {corners + 1} / 3", "请停在原地，看清周围环境后再移动",
-                    applicationPaused ? "校准已暂停" : "环境透视暂不可用，正在重试");
+                SetCalibrationLayout(true);
+                diagram.Show(true);
+            }
+            if (!tracked || !realityBackgroundAvailable || applicationPaused)
+            {
+                shell.Hide();
+                string waiting = applicationPaused ? "校准已暂停" : !tracked ? "正在等待地面和头显追踪" : "环境透视暂不可用，正在重试";
+                Show(true, corners == 3 ? "确认场地" : $"场地标定    {corners + 1} / 3",
+                    "请停在原地，看清周围环境后再移动", waiting);
+                controls.color = Amber;
                 return;
             }
-            var position = game.head.position;
+
+            Vector3 position = game.head.position;
             position.y = floor;
-            if (confirm && corners < 3)
+            Vector3 first = measuredCorners[0], second = measuredCorners[1];
+            float distance = RhythmRoomArea.EdgeLength(first, position);
+            var check = RhythmRoomArea.Check.Valid;
+            var candidate = area;
+            if (corners == 1 && distance < RhythmRoomArea.MinimumSide) check = RhythmRoomArea.Check.TooShort;
+            if (corners == 2) check = RhythmRoomArea.Extend(first, second, position, out candidate);
+
+            if (confirm && check != RhythmRoomArea.Check.Valid) rejected = true;
+            else if (confirm && corners == 3)
             {
-                if (corners < 2)
-                {
-                    measuredCorners[corners] = position;
-                    eyeHeight = game.head.position.y - floor;
-                    DrawMarker(cornerMarkers[corners], position + Vector3.up * .012f, .15f, Quaternion.identity);
-                    corners++;
-                    notice = null;
-                }
-                else if (RhythmRoomArea.TryMeasure(measuredCorners[0], measuredCorners[1], position, out area))
-                {
-                    measuredCorners[2] = position;
-                    DrawMarker(cornerMarkers[2], position + Vector3.up * .012f, .15f, area.Rotation);
-                    corners = 3;
-                    DrawOutline();
-                    PlacePosters();
-                    locked = true;
-                    SetCalibrationLayout(false);
-                    panel.gameObject.SetActive(false);
-                    ApplyBackground();
-                    notice = null;
-                    foreach (var marker in cornerMarkers) marker.enabled = false;
-                    outline.enabled = true;
-                    return;
-                }
-                else notice = "请重新选点，两边应接近直角且各长至少 2 米";
+                shell.Hide();
+                diagram.Show(false);
+                DrawOutline();
+                PlacePosters();
+                locked = true;
+                SetCalibrationLayout(false);
+                panel.gameObject.SetActive(false);
+                outline.enabled = true;
+                ApplyBackground();
+                return;
             }
-            for (int index = 0; index < cornerMarkers.Length; index++)
-                cornerMarkers[index].enabled = !locked && index < corners;
-            outline.enabled = corners == 3;
-            string instruction = corners == 0 ? "看清周围后，在安全边界内侧选第一个角" :
-                corners == 1 ? "在边界内选第二个角，与第一点相距至少 2 米" :
-                "在边界内选第三个角，使两条边形成直角";
-            string mark = corners == 0 ? "A 标记角点    B 边界引导" : "A 标记下一个角    B 重置";
-            Show(true, $"场地校准  /  {corners + 1} / 3", notice ?? instruction,
-                $"{mark}      Y 主菜单");
+            else if (confirm)
+            {
+                if (corners == 0)
+                {
+                    first = measuredCorners[0] = position;
+                    eyeHeight = game.head.position.y - floor;
+                    distance = 0;
+                }
+                else if (corners == 1) second = measuredCorners[1] = position;
+                else
+                {
+                    area = candidate;
+                    dimensions = $"圆角场地   {area.Area.height:0.00} × {area.Area.width:0.00} 米";
+                }
+                corners++;
+                notice = null;
+                rejected = false;
+            }
+            else if (check == RhythmRoomArea.Check.Valid) rejected = false;
+
+            bool valid = check == RhythmRoomArea.Check.Valid;
+            shell.Render(corners, first, second, position, candidate, valid, rejected,
+                corners == 0 ? game.head.position.y - floor : eyeHeight);
+            diagram.Draw(corners, area.Area, Time.unscaledTime);
+            bool justMarked = !rejected && (corners == 1 && distance <= CalibrationShell.Radius ||
+                corners == 2 && Vector3.Distance(second, position) <= CalibrationShell.Radius);
+            string heading, status, actions;
+            if (corners == 3)
+            {
+                heading = "确认场地";
+                status = dimensions;
+                actions = "A  确认并选歌       B  撤销第三点";
+            }
+            else if (corners == 0)
+            {
+                heading = "1 / 3     选择起点";
+                status = notice ?? "走到矩形的第一个角，站稳后按 A";
+                actions = "A  标记第一点       B  返回引导";
+            }
+            else
+            {
+                bool edge = corners == 1;
+                heading = edge ? "2 / 3     沿直线走到相邻角" : "3 / 3     转直角，走到下一个角";
+                float metres = edge ? distance : candidate.Area.width;
+                if (justMarked) status = edge ? "蓝色圆柱是起点，请走至少 2 米" : "蓝色墙已固定，请向侧面走至少 2 米";
+                else
+                {
+                    int cm = Mathf.FloorToInt(metres * 100);
+                    if (lastReading != (corners, cm, check))
+                    {
+                        lastReading = (corners, cm, check);
+                        measurement = check switch
+                        {
+                            RhythmRoomArea.Check.TooShort => $"{(edge ? "距离太近" : "垂直距离不足")}   {cm * .01f:0.00} 米，至少需要 2 米",
+                            RhythmRoomArea.Check.NotSquare => "角度偏差过大，请与蓝墙的一端对齐",
+                            _ => $"绿墙可确认    {(edge ? "边长" : "宽度")}  {cm * .01f:0.00} 米"
+                        };
+                    }
+                    status = measurement;
+                }
+                actions = edge ? "A  标记第二点       B  撤销第一点" : "A  标记第三点       B  撤销第二点";
+            }
+            Show(true, heading, status, actions);
+            title.color = corners == 3 ? new Color(.48f, .81f, 1) : Accent;
+            body.color = justMarked || corners == 0 || corners == 3 ? Color.white :
+                valid ? CalibrationShell.Green : new Color(1, .48f, .43f);
+            controls.color = new Color(.78f, .86f, .95f);
         }
 
         void PlacePosters()
@@ -1070,6 +1145,7 @@ namespace Freeman
             {
                 StopPreview();
                 boundaryGuide.Hide();
+                shell.Hide();
                 workshop?.Suspend();
             }
             else ApplyBackground();
@@ -1101,22 +1177,24 @@ namespace Freeman
                 song.Beacon?.SetVisible(false);
         }
 
-        void ResetCalibration(bool keepConfirmation = false)
+        void ResetCalibration()
         {
             StopPreview();
             CloseSettings();
             // Setting up a system boundary can recenter the headset before the first corner.
             notice = originChanged && corners > 0 ? "追踪原点已变更，请在边界内重新选第一个角" : null;
             originChanged = false;
+            area = default;
             corners = 0; locked = false; focused = centeredSong = null;
-            boundaryConfirmed = keepConfirmation;
+            boundaryConfirmed = rejected = false;
             boundaryGuide.Hide();
             panel.gameObject.SetActive(false);
-            SetCalibrationLayout(true);
+            SetCalibrationLayout(!atHome);
             ApplyBackground();
             playingSong = null;
             outline.enabled = false;
-            foreach (var marker in cornerMarkers) marker.enabled = false;
+            shell.Hide();
+            diagram.Show(false);
             foreach (var song in songs)
             {
                 song.Beacon?.Dispose();
@@ -1128,12 +1206,17 @@ namespace Freeman
         void SetCalibrationLayout(bool measuring)
         {
             // Keep the centre of the view clear while walking. The settings panel needs its full height.
-            panel.sizeDelta = measuring ? new Vector2(740, 144) : new Vector2(860, 420);
-            backdrop.color = new Color(.025f, .035f, .045f, measuring ? .72f : .94f);
-            title.rectTransform.anchoredPosition = new Vector2(0, measuring ? 44 : 176);
-            title.fontSize = measuring ? 26 : 34;
-            body.rectTransform.anchoredPosition = new Vector2(0, measuring ? 0 : 6);
-            controls.rectTransform.anchoredPosition = new Vector2(0, measuring ? -44 : -175);
+            panel.sizeDelta = measuring ? new Vector2(956, 248) : new Vector2(860, 420);
+            panel.localScale = Vector3.one * (measuring ? .00130f : .0014f);
+            backdrop.color = new Color(.025f, .035f, .055f, measuring ? .78f : .94f);
+            float x = measuring ? 155 : 0;
+            title.rectTransform.anchoredPosition = new Vector2(x, measuring ? 70 : 176);
+            title.fontSize = measuring ? 32 : 34;
+            title.color = Accent;
+            body.color = Color.white;
+            controls.color = Amber;
+            body.rectTransform.anchoredPosition = new Vector2(x, measuring ? 0 : 6);
+            controls.rectTransform.anchoredPosition = new Vector2(x, measuring ? -72 : -175);
         }
 
         void Show(bool visible, string heading, string status, string actions)
@@ -1272,13 +1355,6 @@ namespace Freeman
                     outline.SetPosition(side * n + j, area.PerimeterPoint(side, j) + Vector3.up * .012f);
         }
 
-        static void DrawMarker(LineRenderer line, Vector3 position, float size, Quaternion rotation)
-        {
-            var right = rotation * Vector3.right * size;
-            var forward = rotation * Vector3.forward * size;
-            line.SetPositions(new[] { position + forward, position + right, position - forward, position - right });
-        }
-
         public void Dispose()
         {
             home.Dispose();
@@ -1289,6 +1365,8 @@ namespace Freeman
             CloseSettings();
             if (tracking != null) tracking.trackingOriginUpdated -= OnOriginChanged;
             setPassthrough(false);
+            shell.Dispose();
+            diagram.Dispose();
             boundaryGuide.Dispose();
             foreach (var song in songs)
                 song.Beacon?.Dispose();
