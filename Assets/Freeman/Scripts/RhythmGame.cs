@@ -52,7 +52,7 @@ namespace Freeman
         public bool RightTracked { get; private set; }
         public string Feedback { get; private set; } = "READY";
         public double AudioClockError => audioSource != null && audioSource.isPlaying
-            ? audioSource.timeSamples / (double)music.frequency - SongSeconds : 0;
+            ? audioSource.timeSamples / (double)music.frequency - Map.AudioStart - SongSeconds : 0;
 
         AudioSource audioSource;
         AudioSource hitAudioSource;
@@ -208,7 +208,7 @@ namespace Freeman
 
         void LoadChart(Beatmap map, AudioClip clip)
         {
-            if (map.BeatToSeconds(map.EndBeat) >= clip.length)
+            if (map.AudioEnd is double cutEnd ? cutEnd > clip.length : map.BeatToSeconds(map.EndBeat) >= clip.length)
                 throw new InvalidOperationException("The chart extends beyond the audio clip.");
             Map = map; music = clip; audioSource.clip = clip;
             NoteApproachSeconds = map.ApproachSeconds / RhythmRoom.ScrollSpeed;
@@ -256,13 +256,21 @@ namespace Freeman
         internal void ScheduleSong()
         {
             hitAudioSource.Stop();
-            audioSource.Stop(); audioSource.timeSamples = 0;
+            audioSource.Stop();
             ResetJudge();
             dspStart = AudioSettings.dspTime + countdownSeconds;
-            audioSource.PlayScheduled(dspStart);
+            ScheduleAudio(0, dspStart);
             ScheduleRecordingTrack(-countdownSeconds);
             Feedback = "GET READY";
             State = SessionState.Playing;
+        }
+
+        void ScheduleAudio(double songSeconds, double when)
+        {
+            if (Map.AudioEnd.HasValue && songSeconds >= Map.BeatToSeconds(Map.EndBeat)) return;
+            audioSource.timeSamples = Mathf.Clamp((int)Math.Round((Map.AudioStart + songSeconds) * music.frequency), 0, music.samples - 1);
+            audioSource.PlayScheduled(when);
+            if (Map.AudioEnd.HasValue) audioSource.SetScheduledEndTime(dspStart + Map.BeatToSeconds(Map.EndBeat));
         }
 
         public void TogglePause()
@@ -280,7 +288,15 @@ namespace Freeman
             {
                 ResetHandVelocityHistory();
                 dspStart = AudioSettings.dspTime - frozenSeconds;
-                if (frozenSeconds < 0) audioSource.PlayScheduled(dspStart); else audioSource.UnPause();
+                if (frozenSeconds < 0) ScheduleAudio(0, dspStart);
+                else if (Map.AudioEnd.HasValue)
+                {
+                    audioSource.Stop();
+                    double when = AudioSettings.dspTime + .02;
+                    dspStart = when - frozenSeconds;
+                    ScheduleAudio(frozenSeconds, when);
+                }
+                else audioSource.UnPause();
                 ScheduleRecordingTrack(frozenSeconds);
                 State = SessionState.Playing;
             }

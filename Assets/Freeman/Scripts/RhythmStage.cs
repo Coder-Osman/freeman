@@ -36,6 +36,7 @@ namespace Freeman
         readonly MaterialPropertyBlock opacityBlock = new MaterialPropertyBlock();
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
         readonly Transform floor;
+        bool unbounded;
         public Transform Root { get; }
         public double RenderSeconds { get; private set; }
         internal const double PositionGuidePredictionSeconds = .5;
@@ -168,8 +169,14 @@ namespace Freeman
                 resultCells[row, 3] = MakeResultText(rowLabels[row] + " miss", resultsRect, 370, y, 180, 25, new Color(1,.43f,.47f));
             }
             resultHoldStatus = MakeResultText("Hold path summary", resultsRect, 0, -258, 900, 23, new Color(.83f,.86f,.92f));
-            MakeResultText("Result actions", resultsRect, 0, -320, 900, 22, new Color(.68f,.78f,.88f)).text =
-                game.UsesRoom ? "A AT START MARK: REPLAY     /     B: SONG SELECT" : "ENTER / A: REPLAY";
+            var resultActions = MakeResultText("Result actions", resultsRect, 0, -320, 900, 22, new Color(.68f,.78f,.88f));
+            resultActions.text = game.UsesRoom ? "A AT START MARK: REPLAY     /     B: SONG SELECT" : "ENTER / A: REPLAY";
+            if (game.Map.AudioEnd.HasValue)
+            {
+                var font = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
+                title.font = resultSong.font = resultActions.font = hint.font = message.font = font;
+                resultActions.text = "A 重试    /    B 返回工坊";
+            }
             resultsPanel.SetActive(false);
         }
 
@@ -242,12 +249,15 @@ namespace Freeman
 
         public void Place(Pose pose, RhythmRoomArea room)
         {
-            PlacePlayfield(pose, room.Origin.y + .012f, RhythmRoomArea.Translate(room.Area, -room.ToRoom(pose.position)));
+            unbounded = room.IsUnbounded;
+            PlacePlayfield(pose, room.Origin.y + .012f,
+                unbounded ? null : RhythmRoomArea.Translate(room.Area, -room.ToRoom(pose.position)));
         }
 
         void PlacePlayfield(Pose pose, float floorHeight, Rect? clip)
         {
-            Root.SetPositionAndRotation(pose.position + Vector3.up * noteHeightOffset, pose.rotation);
+            var offset = game.Map.AudioEnd.HasValue ? Vector3.zero : Vector3.up * noteHeightOffset;
+            Root.SetPositionAndRotation(pose.position + offset, pose.rotation);
             float side = RhythmRoomArea.GroundCells * game.Stride;
             if (side <= .0001f)
             {
@@ -350,7 +360,12 @@ namespace Freeman
                 hint.text = "BLUE = TAP   /   RED = FLICK\nStrike as the outer outline reaches its smallest size.";
             }
             else if (game.State == SessionState.Paused)
-            { message.text = "PAUSED"; hint.text = game.UsesRoom ? "X  RESUME     B  LOBBY" : "P / X = RESUME     F5 / B = RESTART"; }
+            {
+                // Workshop pause instructions are already shown in the room panel.
+                message.text = game.Map.AudioEnd.HasValue ? "" : "PAUSED";
+                hint.text = game.Map.AudioEnd.HasValue ? "" :
+                    game.UsesRoom ? "X  RESUME     B  LOBBY" : "P / X = RESUME     F5 / B = RESTART";
+            }
             else
             {
                 message.text = seconds < game.Map.OffsetSeconds ? $"READY  {System.Math.Max(1, System.Math.Ceiling(game.Map.OffsetSeconds - seconds))}" : game.Feedback;
@@ -410,7 +425,7 @@ namespace Freeman
         void UpdatePositionGuide(double seconds)
         {
             var target = PredictedStandingPosition(game.Map, Root, game.Stride, seconds);
-            if (!IsPositionGuideActive(game.State))
+            if (unbounded || !IsPositionGuideActive(game.State))
             {
                 standingGuide.gameObject.SetActive(false);
                 if (standingGuideEdgeDot) standingGuideEdgeDot.SetActive(false);
