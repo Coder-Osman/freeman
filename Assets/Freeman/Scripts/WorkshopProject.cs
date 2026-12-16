@@ -30,6 +30,7 @@ namespace Freeman
         internal sealed class Point
         {
             public double time;
+            [NonSerialized] internal Vector2 angles;
             public Vector3 position;
         }
 
@@ -39,13 +40,53 @@ namespace Freeman
             public string id = Guid.NewGuid().ToString("N");
             public NoteKind kind;
             public double time;
+            [NonSerialized] internal Vector2 angles;
             public Vector3 position;
+            [NonSerialized] internal WorkshopSphere sphere;
+            [NonSerialized] internal float swing;
             public Quaternion facing = Quaternion.identity;
             public Vector3 strike = Vector3.up;
             // Absent on older charts, whose saved 3D strike must be preserved.
             public bool useDefaultStrike;
             public string parent;
             public List<Point> path = new List<Point>();
+
+            [NonSerialized] internal List<Point> curve;
+            public List<Point> Curve
+            {
+                get
+                {
+                    if (sphere == null || path.Count == 0) return path;
+                    if (curve == null) curve = new List<Point>();
+                    if (curve.Count > 0) return curve;
+                    double from = time;
+                    int key = sphere.After(time);
+                    foreach (var to in path)
+                    {
+                        while (key < sphere.Keys.Count && sphere.Keys[key].Time < to.time)
+                            Append(sphere.Keys[key++].Time);
+                        Append(to.time);
+                    }
+                    return curve;
+
+                    void Append(double until)
+                    {
+                        if (until <= from) return;
+                        // Bound the angular chord error even for short, quick sweeps.
+                        var a = WorkshopSphere.AnglesAt(this, from);
+                        var b = WorkshopSphere.AnglesAt(this, until);
+                        float arc = Mathf.Abs(Mathf.DeltaAngle(a.x, b.x)) + Mathf.Abs(a.y - b.y)
+                            + Mathf.Abs(sphere.At(until).Heading - sphere.At(from).Heading);
+                        int steps = Mathf.Clamp(Mathf.CeilToInt(arc / 4), 1, 180);
+                        for (int i = 1; i <= steps; i++)
+                        {
+                            double t = i == steps ? until : from + (until - from) * i / steps;
+                            curve.Add(new Point { time = t, position = Sample(t) });
+                        }
+                        from = until;
+                    }
+                }
+            }
 
             public double End => path.Count == 0 ? time : path[path.Count - 1].time;
 
@@ -57,6 +98,11 @@ namespace Freeman
 
             public Vector3 Sample(double stamp)
             {
+                if (sphere != null)
+                {
+                    stamp = Math.Clamp(stamp, time, End);
+                    return sphere.Position(stamp, WorkshopSphere.AnglesAt(this, stamp));
+                }
                 Vector3 before = position;
                 double from = time;
                 foreach (var point in path)
@@ -74,6 +120,7 @@ namespace Freeman
                 if (kind != NoteKind.Hold || stamp < time - MinimumGap || stamp > End + MinimumGap) return false;
                 if (Math.Abs(stamp - time) <= MinimumGap)
                 {
+                    if (sphere != null) angles = sphere.Angles(time, target);
                     position = target;
                     return true;
                 }
@@ -83,19 +130,37 @@ namespace Freeman
                     var point = path[index];
                     if (Math.Abs(stamp - point.time) <= MinimumGap)
                     {
+                        if (sphere != null) point.angles = sphere.Angles(point.time, target);
                         point.position = target;
                         return true;
                     }
                     if (stamp > point.time) continue;
                     if (path.Count >= MaximumPoints) return false;
-                    path.Insert(index, new Point { time = stamp, position = target });
+                    path.Insert(index, new Point { time = stamp, position = target, angles = sphere?.Angles(stamp, target) ?? default });
                     return true;
                 }
                 return false;
             }
         }
 
+        // Old drafts retain their exact free-space geometry. All new audio
+        // imports go through NewSong, which authors only angular coordinates.
         public int version = 1;
+        [NonSerialized] internal WorkshopSphere sphere;
+
+        internal static WorkshopProject NewSong(string name, string file, Vector3 eye, float radius)
+        {
+            var track = new WorkshopSphere(Mathf.Clamp(eye.y - .05f, radius, 4), radius);
+            track.Set(0, eye, 0);
+            return new WorkshopProject { version = 2, title = name, audio = file, sphere = track };
+        }
+
+        internal void Resolve()
+        {
+            if (sphere == null) return;
+            foreach (var note in notes) sphere.Resolve(note, ParentOf(note));
+        }
+
         public string title;
         public string audio;
         public double start, end;
@@ -130,6 +195,7 @@ namespace Freeman
             foreach (var point in note.path) point.time += shift;
             foreach (var child in notes)
                 if (child.parent == note.id) child.time += shift;
+            Resolve();
             return true;
         }
 
@@ -139,12 +205,14 @@ namespace Freeman
                 time <= (note.path.Count == 1 ? note.time : note.path[note.path.Count - 2].time) + MinimumGap ||
                 notes.Any(child => child.parent == note.id && child.time > time)) return false;
             note.path[note.path.Count - 1].time = time;
+            Resolve();
             return true;
         }
 
         public bool Validate(double duration)
         {
-            if (version != 1 || !SetRange(start, end, duration) || notes == null || notes.Count > MaximumNotes) return false;
+            if (version == 2 ? sphere == null || !sphere.Valid(duration) : version != 1 || sphere != null) return false;
+            if (!SetRange(start, end, duration) || notes == null || notes.Count > MaximumNotes) return false;
             var ids = new HashSet<string>(StringComparer.Ordinal);
             foreach (var note in notes)
             {
@@ -153,11 +221,12 @@ namespace Freeman
                     !ValidPosition(new Vector3(note.facing.x, note.facing.y, note.facing.z)) || !Finite(note.facing.w) ||
                     !ValidPosition(note.strike) || note.path == null || note.path.Count > MaximumPoints ||
                     (note.kind == NoteKind.Hold) != (note.path.Count > 0)) return false;
+                if (sphere != null && (!ValidAngles(note.angles) || !float.IsFinite(note.swing))) return false;
                 double stamp = note.time;
                 foreach (var point in note.path)
                 {
                     if (point == null || !Finite(point.time) || point.time <= stamp || point.time > duration ||
-                        !ValidPosition(point.position)) return false;
+                        !ValidPosition(point.position) || sphere != null && !ValidAngles(point.angles)) return false;
                     stamp = point.time;
                 }
             }
@@ -172,6 +241,14 @@ namespace Freeman
         internal Rect DisplayBounds()
         {
             var bounds = new Bounds(Vector3.zero, Vector3.zero);
+            if (sphere != null)
+            {
+                foreach (var key in sphere.Keys)
+                {
+                    bounds.Encapsulate(key.Center - Vector3.one * sphere.Radius);
+                    bounds.Encapsulate(key.Center + Vector3.one * sphere.Radius);
+                }
+            }
             foreach (var note in notes)
             {
                 if (!string.IsNullOrEmpty(note.parent)) continue;
@@ -187,6 +264,7 @@ namespace Freeman
             if (!Validate(audioDuration))
                 throw new InvalidOperationException("谱面数据无效");
 
+            Resolve();
             var playable = new List<Beatmap.Note>();
             var activeHolds = new HashSet<string>(notes.Where(note => note.kind == NoteKind.Hold &&
                 note.time >= start && note.End <= end).Select(note => note.id), StringComparer.Ordinal);
@@ -202,6 +280,7 @@ namespace Freeman
                 var rendered = new Beatmap.Note
                 {
                     Beat = note.time - start,
+                    SphereHold = sphere != null && note.kind == NoteKind.Hold ? note : null,
                     Position = position,
                     Orientation = note.facing.normalized,
                     StrikeDirection = note.kind == NoteKind.Flick ? note.strike.normalized : (Vector3?)null,
@@ -216,12 +295,13 @@ namespace Freeman
                 playable.Add(rendered);
             }
             if (playable.Count == 0) throw new InvalidOperationException("当前裁剪区间内没有可试玩的音符");
-            return Beatmap.ForWorkshop(title, start, end, playable.OrderBy(note => note.Beat).ToArray(), DisplayBounds());
+            return Beatmap.ForWorkshop(title, start, end, playable.OrderBy(note => note.Beat).ToArray(), DisplayBounds(), sphere);
         }
 
         internal static bool Inside(RhythmRoomArea area, Vector3 point) => Finite(point.y) && point.y >= 0 &&
             area.ContainsLocal(RhythmRoomArea.Horizontal(point));
 
+        static bool ValidAngles(Vector2 a) => float.IsFinite(a.x) && a.y >= -90 && a.y <= 90;
         static bool ValidPosition(Vector3 value) => Finite(value.x) && Finite(value.y) && Finite(value.z);
         static bool Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
     }
@@ -242,9 +322,33 @@ namespace Freeman
         public string[] Projects() => !Directory.Exists(root) ? Array.Empty<string>() : Directory.GetDirectories(root)
             .Where(folder => File.Exists(ChartPath(folder))).OrderByDescending(folder => File.GetLastWriteTimeUtc(ChartPath(folder))).ToArray();
 
-        public static WorkshopProject Read(string folder) => JsonUtility.FromJson<WorkshopProject>(File.ReadAllText(ChartPath(folder)));
+        public static WorkshopProject Read(string folder) => WorkshopChart.Read(ChartPath(folder));
 
         public DateTime LastSaved(string folder) => File.GetLastWriteTime(ChartPath(ProjectDirectory(folder)));
+
+        // Importing never rewrites the source draft or follows an incoming path.
+        public string ImportCopy(string source, string audio, WorkshopProject incoming, double duration)
+        {
+            if (audio != "audio.mp3" && audio != "audio.ogg" && audio != "audio.wav")
+                throw new FormatException("当前音乐文件无效");
+            if (incoming == null || !incoming.Validate(duration))
+                throw new FormatException("谱面格式无效或时间超出当前音乐");
+            incoming.audio = audio;
+            var folder = NewFolder();
+            try
+            {
+                File.Copy(Path.Combine(source, audio), Path.Combine(folder, audio));
+                Save(folder, incoming);
+                return folder;
+            }
+            catch
+            {
+                File.Delete(Path.Combine(folder, audio));
+                File.Delete(ChartPath(folder) + ".tmp");
+                Directory.Delete(folder);
+                throw;
+            }
+        }
 
         string ProjectDirectory(string folder)
         {
@@ -279,7 +383,7 @@ namespace Freeman
         {
             var file = ChartPath(folder);
             var temporary = file + ".tmp";
-            File.WriteAllText(temporary, JsonUtility.ToJson(project));
+            File.WriteAllText(temporary, WorkshopChart.Encode(project));
             if (File.Exists(file)) File.Replace(temporary, file, null);
             else File.Move(temporary, file);
         }

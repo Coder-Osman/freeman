@@ -303,7 +303,7 @@ namespace Freeman.Tests
             return game;
         }
 
-        static void WriteTestAudio(string path, int seconds = 2)
+        internal static void WriteTestAudio(string path, int seconds = 2)
         {
             const int rate = 8000;
             int frames = rate * seconds;

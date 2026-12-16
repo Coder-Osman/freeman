@@ -23,6 +23,7 @@ namespace Freeman
             public float? Swing;
             internal Vector3? Position, StrikeDirection;
             internal Quaternion Orientation;
+            internal WorkshopProject.Note SphereHold;
             public Point[] Hold = Array.Empty<Point>();
             public double EndBeat => Hold.Length == 0 ? Beat : Hold[Hold.Length - 1].Beat;
         }
@@ -71,17 +72,18 @@ namespace Freeman
         internal double AudioStart { get; private set; }
         internal double? AudioEnd { get; private set; }
         internal Rect WorkshopBounds { get; private set; }
+        internal WorkshopSphere Sphere { get; private set; }
         readonly List<TrailSegment> trail = new List<TrailSegment>();
 
         public double BeatToSeconds(double beat) => OffsetSeconds + beat * 60 / Bpm;
         public double SecondsToBeat(double seconds) => (seconds - OffsetSeconds) * Bpm / 60;
 
-        internal static Beatmap ForWorkshop(string title, double first, double last, Note[] notes, Rect bounds)
+        internal static Beatmap ForWorkshop(string title, double first, double last, Note[] notes, Rect bounds, WorkshopSphere sphere = null)
         {
             var map = new Beatmap
             {
                 Title = title, Name = "创意工坊", Bpm = 60, ApproachSeconds = 1,
-                AudioStart = first, AudioEnd = last, EndBeat = last - first, Notes = notes, WorkshopBounds = bounds
+                AudioStart = first, AudioEnd = last, EndBeat = last - first, Notes = notes, WorkshopBounds = bounds, Sphere = sphere
             };
             map.BuildTrail(new JObject(), new JArray());
             return map;
@@ -176,6 +178,11 @@ namespace Freeman
 
         public TrailPose TrailAt(double beat)
         {
+            if (Sphere != null)
+            {
+                var key = Sphere.At(AudioStart + Math.Clamp(beat, 0, EndBeat));
+                return new TrailPose(key.Center.z, key.Center.x, key.Heading);
+            }
             foreach (var segment in trail)
                 if (beat <= segment.Start + segment.Duration) return segment.At(beat);
             return trail[trail.Count - 1].At(beat);
@@ -185,6 +192,12 @@ namespace Freeman
         // whole trail per cross-section. Start each sweep with cursor = 0.
         internal TrailPose SampleTrail(double beat, ref int cursor, out double nextChange)
         {
+            if (Sphere != null)
+            {
+                cursor = Sphere.After(AudioStart + beat);
+                nextChange = beat < 0 ? 0 : cursor < Sphere.Keys.Count ? Sphere.Keys[cursor].Time - AudioStart : double.PositiveInfinity;
+                return TrailAt(beat);
+            }
             while (cursor + 1 < trail.Count && beat >= trail[cursor + 1].Start) cursor++;
             nextChange = cursor + 1 < trail.Count ? trail[cursor + 1].Start : double.PositiveInfinity;
             return trail[cursor].At(beat);
@@ -204,6 +217,7 @@ namespace Freeman
         // the camera and tracked hands move through this world, just as in the source.
         public Vector3 WorldPosition(Note note, double sampleBeat, float reach, float? stride = null)
         {
+            if (note.SphereHold != null) return note.SphereHold.Sample(AudioStart + sampleBeat);
             if (note.Position is Vector3 position)
             {
                 if (note.Hold.Length < 2) return position;
