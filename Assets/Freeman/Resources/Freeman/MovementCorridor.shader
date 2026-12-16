@@ -23,6 +23,8 @@ Shader "Freeman/Movement Corridor"
 
             CBUFFER_START(UnityPerMaterial)
                 float _HalfWidth;
+                float _TargetCount;
+                float4 _Targets[32];
                 float _CornerRadius;
                 float4 _ClipRect;
             CBUFFER_END
@@ -37,6 +39,7 @@ Shader "Freeman/Movement Corridor"
                 float4 positionCS : SV_POSITION;
                 float4 data : TEXCOORD0;
                 float2 floorXZ : TEXCOORD1;
+                float3 world : TEXCOORD2;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
             Varyings Vert(Attributes input)
@@ -47,6 +50,7 @@ Shader "Freeman/Movement Corridor"
                 output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
                 output.floorXZ = input.positionOS.xz;
                 output.data = input.data;
+                output.world = TransformObjectToWorld(input.positionOS.xyz);
                 return output;
             }
 
@@ -69,6 +73,25 @@ Shader "Freeman/Movement Corridor"
                 float2 p = float2(height * .42 - along, abs(across));
                 float2 arm = float2(.84, 1) * height;
                 return length(p - arm * saturate(dot(p, arm) / dot(arm, arm)));
+            }
+
+            // Project the protected note volumes from the current XR eye. A
+            // transparent note centre must be clear even if the guide is closer.
+            float Clearance(float3 world)
+            {
+                float3 eye = GetCameraPositionWS();
+                float3 ray = normalize(world - eye);
+                float visibility = 1;
+                [loop] for (int i = 0; i < (int)_TargetCount; ++i)
+                {
+                    float3 toNote = _Targets[i].xyz - eye;
+                    float along = dot(ray, toNote);
+                    if (along <= 0) continue;
+                    float3 offset = toNote - along * ray;
+                    float r2 = _Targets[i].w * _Targets[i].w;
+                    visibility = min(visibility, smoothstep(r2, r2 * 1.72, dot(offset, offset)));
+                }
+                return visibility;
             }
 
             half4 Frag(Varyings input) : SV_Target
@@ -113,7 +136,7 @@ Shader "Freeman/Movement Corridor"
                 }
                 alpha *= d.w;
                 clip(alpha - .002);
-                return half4(mint, alpha);
+                return half4(mint, alpha * Clearance(input.world));
             }
             ENDHLSL
         }

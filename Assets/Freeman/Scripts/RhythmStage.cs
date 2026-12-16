@@ -292,7 +292,7 @@ namespace Freeman
             double beat = game.Map.SecondsToBeat(seconds);
             RenderSeconds = seconds;
             if (game.AutoPlaying) RenderAutoPlay(beat, active);
-            corridor?.Render(seconds, game.State, unbounded && game.Map.Sphere == null);
+            corridor?.BeginFrame();
             bool playing = game.State == SessionState.Playing && seconds >= 0;
             walls.Render(game.State, game.Judge, playing && !game.AutomaticHits && game.Feedback != "GET READY"
                 ? game.Feedback : "");
@@ -330,6 +330,7 @@ namespace Freeman
                 view.Root.localPosition = target;
                 view.Head.Glyph.localRotation = RhythmNoteVisuals.Rotation(game.Map,note,note.Beat,game.reach);
                 view.Head.Glyph.localPosition = RhythmNoteVisuals.ExitOffset(game.Map,note,frame,game.reach);
+                corridor?.ProtectHead(target + view.Head.Glyph.localPosition, noteRadius, note.Swing.HasValue, frame);
                 if (view.Trail != null)
                 {
                     view.HoldCursor.enabled = holdCursor;
@@ -345,9 +346,16 @@ namespace Freeman
                     double from = game.AutomaticHits ? (state == NoteState.Holding ? seconds : path.Start) : game.Judge.HoldFrontier(i);
                     double to = game.Judge.VisibleEnd(i, seconds);
                     view.Trail.enabled = (state == NoteState.Pending || state == NoteState.Holding) && from < to;
-                    if (view.Trail.enabled) path.Draw(view.Trail, from, to, target);
+                    if (holdCursor) corridor?.Protect(target + view.HoldCursor.transform.localPosition, noteRadius * 1.35f);
+                    if (view.Trail.enabled)
+                    {
+                        path.Draw(view.Trail, from, to, target);
+                        if (state == NoteState.Holding || frame.Alpha > .01f)
+                            corridor?.ProtectRibbon(view.Trail, target, noteRadius);
+                    }
                 }
             }
+            corridor?.Render(seconds, game.State, unbounded && game.Map.Sphere == null);
             var judge = game.Judge;
             if (game.State == SessionState.Finished)
             {

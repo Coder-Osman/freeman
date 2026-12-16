@@ -401,6 +401,47 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
+        public IEnumerator CorridorProtectsTheShrinkingFlickAndPrioritisesHeadsOverLongRibbons()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var map = Load("Gekkou", "freedom");
+            var field = new GameObject("Rotated playfield").transform;
+            field.SetPositionAndRotation(new Vector3(4, 1.58f, 3), Quaternion.Euler(0, 47, 0));
+            var corridor = new MovementCorridor(field, map, .7f, .7f, map.ApproachSeconds);
+            try
+            {
+                corridor.Place(0, 1.65f, null);
+                var mat = field.Find("Movement corridor").GetComponent<Renderer>().sharedMaterial;
+                Vector3 target = map.TrailPosition(16, .7f) + Vector3.forward;
+                var frame = RhythmNoteVisuals.Evaluate(.2, .5, 0, default, true);
+                var line = field.gameObject.AddComponent<LineRenderer>();
+                line.useWorldSpace = false;
+                line.positionCount = 64;
+                for (int i = 0; i < line.positionCount; i++) line.SetPosition(i, Vector3.right * i * .08f);
+                corridor.BeginFrame();
+                corridor.ProtectRibbon(line, target, .065f);
+                corridor.ProtectHead(target, .065f, true, frame);
+                corridor.Protect(target + Vector3.up, .08f);
+                corridor.Render(map.BeatToSeconds(16), SessionState.Playing, false);
+                Assert.That(mat.GetInt("_TargetCount"), Is.EqualTo(32));
+                var masks = mat.GetVectorArray("_Targets");
+                Assert.That(Vector3.Distance(masks[0], field.TransformPoint(target)), Is.LessThan(.0001f));
+                Assert.That(masks[0].w, Is.InRange(.065f * 2.2f, .065f * frame.ApproachScale * 1.73f));
+                Assert.That(Vector3.Distance(masks[1], field.TransformPoint(target + Vector3.up)), Is.LessThan(.0001f));
+                corridor.BeginFrame();
+                corridor.Render(map.BeatToSeconds(16), SessionState.Playing, false);
+                Assert.That(mat.GetInt("_TargetCount"), Is.Zero);
+            }
+            finally
+            {
+                corridor.Dispose();
+                Object.Destroy(field.gameObject);
+            }
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
         public IEnumerator CorridorShowsOnlyTheNextTurnWhenThePathDoublesBack()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);

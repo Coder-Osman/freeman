@@ -14,6 +14,10 @@ namespace Freeman
         const float FloorLift = .012f;
         const int RowSize = 4;
         readonly GuideMarkers markers;
+        readonly Vector4[] targets = new Vector4[32]; // Matches _Targets in MovementCorridor.shader
+        int headCount, ribbonCount;
+        static readonly int Targets = Shader.PropertyToID("_Targets");
+        static readonly int TargetCount = Shader.PropertyToID("_TargetCount");
         float eyeHeight;
         readonly Beatmap map;
         readonly float stride, halfWidth, reach;
@@ -85,11 +89,58 @@ namespace Freeman
                 : new Vector4(-10000, -10000, 10000, 10000));
         }
 
+        public void BeginFrame() => headCount = ribbonCount = 0;
+
+        public void ProtectHead(Vector3 position, float radius, bool flick, RhythmNoteVisuals.Frame frame)
+        {
+            if (!frame.Visible || frame.Alpha <= .01f) return;
+            // Include the shrinking contour as it brightens. A flick's two
+            // rear corners extend sqrt(1 + 1.4^2) radii from the centre.
+            float extent = flick ? 2.1f : 1.5f;
+            if (frame.ApproachVisible)
+            {
+                float outline = frame.ApproachScale * (flick ? 1.73f : 1) + .16f;
+                extent = Mathf.Max(extent, outline * Mathf.SmoothStep(0, 1, frame.Alpha));
+            }
+            Protect(position, radius * extent);
+        }
+
+        // Keep note centres clear even when the viewer moves away from the
+        // authored position. Store in world space for per-eye projection.
+        public void Protect(Vector3 position, float radius)
+        {
+            if (headCount >= targets.Length)
+            {
+                // On extremely dense custom charts, hide the guide for this
+                // frame instead of drawing through unprotected note heads.
+                headCount = targets.Length + 1;
+                return;
+            }
+            Vector3 p = root.transform.parent.TransformPoint(position);
+            targets[headCount++] = new Vector4(p.x, p.y, p.z, radius);
+            ribbonCount = Mathf.Min(ribbonCount, targets.Length - headCount);
+        }
+
+        // Sample the visible, already trimmed ribbon. Fill from the end so
+        // long holds never displace note heads and cursors.
+        public void ProtectRibbon(LineRenderer line, Vector3 origin, float radius)
+        {
+            Vector3 previous = default;
+            for (int i = 0; i < line.positionCount && headCount + ribbonCount < targets.Length; i++)
+            {
+                Vector3 point = line.GetPosition(i);
+                if (i > 0 && (previous - point).sqrMagnitude < radius * radius) continue;
+                previous = point;
+                Vector3 p = root.transform.parent.TransformPoint(origin + point);
+                targets[targets.Length - ++ribbonCount] = new Vector4(p.x, p.y, p.z, radius);
+            }
+        }
+
         public void Render(double seconds, SessionState state, bool unbounded)
         {
             double first = map.SecondsToBeat(seconds);
             double last = Math.Min(map.EndBeat, map.SecondsToBeat(seconds + lead));
-            if (!Visible(state, unbounded) || first >= last)
+            if (!Visible(state, unbounded) || first >= last || headCount > targets.Length)
             {
                 root.SetActive(false);
                 return;
@@ -168,6 +219,9 @@ namespace Freeman
             root.SetActive(indices.Count != 0);
             mesh.Clear();
             if (indices.Count == 0) return;
+            if (ribbonCount > 0) Array.Copy(targets, targets.Length - ribbonCount, targets, headCount, ribbonCount);
+            material.SetInt(TargetCount, headCount + ribbonCount);
+            if (headCount + ribbonCount > 0) material.SetVectorArray(Targets, targets);
             mesh.SetVertices(vertices);
             mesh.SetUVs(0, attributes);
             mesh.SetTriangles(indices, 0);
