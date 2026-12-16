@@ -167,6 +167,21 @@ namespace Freeman
                  note.time >= hold.time && note.time <= hold.End));
         }
 
+        // Local zero is the author's starting point. Attached heads lie on a
+        // Hold, so their cached positions must not inflate the room after edits.
+        internal Rect DisplayBounds()
+        {
+            var bounds = new Bounds(Vector3.zero, Vector3.zero);
+            foreach (var note in notes)
+            {
+                if (!string.IsNullOrEmpty(note.parent)) continue;
+                bounds.Encapsulate(note.position);
+                foreach (var point in note.path) bounds.Encapsulate(point.position);
+            }
+            const float margin = 2;
+            return Rect.MinMaxRect(bounds.min.x - margin, bounds.min.z - margin, bounds.max.x + margin, bounds.max.z + margin);
+        }
+
         public Beatmap ToBeatmap(RhythmRoomArea area, double audioDuration)
         {
             if (!Validate(audioDuration))
@@ -201,7 +216,7 @@ namespace Freeman
                 playable.Add(rendered);
             }
             if (playable.Count == 0) throw new InvalidOperationException("当前裁剪区间内没有可试玩的音符");
-            return Beatmap.ForWorkshop(title, start, end, playable.OrderBy(note => note.Beat).ToArray());
+            return Beatmap.ForWorkshop(title, start, end, playable.OrderBy(note => note.Beat).ToArray(), DisplayBounds());
         }
 
         internal static bool Inside(RhythmRoomArea area, Vector3 point) => Finite(point.y) && point.y >= 0 &&

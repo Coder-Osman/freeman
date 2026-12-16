@@ -42,6 +42,7 @@ namespace Freeman
         const double FlashDuration = .13;
         double nextTap, nextFlick, dragFrom, dragElapsed;
         readonly Transform scene;
+        readonly SpaceGrid grid;
         readonly LineRenderer activeSegment, placementCursor;
         readonly List<Note> visibleHolds = new List<Note>();
         readonly List<LineRenderer> holdCursors = new List<LineRenderer>();
@@ -75,6 +76,8 @@ namespace Freeman
             scene = new GameObject("Workshop preview").transform;
             scene.SetParent(game.transform, false);
             scene.SetPositionAndRotation(area.Origin, area.Rotation);
+            grid = new SpaceGrid(scene, true);
+            RefreshGrid();
             preview = scene.gameObject.AddComponent<AudioSource>();
             preview.playOnAwake = false;
             preview.spatialBlend = 0;
@@ -94,6 +97,8 @@ namespace Freeman
             panel = new WorkshopPanel(game.head, game.neutralMaterial, Resources.Load<Font>("FreemanUI/NotoSansSC-Regular"));
             AddButtons();
         }
+
+        void RefreshGrid() => grid.Place(project?.DisplayBounds() ?? new Rect(-2, -2, 4, 4));
 
         void AddButtons()
         {
@@ -417,6 +422,7 @@ namespace Freeman
         void Save(bool explicitSave = false)
         {
             if (!HasMusic || busy) return;
+            RefreshGrid();
             try
             {
                 WorkshopLibrary.Save(folder, project);
@@ -488,6 +494,7 @@ namespace Freeman
 
             ReleaseClip();
             project = null;
+            RefreshGrid();
             folder = null;
             selected = null;
             time = viewStart = 0;
@@ -664,6 +671,7 @@ namespace Freeman
                     load = null;
                 }
                 if (fresh) Save();
+                else RefreshGrid();
             }
         }
 
@@ -1149,6 +1157,7 @@ namespace Freeman
             request?.Abort();
             if (load != null) game.StopCoroutine(load);
             ReleaseClip();
+            grid.Dispose();
             panel.Dispose();
             Object.Destroy(scene.gameObject);
         }

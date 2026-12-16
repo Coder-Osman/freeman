@@ -70,17 +70,18 @@ namespace Freeman
         public double? PreviewBeat { get; private set; }
         internal double AudioStart { get; private set; }
         internal double? AudioEnd { get; private set; }
+        internal Rect WorkshopBounds { get; private set; }
         readonly List<TrailSegment> trail = new List<TrailSegment>();
 
         public double BeatToSeconds(double beat) => OffsetSeconds + beat * 60 / Bpm;
         public double SecondsToBeat(double seconds) => (seconds - OffsetSeconds) * Bpm / 60;
 
-        internal static Beatmap ForWorkshop(string title, double first, double last, Note[] notes)
+        internal static Beatmap ForWorkshop(string title, double first, double last, Note[] notes, Rect bounds)
         {
             var map = new Beatmap
             {
                 Title = title, Name = "创意工坊", Bpm = 60, ApproachSeconds = 1,
-                AudioStart = first, AudioEnd = last, EndBeat = last - first, Notes = notes
+                AudioStart = first, AudioEnd = last, EndBeat = last - first, Notes = notes, WorkshopBounds = bounds
             };
             map.BuildTrail(new JObject(), new JArray());
             return map;

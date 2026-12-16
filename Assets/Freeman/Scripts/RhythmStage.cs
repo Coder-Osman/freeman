@@ -267,21 +267,10 @@ namespace Freeman
         Rect VirtualWalls(float side)
         {
             // A visual backdrop only. It never changes room checks or limits free play.
-            float pad = Mathf.Max(.85f, game.reach);
-            if (!game.Map.AudioEnd.HasValue)
-            {
-                float span = Mathf.Max(4, side + 2 * pad);
-                float edge = (side - span) * .5f;
-                return new Rect(edge, edge, span, span);
-            }
-            var head = Root.InverseTransformPoint(game.head.position);
-            var bounds = new Bounds(head, Vector3.zero);
-            foreach (var note in game.Map.Notes)
-            {
-                bounds.Encapsulate(note.Position.Value);
-                foreach (var point in note.Hold) bounds.Encapsulate(point.Position);
-            }
-            return Rect.MinMaxRect(bounds.min.x - 2, bounds.min.z - 2, bounds.max.x + 2, bounds.max.z + 2);
+            if (game.Map.AudioEnd.HasValue) return game.Map.WorkshopBounds;
+            float span = Mathf.Max(4, side + 2 * Mathf.Max(.85f, game.reach));
+            float edge = (side - span) * .5f;
+            return new Rect(edge, edge, span, span);
         }
 
         public void Render(HandSample left, HandSample right, double? songSeconds = null)

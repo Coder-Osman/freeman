@@ -22,6 +22,24 @@ namespace Freeman.Tests
         }
 
         [Test]
+        public void WorkshopGridFollowsHoldBendsAndShrinksAfterMovingOrDeletingNotes()
+        {
+            var project = new WorkshopProject();
+            var hold = new Note { kind = NoteKind.Hold, position = new Vector3(-3, 1, 1) };
+            hold.path.Add(new Point { position = new Vector3(0, 2, -8), time = .5 });
+            hold.path.Add(new Point { position = new Vector3(1, 1, 2), time = 1 });
+            var tap = new Note { position = new Vector3(12, 1, 3) };
+            project.notes.Add(hold);
+            project.notes.Add(tap);
+            project.notes.Add(new Note { parent = hold.id, time = .5, position = Vector3.one * 100 });
+            Assert.That(project.DisplayBounds(), Is.EqualTo(Rect.MinMaxRect(-5, -10, 14, 5)));
+            tap.position = Vector3.zero;
+            Assert.That(project.DisplayBounds(), Is.EqualTo(Rect.MinMaxRect(-5, -10, 3, 4)));
+            project.Remove(hold);
+            Assert.That(project.DisplayBounds(), Is.EqualTo(new Rect(-2, -2, 4, 4)));
+        }
+
+        [Test]
         public void FreeWorkshopOnlyRemovesHorizontalBounds()
         {
             var field = RhythmRoomArea.FreeWorkshop(new Vector3(8, 2, -6), 90, .5f);
