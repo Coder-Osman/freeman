@@ -348,6 +348,50 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
+        public IEnumerator PivotArrowsFollowOneNoteLeadButTheWallsStillUseFour()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var map = Load("Gekkou", "freedom");
+            var field = new GameObject("Pivot test").transform;
+            foreach (float speed in new[] { .5f, 1f, 2f, 3f })
+            {
+                double lead = map.ApproachSeconds / speed;
+                var corridor = new MovementCorridor(field, map, .7f, .7f, lead);
+                try
+                {
+                    corridor.Place(0, 1.65f, null);
+                    var guide = field.GetChild(field.childCount - 1);
+                    var mesh = guide.GetComponent<MeshFilter>().sharedMesh;
+                    var uv = new System.Collections.Generic.List<Vector4>();
+                    foreach (double fraction in new[] { 1.5, 1, .5, 0, 1.5 })
+                    {
+                        corridor.Render(map.BeatToSeconds(16) - lead * fraction, SessionState.Playing, false);
+                        Assert.IsTrue(guide.gameObject.activeSelf);
+                        mesh.GetUVs(0, uv);
+                        int start = uv.FindIndex(v => v.y < 0);
+                        float expected = RhythmNoteVisuals.Opacity(lead * fraction, lead);
+                        if (fraction >= 1) Assert.That(start, Is.EqualTo(-1));
+                        else
+                        {
+                            Assert.That(start, Is.GreaterThan(0));
+                            Assert.That(uv.Skip(start).Max(v => v.w), Is.InRange(.78f * expected, expected + .0001f));
+                        }
+                        float wallFade = RhythmNoteVisuals.Opacity(fraction * lead, 4 * lead);
+                        int pivot = uv.FindIndex(v => v.y == 2 && v.x < 0 && v.w <= wallFade + .0001f);
+                        Assert.That(pivot, Is.GreaterThanOrEqualTo(0));
+                        Assert.That(uv[pivot].w, Is.EqualTo(wallFade).Within(.0001f));
+                        Assert.That(mesh.uv2[pivot].x, Is.EqualTo(expected).Within(.0001f),
+                            $"speed={speed}, lead fraction={fraction}");
+                    }
+                }
+                finally { corridor.Dispose(); }
+            }
+            Object.Destroy(field.gameObject);
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
         public IEnumerator CorridorShowsOnlyTheNextTurnWhenThePathDoublesBack()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);

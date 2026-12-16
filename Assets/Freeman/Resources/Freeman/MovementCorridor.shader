@@ -33,6 +33,7 @@ Shader "Freeman/Movement Corridor"
             {
                 float4 positionOS : POSITION;
                 float4 data : TEXCOORD0;
+                float2 arrow : TEXCOORD1;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
             struct Varyings
@@ -40,6 +41,7 @@ Shader "Freeman/Movement Corridor"
                 float4 positionCS : SV_POSITION;
                 float4 data : TEXCOORD0;
                 float2 floorXZ : TEXCOORD1;
+                float arrow : TEXCOORD2;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
             Varyings Vert(Attributes input)
@@ -50,6 +52,7 @@ Shader "Freeman/Movement Corridor"
                 output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
                 output.floorXZ = input.positionOS.xz;
                 output.data = input.data;
+                output.arrow = input.arrow.x;
                 return output;
             }
 
@@ -91,6 +94,7 @@ Shader "Freeman/Movement Corridor"
                     float edge = abs(eye) - .325;
                     float lineAA = aa.y * _WallHeight;
                     float2 wall = d.x < 0 ? _WallData.xz : _WallData.yw;
+                    wall.y *= saturate(input.arrow / max(d.w, .0001));
                     float mark = Chevron(eye, (frac(s / .49) - .5) * .49, .126);
                     glow = .09 * Band(h, .04, .12) + .025 * Band(eye, .24, .15)
                          + .06 * Band(edge, .009, .052) + .09 * wall.y * Band(mark, .012, .045);

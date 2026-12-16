@@ -18,12 +18,13 @@ namespace Freeman
         float eyeHeight;
         readonly Beatmap map;
         readonly float stride, halfWidth;
-        readonly double lead;
+        readonly double lead, noteLead;
         readonly GameObject root;
         readonly Mesh mesh;
         readonly Material material;
         readonly List<Vector3> vertices = new List<Vector3>(RowSize * 128);
         readonly List<Vector4> attributes = new List<Vector4>(RowSize * 128);
+        readonly List<Vector2> wallArrows = new List<Vector2>(RowSize * 128);
         readonly List<int> indices = new List<int>(30 * 128);
 
         internal static double LeadSeconds(double noteApproachSeconds) => 4 * noteApproachSeconds;
@@ -53,7 +54,8 @@ namespace Freeman
             this.map = map;
             this.stride = stride;
             halfWidth = reach * WidthInReaches * .5f;
-            lead = LeadSeconds(noteApproachSeconds);
+            noteLead = noteApproachSeconds;
+            lead = LeadSeconds(noteLead);
             root = new GameObject("Movement corridor", typeof(MeshFilter), typeof(MeshRenderer));
             root.transform.SetParent(parent, false);
             root.SetActive(false);
@@ -94,10 +96,11 @@ namespace Freeman
 
             vertices.Clear();
             attributes.Clear();
+            wallArrows.Clear();
             indices.Clear();
             double step = (last - first) / Intervals;
             float distance = 0, leftDistance = 0, rightDistance = 0;
-            double previousHeading = 0, turnDegrees = 0;
+            double previousHeading = 0, previousUntil = 0, turnDegrees = 0;
             float turnOpacity = 0;
             bool turnComplete = false;
             int pivotDirection = 0;
@@ -107,7 +110,9 @@ namespace Freeman
             for (double beat = first; ;)
             {
                 var pose = map.SampleTrail(beat, ref cursor, out double change);
-                var current = new Section(pose, stride, halfWidth, map.BeatToSeconds(beat) - seconds, lead);
+                double until = map.BeatToSeconds(beat) - seconds;
+                var current = new Section(pose, stride, halfWidth, until, lead);
+                bool pivot = false;
                 if (vertices.Count == 0) origin = current;
                 else
                 {
@@ -115,13 +120,15 @@ namespace Freeman
                     bool walking = delta.sqrMagnitude > 1e-12f;
                     double yaw = pose.Heading - previousHeading;
                     bool turning = Math.Abs(yaw) > 1e-6;
+                    pivot = turning && !walking;
                     // Use the first continuous change of heading, even during a step.
                     // A subsequent reversal must never cancel it or show opposing arrows.
                     if (!turnComplete)
                     {
                         if (turning && turnDegrees * yaw >= 0)
                         {
-                            if (turnDegrees == 0) turnOpacity = previous.Opacity;
+                            if (turnDegrees == 0)
+                                turnOpacity = pivot ? RhythmNoteVisuals.Opacity(previousUntil, noteLead) : previous.Opacity;
                             turnDegrees += yaw;
                         }
                         else if (turnDegrees != 0) turnComplete = true;
@@ -159,16 +166,26 @@ namespace Freeman
                     }
                 }
                 AddRow(current, distance, leftDistance, rightDistance);
+                // Keep the wall itself on the four-note clock. Only its directional
+                // marks and the forward cue use the shorter lead at a stationary pivot.
+                if (pivot)
+                {
+                    SetPivotArrows(vertices.Count - 2 * RowSize, previousUntil);
+                    SetPivotArrows(vertices.Count - RowSize, until);
+                }
+                previousUntil = until;
                 previousHeading = pose.Heading;
                 if (beat >= last) break;
                 previous = current;
-                // Snap to motion boundaries even when the next regular sample would skip one.
-                double next = Math.Min(Math.Min(beat + step, change), last);
+                // A regular sample can fall just short of a change by roundoff.
+                // Use one shared row there so both sides of a pivot get its arrow fade.
+                double next = Math.Min(beat + step, last);
+                if (change <= last && change - next <= 1e-9) next = change;
                 beat = next > beat ? next : last;
             }
 
             turnOpacity *= Mathf.SmoothStep(0, 1, Mathf.Abs((float)turnDegrees) / 3f);
-            if (turnOpacity > 0) AddTurn(origin, (float)turnDegrees, turnOpacity, seconds);
+            if (turnOpacity > .00001f) AddTurn(origin, (float)turnDegrees, turnOpacity, seconds);
             root.SetActive(indices.Count != 0);
             if (indices.Count == 0) return;
             // In perspective the inner wall points back toward the centre. Let
@@ -178,7 +195,14 @@ namespace Freeman
             mesh.Clear();
             mesh.SetVertices(vertices);
             mesh.SetUVs(0, attributes);
+            mesh.SetUVs(1, wallArrows);
             mesh.SetTriangles(indices, 0);
+        }
+
+        void SetPivotArrows(int row, double until)
+        {
+            var opacity = new Vector2(RhythmNoteVisuals.Opacity(until, noteLead), 0);
+            wallArrows[row] = wallArrows[row + 1] = wallArrows[row + 6] = wallArrows[row + 7] = opacity;
         }
 
         // UV channels: lateral position, surface/height, distance and time fade.
@@ -221,6 +245,7 @@ namespace Freeman
         {
             vertices.Add(position);
             attributes.Add(new Vector4(side, surface, distance, alpha));
+            wallArrows.Add(new Vector2(alpha, 0));
         }
 
         void Connect(int row, int offset, int rowSize = RowSize)

@@ -669,7 +669,7 @@ namespace Freeman
             string label = $"流速（全曲）   {speed:0.0} 倍";
             if (settingsSong == null) return label;
             double lead = settingsSong.Current.Map.ApproachSeconds / speed;
-            return label + $"（音符渐显 {lead:0.00} 秒    通道 {MovementCorridor.LeadSeconds(lead):0.00} 秒）";
+            return label + $"（音符与原地转向渐显 {lead:0.00} 秒    通道 {MovementCorridor.LeadSeconds(lead):0.00} 秒）";
         }
 
         string SettingText(Setting setting) => setting switch
