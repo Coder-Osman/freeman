@@ -27,6 +27,22 @@ mkdir -p Logs
 
 日常真机测试使用 `Freeman.Editor.SpaceProBuildOnce.BuildDeviceTest` 作为上述命令的 `-executeMethod`。它生成 `Builds/SpacePro/Freeman-Space-Pro-Device-Test.apk`，应用名为 **Freeman Dev**，与原版 Freeman 分开安装。使用同一签名更新时，运行 `pico-cli app install Builds/SpacePro/Freeman-Space-Pro-Device-Test.apk --replace`。安装完成后，可以拔掉数据线，在头显应用库中打开 Freeman Dev。内置歌曲、谱面和封面随 APK 安装。
 
+## 三点场地校准
+
+开场或在选曲大厅按 X 重新校准时，游戏会临时开启环境透视，先显示「自定义边界」引导。请先在原地看清周围。
+
+1. 短按手柄 HOME 键，在控制中心的「VR 安全」中选择「自定义边界」。若菜单名称不同，可在系统设置的「安全防护」中查找安全边界。参见 [PICO 健康与安全须知](https://lf9-cdn-tos.draftstatic.com/obj/ies-hotsoon-draft/Pico/63039a90-dc96-4bdd-9d20-d210ffac1909_zh.html)。
+2. 按系统提示只圈出空地，避开墙、家具和地面障碍。在边界内留出至少 2 米 × 2 米的标定区，四周保留缓冲空间。空间不足时请换到更大的空地。
+3. 设好边界后返回游戏，按 A 确认。已有合适的自定义边界可直接确认。此时还没有记录角点。到达每个角后分别按 A 标记，三个角都应在边界内。标记前按 B 可重看引导，已标记角点时按 B 重置角点。
+
+若透视或追踪不可用，请停在原地等待恢复。校准完成后，背景恢复为全局设置中的选择。若系统追踪原点改变，旧角点会清空，并再次显示引导。游戏中的确认只用于继续流程，游戏不会修改或验证 PICO 的系统边界，也不检测障碍物。
+
+### 验证标定透视
+
+佩戴头显后先站在原地。边界引导和三个角点的提示周围都应能看到真实房间。从系统边界设置返回游戏后也应能看见房间。如果只看到文字、黑底或网格，请停止标定。不要通过关闭系统边界来排查。
+
+在开发机上用 `adb logcat -s Unity` 查找 `[Freeman] XR background`。Android 的 Mobile 画质应使用 `Mobile_RPAsset`，XR 相机应关闭 HDR 和后处理，以透明黑色清屏并保留 Alpha 通道。单独看到 `OpenXR passthrough requested: True` 只能确认发出了请求。修改场景或渲染配置后可运行 `CalibrationEyeBufferPreservesPassthroughAlpha` 检查配置，再在头显中确认画面。
+
 ## 游戏设置
 
 开局用右手柄 **A** 标记空旷区域的三个角，顺序不限。例如可以沿边走「左下 → 右下 → 右上」，第四角会自动算出。两条边至少各 `2 m`。

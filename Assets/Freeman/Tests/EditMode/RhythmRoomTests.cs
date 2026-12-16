@@ -320,6 +320,147 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
+        public IEnumerator CalibrationUsesTemporaryPassthroughAndWaitsForTheRuntime()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            int previous = PlayerPrefs.GetInt(RealityBackgroundPreference);
+            try
+            {
+                foreach (int preference in new[] { 0, 1 })
+                {
+                    PlayerPrefs.SetInt(RealityBackgroundPreference, preference);
+                    VerifyCalibrationBackground(preference);
+                    yield return null;
+                }
+            }
+            finally { PlayerPrefs.SetInt(RealityBackgroundPreference, previous); }
+            yield return new ExitPlayMode();
+        }
+
+        static void VerifyCalibrationBackground(int preference)
+        {
+            var owner = new GameObject("Calibration passthrough test");
+            owner.SetActive(false); // Drive a single room directly, with a simulated OpenXR response.
+            var game = owner.AddComponent<RhythmGame>();
+            game.previewRoom = true;
+            game.head = new GameObject("Head", typeof(Camera)).transform;
+            game.head.SetParent(owner.transform);
+            game.leftController = new GameObject("Left").transform;
+            game.leftController.SetParent(owner.transform);
+            game.rightController = new GameObject("Right").transform;
+            game.rightController.SetParent(owner.transform);
+            game.neutralMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Freeman/Materials/Guide.mat");
+            bool available = false, requested = false;
+            bool SetPassthrough(bool enabled)
+            {
+                requested = enabled;
+                return !enabled || available;
+            }
+            var room = new RhythmRoom(game, SetPassthrough);
+            try
+            {
+                void Tick(bool confirm = false, bool back = false, bool reset = false) =>
+                    room.Update(confirm, back, reset, Vector2.zero);
+                var panel = (RectTransform)game.head.Find("Room instructions");
+                var title = panel.Find("Heading").GetComponent<Text>();
+                var body = panel.Find("Status").GetComponent<Text>();
+                var actions = panel.Find("Actions").GetComponent<Text>();
+                var backdrop = panel.Find("Backdrop").GetComponent<Image>();
+                var guide = game.head.Find("Boundary guide");
+                var guideAction = guide.Find("Action").GetComponent<Text>();
+                var marker = owner.transform.Find("Freeman Room (Runtime)/Corner 1").GetComponent<LineRenderer>();
+                game.head.position = new Vector3(0, 1.65f, 0);
+                Tick(confirm: true);
+                Assert.That(requested, Is.True);
+                Assert.That(guide.gameObject.activeSelf, Is.True);
+                Assert.That(panel.gameObject.activeSelf, Is.False);
+                Assert.That(guideAction.text, Does.Contain("透视暂不可用").And.Contain("停在原地"));
+                Assert.That(guide.Find("Confirm").GetComponent<Text>().enabled, Is.False);
+                Assert.That(guide.Find("Title").GetComponent<Text>().text, Does.Contain("自定义边界"));
+                Assert.That(guide.Find("Step 1").GetComponent<Text>().text, Does.Contain("HOME").And.Contain("控制中心"));
+                Assert.That(guide.Find("Step 2").GetComponent<Text>().text, Does.Contain("VR 安全"));
+                Assert.That(marker.enabled, Is.False);
+                Assert.That(panel.localPosition.y + panel.rect.yMax * panel.localScale.y, Is.LessThan(0));
+                Assert.That(backdrop.color.a, Is.LessThan(.8f));
+                available = true;
+                Tick(confirm: true); // The first ready frame must show the prompt, even with A held.
+                Assert.That(guide.gameObject.activeSelf, Is.True);
+                Assert.That(guideAction.text, Does.Contain("开始三点标定"));
+                foreach (var text in guide.GetComponentsInChildren<Text>(true))
+                    Assert.That(text.preferredWidth, Is.LessThanOrEqualTo(text.rectTransform.rect.width), text.name);
+                room.SetApplicationPaused(true);
+                Tick(confirm: true);
+                Assert.That(requested, Is.False, "The paused update must not re-enable the layer.");
+                Assert.That(guideAction.text, Does.Contain("暂停"));
+                room.SetApplicationPaused(false);
+                Assert.That(requested, Is.True, "Re-request passthrough when returning from boundary settings.");
+                Tick(confirm: true); // Returning from system settings is not confirmation.
+                Assert.That(guide.gameObject.activeSelf, Is.True);
+                Tick(confirm: true);
+                Assert.That(guide.gameObject.activeSelf, Is.False);
+                Assert.That(panel.gameObject.activeSelf, Is.True);
+                Assert.That(title.text, Does.Contain("1 / 3"));
+                Assert.That(marker.enabled, Is.False);
+                Tick(back: true);
+                Assert.That(guide.gameObject.activeSelf, Is.True);
+                Tick(confirm: true);
+                Assert.That(marker.enabled, Is.False);
+                Tick(confirm: true);
+                Assert.That(title.text, Does.Contain("2 / 3"));
+                Assert.That(marker.enabled, Is.True);
+                Assert.That(actions.preferredWidth, Is.LessThan(panel.rect.width));
+                Assert.That(body.preferredWidth, Is.LessThan(panel.rect.width));
+                Assert.That(PlayerPrefs.GetInt(RealityBackgroundPreference), Is.EqualTo(preference));
+                game.head.position = new Vector3(3, 1.65f, 0);
+                available = false;
+                Tick(confirm: true);
+                Assert.That(title.text, Does.Contain("2 / 3"));
+                Assert.That(body.text, Does.Contain("停在原地"));
+                room.SetApplicationPaused(true);
+                available = true;
+                Tick(confirm: true);
+                Assert.That(requested, Is.False);
+                Assert.That(title.text, Does.Contain("2 / 3"));
+                room.SetApplicationPaused(false);
+                Assert.That(requested, Is.True);
+                Tick(confirm: true);
+                Assert.That(title.text, Does.Contain("3 / 3"));
+                Tick(confirm: true); // Same point cannot complete a valid area.
+                Assert.That(requested, Is.True);
+                Assert.That(body.text, Does.Contain("直角"));
+                game.head.position = new Vector3(0, 1.65f, 3);
+                Tick(confirm: true);
+                Assert.That(requested, Is.EqualTo(preference == 1));
+                Assert.That(panel.rect.height, Is.EqualTo(420));
+                Assert.That(backdrop.color.a, Is.EqualTo(.94f).Within(.001f));
+                Tick(reset: true);
+                Assert.That(requested, Is.True);
+                Tick();
+                Assert.That(guide.gameObject.activeSelf, Is.True);
+                Tick(confirm: true);
+                Assert.That(title.text, Does.Contain("1 / 3"));
+                Assert.That(marker.enabled, Is.False);
+                Tick(confirm: true);
+                Assert.That(marker.enabled, Is.True);
+                typeof(RhythmRoom).GetField("originChanged", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(room, true);
+                Tick();
+                Assert.That(guide.gameObject.activeSelf, Is.True);
+                Assert.That(marker.enabled, Is.False);
+                Tick(confirm: true);
+                Assert.That(body.text, Does.Contain("重新选第一个角"));
+                Assert.That(marker.enabled, Is.False);
+                Assert.That(PlayerPrefs.GetInt(RealityBackgroundPreference), Is.EqualTo(preference));
+            }
+            finally
+            {
+                room.Dispose();
+                Object.Destroy(owner);
+            }
+            Assert.That(requested, Is.False);
+        }
+
+        [UnityTest]
         public IEnumerator SmallMeasuredAreaStillAllowsSettingsAndChecksFitOnStart()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -350,6 +491,8 @@ namespace Freeman.Tests
                 (bool)update.Invoke(room, new object[] { confirm, back, false, stick });
 
             game.head.position = Vector3.up * 1.65f;
+            Tick();
+            Tick(confirm: true); // Confirm the boundary guide.
             Tick(confirm: true);
             var panel = game.head.Find("Room instructions");
             Assert.That(panel.localPosition.y, Is.EqualTo(-.18f).Within(.0001f));
@@ -645,6 +788,8 @@ namespace Freeman.Tests
                 (bool)update.Invoke(room, new object[] { confirm, back, pause, stick });
 
             game.head.position = Vector3.up * 1.65f;
+            Tick();
+            Tick(confirm: true); // Confirm the boundary guide.
             Tick(confirm: true);
             game.head.position += new Vector3(20, 0, 0);
             Tick(confirm: true);

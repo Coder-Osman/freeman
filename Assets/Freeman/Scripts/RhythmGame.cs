@@ -130,6 +130,7 @@ namespace Freeman
 
         void OnEnable()
         {
+            room?.SetApplicationPaused(false);
             actions?.Enable();
             // Direct-contact rhythm targets do not use the XRI distant-selection beams.
             foreach (var controller in new[] { leftController, rightController })
@@ -144,9 +145,8 @@ namespace Freeman
         }
         void OnDisable()
         {
-            room?.StopPreview();
+            room?.SetApplicationPaused(true);
             if (State == SessionState.Playing) TogglePause();
-            if (UsesRoom) RhythmRoom.Passthrough(false);
             HitFeedback?.ClearEffects();
             actions?.Disable();
             foreach (var visual in hiddenRayVisuals) if (visual != null) visual.enabled = true;

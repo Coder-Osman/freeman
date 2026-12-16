@@ -143,6 +143,10 @@ namespace Freeman
         double nextPreviewDspTime;
         bool applicationPaused;
         readonly RectTransform panel;
+        readonly RoomBoundaryGuide boundaryGuide;
+        bool boundaryConfirmed;
+        readonly Image backdrop;
+        readonly Func<bool, bool> setPassthrough;
         readonly Text title, body, controls;
         readonly LineRenderer outline;
         readonly LineRenderer[] cornerMarkers = new LineRenderer[3];
@@ -177,9 +181,10 @@ namespace Freeman
         string notice;
         string settingsText;
 
-        public RhythmRoom(RhythmGame game)
+        public RhythmRoom(RhythmGame game, Func<bool, bool> setPassthrough = null)
         {
             this.game = game;
+            this.setPassthrough = setPassthrough ?? Passthrough;
             game.hitFeedbackSettings.masterStrength = Mathf.Clamp(PlayerPrefs.GetInt(VibrationPreference,
                 Mathf.RoundToInt(game.hitFeedbackSettings.masterStrength * 100)), 0, 200) / 100f;
             origin = game.head.GetComponentInParent<XROrigin>();
@@ -203,13 +208,19 @@ namespace Freeman
             panel.localScale = Vector3.one * .0014f;
             var background = new GameObject("Backdrop", typeof(RectTransform), typeof(Image));
             background.transform.SetParent(panel, false);
-            background.GetComponent<RectTransform>().sizeDelta = panel.sizeDelta;
-            background.GetComponent<Image>().color = new Color(.025f, .035f, .045f, .94f);
+            backdrop = background.GetComponent<Image>();
+            backdrop.rectTransform.anchorMin = Vector2.zero;
+            backdrop.rectTransform.anchorMax = Vector2.one;
+            backdrop.rectTransform.sizeDelta = Vector2.zero;
             title = RhythmStage.MakeText("Heading", panel, new Vector2(0, 176), 34, Accent);
             body = RhythmStage.MakeText("Status", panel, new Vector2(0, 6), 28, Color.white);
             controls = RhythmStage.MakeText("Actions", panel, new Vector2(0, -175), 24, Amber);
             var roomFont = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
             title.font = body.font = controls.font = roomFont;
+            var guide = Canvas("Boundary guide", game.head, 916, 360);
+            guide.localPosition = PanelPosition;
+            guide.localScale = Vector3.one * .00126f;
+            boundaryGuide = new RoomBoundaryGuide(guide, roomFont, game.RoomPreview);
             ResetCalibration();
         }
 
@@ -236,12 +247,18 @@ namespace Freeman
 
         void OnOriginChanged(XRInputSubsystem subsystem) => originChanged = true;
 
-        public static bool Passthrough(bool enabled)
+        bool Passthrough(bool enabled)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (!ByteDance.PICO.OpenXR.PassthroughFeature.isExtensionEnable ||
-                !ByteDance.PICO.OpenXR.PassthroughFeature.IsPassthroughSupported()) return false;
+            if (!ByteDance.PICO.OpenXR.PassthroughFeature.isExtensionEnable) return false;
+            // The native capability query logs every call. Only query it on the way in.
+            if (ByteDance.PICO.OpenXR.PassthroughFeature.EnableVideoSeeThrough == enabled) return true;
+            if (enabled && !ByteDance.PICO.OpenXR.PassthroughFeature.IsPassthroughSupported()) return false;
             ByteDance.PICO.OpenXR.PassthroughFeature.EnableVideoSeeThrough = enabled;
+            Debug.Log($"[Freeman] OpenXR passthrough requested: {enabled}");
+            if (enabled && game.head && game.head.TryGetComponent<Camera>(out var camera))
+                Debug.Log($"[Freeman] XR background: pipeline={UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline?.name} " +
+                    $"cameraHDR={camera.allowHDR} clear={camera.clearFlags} alpha={camera.backgroundColor.a} preserveAlpha={Graphics.preserveFramebufferAlpha}");
             return ByteDance.PICO.OpenXR.PassthroughFeature.EnableVideoSeeThrough == enabled;
 #else
             return true;
@@ -250,18 +267,15 @@ namespace Freeman
 
         void ApplyBackground()
         {
-            if (!realityBackground)
-            {
-                Passthrough(false);
-                realityBackgroundAvailable = true;
-                return;
-            }
-            realityBackgroundAvailable = Passthrough(true);
-            if (!realityBackgroundAvailable)
-            {
-                Passthrough(false);
-                notice = "Passthrough unavailable; using black grid";
-            }
+            if (applicationPaused) return;
+            // Only the calibration walk overrides the saved lobby/game background.
+            bool calibrating = !locked;
+            bool request = calibrating || realityBackground;
+            bool accepted = setPassthrough(request);
+            bool available = !request || accepted;
+            if (realityBackgroundAvailable != available) settingsText = null;
+            realityBackgroundAvailable = available;
+            if (!available && !calibrating) notice = "透视不可用，已切换到黑色网格";
         }
 
         public bool Update(bool confirm, bool back, bool pause, Vector2 stick)
@@ -269,10 +283,8 @@ namespace Freeman
             bool tracked = ReadTracking(out float floor);
             if (originChanged)
             {
-                originChanged = false;
                 game.LeaveRoomChart();
                 ResetCalibration();
-                notice = "Tracking origin changed. Measure the room again.";
                 return false;
             }
             if (game.State == SessionState.Finished)
@@ -295,9 +307,7 @@ namespace Freeman
                 }
                 return false;
             }
-            bool backgroundWasAvailable = realityBackgroundAvailable;
             ApplyBackground();
-            if (backgroundWasAvailable != realityBackgroundAvailable) settingsText = null;
             if (game.State == SessionState.Playing || game.State == SessionState.Paused)
             {
                 StopPreview();
@@ -317,6 +327,24 @@ namespace Freeman
                 return true;
             }
 
+            if (!locked && !applicationPaused && back && boundaryConfirmed)
+                ResetCalibration(keepConfirmation: corners > 0);
+            if (!locked && !boundaryConfirmed)
+            {
+                // Acknowledgement is local to this calibration. Returning from HOME is not proof
+                // of a usable system boundary. Show the prompt before accepting a fresh press.
+                string waiting = applicationPaused ? "校准已暂停" :
+                    !realityBackgroundAvailable ? "透视暂不可用，请停在原地等待重试" :
+                    !tracked ? "请停在原地，等待地面和头显追踪" : null;
+                if (waiting != null || !boundaryGuide.CanConfirm || !confirm || back)
+                {
+                    boundaryGuide.Show(waiting);
+                    return false;
+                }
+                boundaryGuide.Hide();
+                boundaryConfirmed = true;
+                confirm = false; // Only a separate press can mark the first corner.
+            }
             if (!tracked)
             {
                 centeredSong = focused = null;
@@ -331,7 +359,7 @@ namespace Freeman
             }
             if (!locked)
             {
-                Measure(confirm, back, floor);
+                Measure(confirm && !back, floor);
                 return false;
             }
 
@@ -616,12 +644,17 @@ namespace Freeman
             }
         }
 
-        void Measure(bool confirm, bool back, float floor)
+        void Measure(bool confirm, float floor)
         {
-            if (back) ResetCalibration();
+            if (!realityBackgroundAvailable || applicationPaused)
+            {
+                Show(true, $"场地校准  /  {corners + 1} / 3", "请停在原地，看清周围环境后再移动",
+                    applicationPaused ? "校准已暂停" : "环境透视暂不可用，正在重试");
+                return;
+            }
             var position = game.head.position;
             position.y = floor;
-            if (confirm && !back && corners < 3)
+            if (confirm && corners < 3)
             {
                 if (corners < 2)
                 {
@@ -639,18 +672,25 @@ namespace Freeman
                     DrawOutline();
                     PlacePosters();
                     locked = true;
+                    SetCalibrationLayout(false);
+                    panel.gameObject.SetActive(false);
+                    ApplyBackground();
                     notice = null;
                     foreach (var marker in cornerMarkers) marker.enabled = false;
+                    outline.enabled = true;
+                    return;
                 }
                 else notice = "请重新选点，两边应接近直角且各长至少 2 米";
             }
             for (int index = 0; index < cornerMarkers.Length; index++)
                 cornerMarkers[index].enabled = !locked && index < corners;
             outline.enabled = corners == 3;
-            string instruction = corners == 0 ? "First corner\nMark one corner of the clear area" :
-                corners == 1 ? "Second corner" : "Third corner";
-            Show(true, $"ROOM CHECK   /   {Mathf.Min(corners + 1, 3)} OF 3", notice ?? instruction,
-                corners == 0 ? "A  Mark corner" : "A  Mark next corner     B  Reset");
+            string instruction = corners == 0 ? "看清周围后，在安全边界内侧选第一个角" :
+                corners == 1 ? "在边界内选第二个角，与第一点相距至少 2 米" :
+                "在边界内选第三个角，使两条边形成直角";
+            string mark = corners == 0 ? "A 标记角点    B 边界引导" : "A 标记下一个角    B 重置";
+            Show(true, $"场地校准  /  {corners + 1} / 3", notice ?? instruction,
+                mark);
         }
 
         void PlacePosters()
@@ -777,8 +817,16 @@ namespace Freeman
 
         public void SetApplicationPaused(bool paused)
         {
+            // The SDK caches the requested state. Release it so returning from the
+            // system boundary editor makes a fresh request for the current scene.
+            if (paused && !applicationPaused) setPassthrough(false);
             applicationPaused = paused;
-            if (paused) StopPreview();
+            if (paused)
+            {
+                StopPreview();
+                boundaryGuide.Hide();
+            }
+            else ApplyBackground();
         }
 
         void UpdateLobbyBeacons(float deltaTime)
@@ -827,11 +875,19 @@ namespace Freeman
                 song.Beacon?.SetVisible(false);
         }
 
-        void ResetCalibration()
+        void ResetCalibration(bool keepConfirmation = false)
         {
             StopPreview();
             CloseSettings();
-            corners = 0; locked = false; focused = centeredSong = null; notice = null;
+            // Setting up a system boundary can recenter the headset before the first corner.
+            notice = originChanged && corners > 0 ? "追踪原点已变更，请在边界内重新选第一个角" : null;
+            originChanged = false;
+            corners = 0; locked = false; focused = centeredSong = null;
+            boundaryConfirmed = keepConfirmation;
+            boundaryGuide.Hide();
+            panel.gameObject.SetActive(false);
+            SetCalibrationLayout(true);
+            ApplyBackground();
             playingSong = null;
             outline.enabled = false;
             foreach (var marker in cornerMarkers) marker.enabled = false;
@@ -841,6 +897,17 @@ namespace Freeman
                 song.Beacon = null;
             }
             if (posters) { posters.SetActive(false); Object.Destroy(posters); posters = null; }
+        }
+
+        void SetCalibrationLayout(bool measuring)
+        {
+            // Keep the centre of the view clear while walking. The settings panel needs its full height.
+            panel.sizeDelta = measuring ? new Vector2(740, 144) : new Vector2(860, 420);
+            backdrop.color = new Color(.025f, .035f, .045f, measuring ? .72f : .94f);
+            title.rectTransform.anchoredPosition = new Vector2(0, measuring ? 44 : 176);
+            title.fontSize = measuring ? 26 : 34;
+            body.rectTransform.anchoredPosition = new Vector2(0, measuring ? 0 : 6);
+            controls.rectTransform.anchoredPosition = new Vector2(0, measuring ? -44 : -175);
         }
 
         void Show(bool visible, string heading, string status, string actions)
@@ -989,7 +1056,8 @@ namespace Freeman
             StopPreview();
             CloseSettings();
             if (tracking != null) tracking.trackingOriginUpdated -= OnOriginChanged;
-            Passthrough(false);
+            setPassthrough(false);
+            boundaryGuide.Dispose();
             foreach (var song in songs)
                 song.Beacon?.Dispose();
             Object.Destroy(panel.gameObject);
