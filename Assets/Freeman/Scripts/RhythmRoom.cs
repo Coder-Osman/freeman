@@ -37,6 +37,7 @@ namespace Freeman
         const int DefaultFlickAngleDegrees = 60, MinFlickAngleDegrees = 15, MaxFlickAngleDegrees = 90;
         static readonly Color Accent = new Color(.46f, .95f, .81f);
         static readonly Color Amber = new Color(1, .78f, .38f);
+        static readonly Vector3 PanelPosition = new Vector3(0, RhythmStage.DialogHeightOffset, 1.45f);
 
         sealed class Chart
         {
@@ -198,7 +199,7 @@ namespace Freeman
             for (int index = 0; index < cornerMarkers.Length; index++)
                 cornerMarkers[index] = MakeLine($"Corner {index + 1}", presentation.transform, .023f, Accent);
             panel = Canvas("Room instructions", game.head, 860, 420);
-            panel.localPosition = new Vector3(0, .32f, 1.45f);
+            panel.localPosition = PanelPosition;
             panel.localScale = Vector3.one * .0014f;
             var background = new GameObject("Backdrop", typeof(RectTransform), typeof(Image));
             background.transform.SetParent(panel, false);
@@ -207,6 +208,8 @@ namespace Freeman
             title = RhythmStage.MakeText("Heading", panel, new Vector2(0, 176), 34, Accent);
             body = RhythmStage.MakeText("Status", panel, new Vector2(0, 6), 28, Color.white);
             controls = RhythmStage.MakeText("Actions", panel, new Vector2(0, -175), 24, Amber);
+            var roomFont = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
+            title.font = body.font = controls.font = roomFont;
             ResetCalibration();
         }
 
@@ -309,7 +312,7 @@ namespace Freeman
                 if (!stopped) UpdatePosterExit(Time.unscaledDeltaTime);
                 else posters.SetActive(false);
                 UpdateGameplayBeacons(tracked, Time.unscaledDeltaTime, stopped);
-                Show(stopped && !inside, "PAUSED", tracked ? "Return to the measured area" : "Waiting for position tracking", "X  Resume     B  Lobby");
+                Show(stopped && !inside, "已暂停", tracked ? "请返回已校准的区域" : "正在等待位置追踪", "X 恢复    B 返回大厅");
                 outline.enabled = stopped && tracked;
                 return true;
             }
@@ -323,7 +326,7 @@ namespace Freeman
                 outline.enabled = false;
                 foreach (var marker in cornerMarkers) marker.enabled = false;
                 HideBeacons();
-                Show(true, "ROOM CHECK", "Waiting for floor and headset tracking", "");
+                Show(true, "场地校准", "请停在原地，正在等待地面和头显追踪", "");
                 return false;
             }
             if (!locked)
@@ -389,13 +392,13 @@ namespace Freeman
             if (!editing && focused != null && confirm)
             {
                 if (focused.Fits) return Start(focused);
-                notice = $"Song needs {focused.Footprint.width:0.0} x {focused.Footprint.height:0.0} m. Reduce Step or Reach.";
+                notice = $"此曲需要 {focused.Footprint.width:0.0} × {focused.Footprint.height:0.0} 米，请缩短步长或伸手距离";
             }
             if (settingsSong != null || editing)
-                Show(true, settingsSong == null ? "SETTINGS" : $"{settingsSong.Title}  /  {settingsSong.Current.Level}",
-                    settingsText ??= SettingsText(), notice ?? (editing ? "Stick up/down: row   left/right: adjust   A/B: done"
-                    : focused != null ? "A: start    Left/right: difficulty    B: edit" : "Look at the poster    B: edit"));
-            else Show(true, "FREEMAN", notice ?? "Stand at the center of a song marker", "B  Settings     X  Measure again");
+                Show(true, settingsSong == null ? "全局设置" : $"{settingsSong.Current.Map.Title}  /  {(settingsSong.Current.Level == "DEBUG" ? "调试" : settingsSong.Current.Level)}",
+                    settingsText ??= SettingsText(), notice ?? (editing ? "摇杆上下选项    左右调整    A/B 完成"
+                    : focused != null ? "A 开始    左右切换难度    B 编辑" : "看向海报    B 编辑"));
+            else Show(true, "选曲大厅", notice ?? "请站到歌曲标记的中心", "B 设置    X 重新校准");
             return false;
         }
 
@@ -460,20 +463,29 @@ namespace Freeman
             return string.Join("\n", lines);
         }
 
+        string SpeedSettingText()
+        {
+            double speed = ScrollSpeed;
+            string label = $"流速（全曲）   {speed:0.0} 倍";
+            if (settingsSong == null) return label;
+            double lead = settingsSong.Current.Map.ApproachSeconds / speed;
+            return label + $"（音符渐显 {lead:0.00} 秒）";
+        }
+
         string SettingText(Setting setting) => setting switch
         {
-            Setting.Step => $"Step (all songs)   {Metres(stepValue):0.00} m/cell",
-            Setting.Reach => $"Reach (all songs)   {Metres(reachStep):0.00} m",
-            Setting.Radius => $"Note radius (all songs)   {noteRadiusMillimetres / 10f:0.0} cm",
-            Setting.Speed => $"Scroll speed (all songs)   {ScrollSpeed:0.0}x" + (settingsSong == null ? "" : $"   ({settingsSong.Current.Map.ApproachSeconds / ScrollSpeed:0.00} s fade-in)"),
-            Setting.Vibration => $"Vibration strength   {Mathf.RoundToInt(game.hitFeedbackSettings.masterStrength * 100)}%",
-            Setting.Height => $"Note height (all songs)   {NoteHeightOffsetCentimetres:+0;-0;0} cm",
-            Setting.Ray => $"Tap prediction ray   {(game.showTapPredictionRay ? "ON" : "OFF")}",
-            Setting.Background => "Background (global)   " + (realityBackground ? realityBackgroundAvailable ? "REALITY" : "REALITY UNAVAILABLE" : "BLACK GRID"),
-            Setting.Prediction => $"Tap prediction k (all songs)   {TapPredictionSeconds(game.tapPredictionSeconds):0.00} s",
-            Setting.Thickness => $"Flick thickness (all songs)   {flickThicknessCentimetres} cm",
-            Setting.HoldJudgement => $"Hold judgement thickness (all songs)   {holdJudgementCentimetres} cm",
-            Setting.Angle => $"Flick direction tolerance (all songs)   {flickAngleDegrees}°",
+            Setting.Step => $"步长（全曲）   {Metres(stepValue):0.00} 米/格",
+            Setting.Reach => $"伸手距离（全曲）   {Metres(reachStep):0.00} 米",
+            Setting.Radius => $"音符半径（全曲）   {noteRadiusMillimetres / 10f:0.0} 厘米",
+            Setting.Speed => SpeedSettingText(),
+            Setting.Vibration => $"振动强度   {Mathf.RoundToInt(game.hitFeedbackSettings.masterStrength * 100)}%",
+            Setting.Height => $"音符高度（全曲）   {NoteHeightOffsetCentimetres:+0;-0;0} 厘米",
+            Setting.Ray => $"点击预测射线   {(game.showTapPredictionRay ? "开启" : "关闭")}",
+            Setting.Background => "背景（全局）   " + (realityBackground ? realityBackgroundAvailable ? "现实透视" : "透视不可用" : "黑色网格"),
+            Setting.Prediction => $"点击预测时长（全曲）   {TapPredictionSeconds(game.tapPredictionSeconds):0.00} 秒",
+            Setting.Thickness => $"滑击判定厚度（全曲）   {flickThicknessCentimetres} 厘米",
+            Setting.HoldJudgement => $"长按判定厚度（全曲）   {holdJudgementCentimetres} 厘米",
+            Setting.Angle => $"滑击方向容差（全曲）   {flickAngleDegrees}°",
             _ => throw new ArgumentOutOfRangeException(nameof(setting))
         };
 
@@ -630,7 +642,7 @@ namespace Freeman
                     notice = null;
                     foreach (var marker in cornerMarkers) marker.enabled = false;
                 }
-                else notice = "Use three corners with a near-right angle; both sides must be at least 2 m.";
+                else notice = "请重新选点，两边应接近直角且各长至少 2 米";
             }
             for (int index = 0; index < cornerMarkers.Length; index++)
                 cornerMarkers[index].enabled = !locked && index < corners;
@@ -691,7 +703,7 @@ namespace Freeman
             StopPreview();
             var chart = song.Current;
             if (!game.StartRoomChart(chart.Map, song.Music, $"{song.Title}  /  {chart.Level}", Metres(stepValue), Metres(reachStep), area, song.Anchor, eyeHeight))
-            { Show(true, song.Title, "Loading audio", "A  Retry"); return false; }
+            { Show(true, song.Current.Map.Title, "正在加载音频", "A 重试"); return false; }
             playingSong = song;
             centeredSong = focused = null;
             CloseSettings();
@@ -838,10 +850,15 @@ namespace Freeman
             {
                 var poster = settingsSong.Poster;
                 panel.localScale = Vector3.one * .00070f;
-                panel.SetPositionAndRotation(poster.position + poster.right * .61f + poster.forward * .04f, poster.rotation);
+                var position = poster.position + poster.right * .61f + poster.forward * .04f;
+                position.y = game.head.TransformPoint(PanelPosition).y;
+                panel.SetPositionAndRotation(position, poster.rotation);
             }
-            else panel.localPosition = new Vector3(0, .32f, 1.45f);
-            title.text = heading; body.text = status; body.fontSize = editing || settingsSong != null ? 21 : 28; controls.text = actions;
+            else panel.localPosition = PanelPosition;
+            bool showingSettings = editing || settingsSong != null;
+            title.text = heading; body.text = status; body.fontSize = showingSettings ? 21 : 28;
+            body.lineSpacing = showingSettings ? .9f : 1;
+            controls.text = actions;
         }
 
         const float PosterScale = 2 * RhythmRoomArea.PosterHalfWidth / 512;

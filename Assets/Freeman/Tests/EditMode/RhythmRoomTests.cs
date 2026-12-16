@@ -326,6 +326,8 @@ namespace Freeman.Tests
 
             game.head.position = Vector3.up * 1.65f;
             Tick(confirm: true);
+            var panel = game.head.Find("Room instructions");
+            Assert.That(panel.localPosition.y, Is.EqualTo(-.18f).Within(.0001f));
             game.head.position = new Vector3(3, 1.65f, 0);
             Tick(confirm: true);
             game.head.position = new Vector3(0, 1.65f, 3);
@@ -334,49 +336,49 @@ namespace Freeman.Tests
             Assert.That(hall, Is.Not.Null);
             Tick();
             var status = (UnityEngine.UI.Text)room.GetType().GetField("body", privateField).GetValue(room);
-            Assert.That(status.text, Does.Not.Contain("Not enough room"));
+            Assert.That(status.text, Does.Not.Contain("此曲需要"));
 
             game.head.SetPositionAndRotation(new Vector3(.05f, 1.65f, .05f), Quaternion.identity);
             Tick(stick: Vector2.right); Tick();
-            Assert.That(status.text, Does.Not.Contain("Note radius"));
+            Assert.That(status.text, Does.Not.Contain("音符半径"));
             Tick(back: true);
             Assert.That(status.text.Split('\n'), Has.Length.EqualTo(12));
-            Assert.That(status.text, Does.Contain("> Step (all songs)"));
+            Assert.That(status.text, Does.Contain("> 步长（全曲）"));
             Tick();
             for (int index = 0; index < 5; index++) { Tick(stick: Vector2.down); Tick(); }
-            Assert.That(status.text, Does.Contain("> Vibration strength   100%"));
+            Assert.That(status.text, Does.Contain("> 振动强度   100%"));
             for (int index = 0; index < 11; index++) { Tick(stick: Vector2.left); Tick(); }
             Assert.That(game.hitFeedbackSettings.masterStrength, Is.Zero);
             Assert.That(PlayerPrefs.GetInt(VibrationPreference, -1), Is.Zero);
             Tick(stick: Vector2.down); Tick();
-            Assert.That(status.text, Does.Contain("> Tap prediction ray"));
-            Assert.That(status.text, Does.Contain("Background (global)"));
+            Assert.That(status.text, Does.Contain("> 点击预测射线"));
+            Assert.That(status.text, Does.Contain("背景（全局）"));
             Tick(); Tick(stick: Vector2.down); Tick();
-            Assert.That(status.text, Does.Contain("BLACK GRID"));
+            Assert.That(status.text, Does.Contain("黑色网格"));
             Tick(stick: Vector2.right); Tick();
-            Assert.That(status.text, Does.Contain("REALITY"));
+            Assert.That(status.text, Does.Contain("透视"));
             Assert.That(PlayerPrefs.GetInt(RealityBackgroundPreference), Is.EqualTo(1));
             Tick(stick: Vector2.right); Tick();
-            Assert.That(status.text, Does.Contain("BLACK GRID"));
+            Assert.That(status.text, Does.Contain("黑色网格"));
             Assert.That(PlayerPrefs.GetInt(RealityBackgroundPreference), Is.EqualTo(0));
             Tick(stick: Vector2.down); Tick();
-            Assert.That(status.text, Does.Contain("> Tap prediction k (all songs)   0.25 s"));
+            Assert.That(status.text, Does.Contain("> 点击预测时长（全曲）   0.25 秒"));
             for (int index = 0; index < 26; index++) { Tick(stick: Vector2.left); Tick(); }
             Assert.That(PlayerPrefs.GetInt(PredictionPreference), Is.Zero);
             Tick(stick: Vector2.down); Tick();
-            Assert.That(status.text, Does.Contain("> Flick thickness (all songs)   25 cm"));
+            Assert.That(status.text, Does.Contain("> 滑击判定厚度（全曲）   25 厘米"));
             Tick(stick: Vector2.right); Tick();
-            Assert.That(status.text, Does.Contain("> Flick thickness (all songs)   26 cm"));
+            Assert.That(status.text, Does.Contain("> 滑击判定厚度（全曲）   26 厘米"));
             Assert.That(PlayerPrefs.GetInt(FlickThicknessPreference), Is.EqualTo(26));
             Tick(stick: Vector2.down); Tick();
-            Assert.That(status.text, Does.Contain("> Hold judgement thickness (all songs)   18 cm"));
+            Assert.That(status.text, Does.Contain("> 长按判定厚度（全曲）   18 厘米"));
             Tick(stick: Vector2.right); Tick();
-            Assert.That(status.text, Does.Contain("> Hold judgement thickness (all songs)   19 cm"));
+            Assert.That(status.text, Does.Contain("> 长按判定厚度（全曲）   19 厘米"));
             Assert.That(PlayerPrefs.GetInt(HoldThicknessPreference), Is.EqualTo(19));
             Tick(stick: Vector2.down); Tick();
-            Assert.That(status.text, Does.Contain("> Flick direction tolerance (all songs)   60°"));
+            Assert.That(status.text, Does.Contain("> 滑击方向容差（全曲）   60°"));
             Tick(stick: Vector2.right); Tick();
-            Assert.That(status.text, Does.Contain("> Flick direction tolerance (all songs)   65°"));
+            Assert.That(status.text, Does.Contain("> 滑击方向容差（全曲）   65°"));
             Assert.That(PlayerPrefs.GetInt(FlickAnglePreference), Is.EqualTo(65));
             Tick(back: true);
 
@@ -388,14 +390,17 @@ namespace Freeman.Tests
                 Tick();
             }
             FacePoster();
-            Assert.That(status.text, Does.Contain("Note radius").And.Contain("Vibration strength"));
+            Assert.That(status.text, Does.Contain("音符半径").And.Contain("振动强度"));
+            Assert.That(panel.position.y, Is.EqualTo(game.head.position.y - .18f).Within(.0001f));
+            Assert.That(status.font.HasCharacter('振'), Is.True);
             Tick(back: true);
             Tick(stick: Vector2.right);
             Assert.That(PlayerPrefs.GetInt(StepPreference), Is.EqualTo(14));
             Assert.That(status.text.Split('\n'), Has.Length.EqualTo(12));
-            Assert.That(status.text, Does.StartWith("> Step (all songs)"));
-            Assert.That(status.text, Does.Contain("Reach (all songs)").And.Contain("Note radius (all songs)"));
-            Assert.That(status.text, Does.Contain("1.00 s fade-in").And.Contain("Tap prediction"));
+            Assert.That(status.text, Does.StartWith("> 步长（全曲）"));
+            Assert.That(status.text, Does.Contain("伸手距离（全曲）").And.Contain("音符半径（全曲）"));
+            Assert.That(status.text, Does.Contain("渐显 1.00 秒").And.Contain("点击预测"));
+            Assert.That(status.preferredWidth, Is.LessThanOrEqualTo(((RectTransform)panel).rect.width));
             Assert.That(hall.gameObject.activeSelf, Is.True);
             var previewField = room.GetType().GetField("preview", privateField);
             Transform PreviewRoot() => (Transform)previewField.FieldType.GetProperty("Root").GetValue(previewField.GetValue(room));
@@ -415,26 +420,26 @@ namespace Freeman.Tests
             Assert.That(Vector3.Distance(rightTap.localPosition, beforeReach + rightTap.localRotation * Vector3.forward * .05f), Is.LessThan(.0001f));
             Tick(stick: Vector2.down); Tick();
             Tick(stick: Vector2.right); Tick();
-            Assert.That(status.text, Does.Contain("7.0 cm"));
+            Assert.That(status.text, Does.Contain("7.0 厘米"));
             Assert.That(PlayerPrefs.GetInt(NoteRadiusPreference), Is.EqualTo(70));
             Assert.That(PlayerPrefs.GetInt(HoldThicknessPreference), Is.EqualTo(19));
             Assert.That(rightTap.Find("Hit target").GetComponent<LineRenderer>().GetPosition(0).magnitude, Is.EqualTo(.07f).Within(.0001f));
             Tick(stick: Vector2.down); Tick();
-            Assert.That(status.text, Does.Contain("> Scroll speed (all songs)   1.0x"));
+            Assert.That(status.text, Does.Contain("> 流速（全曲）   1.0 倍"));
             for (int index = 0; index < 7; index++) { Tick(stick: Vector2.left); Tick(); }
             Assert.That(PlayerPrefs.GetInt(ScrollSpeedPreference), Is.EqualTo(5));
-            Assert.That(status.text, Does.Contain("2.00 s fade-in"));
+            Assert.That(status.text, Does.Contain("渐显 2.00 秒"));
             Tick(stick: Vector2.down); Tick();
-            Assert.That(status.text, Does.Contain("> Note height (all songs)   -15 cm"));
+            Assert.That(status.text, Does.Contain("> 音符高度（全曲）   -15 厘米"));
             var sphere = previewRoot.Find("Reach sphere");
             Assert.That(sphere.position.y, Is.EqualTo(1.45f).Within(.0001f));
             Tick(stick: Vector2.right); Tick();
-            Assert.That(status.text, Does.Contain("> Note height (all songs)   -10 cm"));
+            Assert.That(status.text, Does.Contain("> 音符高度（全曲）   -10 厘米"));
             Assert.That(sphere.position.y, Is.EqualTo(1.50f).Within(.0001f));
             for (int index = 0; index < 13; index++) { Tick(stick: Vector2.right); Tick(); }
             Assert.That(PlayerPrefs.GetInt(NoteHeightPreference), Is.EqualTo(50));
             for (int index = 0; index < 21; index++) { Tick(stick: Vector2.left); Tick(); }
-            Assert.That(status.text, Does.Contain("> Note height (all songs)   -50 cm"));
+            Assert.That(status.text, Does.Contain("> 音符高度（全曲）   -50 厘米"));
             Assert.That(PlayerPrefs.GetInt(NoteHeightPreference), Is.EqualTo(-50));
             for (int index = 0; index < 4; index++)
             {
@@ -445,7 +450,7 @@ namespace Freeman.Tests
                 Tick(stick: Vector2.left);
                 Tick();
             }
-            Assert.That(status.text, Does.Contain("0.00 m/cell"));
+            Assert.That(status.text, Does.Contain("0.00 米/格"));
             game.head.rotation = Quaternion.LookRotation(-poster.forward);
             game.head.position += game.head.right * .2f;
             Tick();
@@ -469,8 +474,8 @@ namespace Freeman.Tests
             FacePoster();
             Tick(back: true); Tick();
             for (int index = 0; index < 11; index++) { Tick(stick: Vector2.down); Tick(); }
-            Assert.That(status.text, Does.Contain("> Flick direction tolerance"));
-            Assert.That(status.text, Does.Not.Contain("difficulty"));
+            Assert.That(status.text, Does.Contain("> 滑击方向容差"));
+            Assert.That(status.text, Does.Not.Contain("难度"));
             Tick(back: true);
             FacePoster();
             var difficultyOptions = hall.Find("UMIYURI KAITEITAN poster/Difficulty options");
@@ -487,7 +492,7 @@ namespace Freeman.Tests
             Tick();
             Assert.That(constraint.GetComponent<Outline>().enabled, Is.True);
             Tick(stick: Vector2.right);
-            Assert.That(status.text, Does.Contain("1.33 s fade-in"));
+            Assert.That(status.text, Does.Contain("渐显 1.33 秒"));
             Assert.That(constraint.GetComponent<Outline>().enabled, Is.False);
             Assert.That(freedom.GetComponent<Outline>().enabled, Is.True);
             Assert.That(poster.position, Is.EqualTo(fixedPoster));
@@ -496,8 +501,8 @@ namespace Freeman.Tests
             Tick(); Tick(stick: Vector2.left); Tick();
             Assert.That(constraint.GetComponent<Outline>().enabled, Is.True);
             Tick(stick: Vector2.right); Tick(); Tick(back: true);
-            Assert.That(status.text, Does.StartWith("> Step (all songs)"));
-            Assert.That(status.text, Does.Contain("1.33 s fade-in"));
+            Assert.That(status.text, Does.StartWith("> 步长（全曲）"));
+            Assert.That(status.text, Does.Contain("渐显 1.33 秒"));
             yield return new ExitPlayMode();
         }
 
@@ -657,7 +662,7 @@ namespace Freeman.Tests
             Assert.That(gekkouBeacon.GetComponent<LineRenderer>().enabled, Is.True);
             Assert.That(game.State, Is.EqualTo(SessionState.Ready));
             var status = (UnityEngine.UI.Text)room.GetType().GetField("body", privateField).GetValue(room);
-            Assert.That(status.text, Does.Not.Contain("Not enough room"));
+            Assert.That(status.text, Does.Not.Contain("此曲需要"));
 
             var poster = hall.Find("GEKKOU poster");
             var start = poster.position - poster.forward * RhythmRoomArea.PosterDistance;
@@ -695,7 +700,7 @@ namespace Freeman.Tests
             game.head.rotation = poster.rotation;
             Tick(back: true);
             Tick();
-            Assert.That(status.text, Does.Contain("0.56 s fade-in"));
+            Assert.That(status.text, Does.Contain("渐显 0.56 秒"));
             Assert.That(previewAudio.clip, Is.SameAs(previewClip));
             Assert.That(previewAudio.time, Is.EqualTo(22).Within(.5));
             VerifySettingsView(game.head.GetComponent<Camera>(), (RectTransform)status.transform.parent, (RectTransform)poster);

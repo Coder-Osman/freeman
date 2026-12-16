@@ -8,6 +8,8 @@ namespace Freeman
     // Allocated once per scene; note objects are reused for restarts and toggled by the song clock.
     public sealed class RhythmStage
     {
+        internal const float DialogHeightOffset = -.18f;
+
         sealed class View
         {
             public Transform Root;
@@ -127,7 +129,7 @@ namespace Freeman
             var resultsRect = resultsPanel.GetComponent<RectTransform>();
             resultsRect.sizeDelta = new Vector2(1000, 720);
             resultsRect.localScale = Vector3.one * .0014f;
-            resultsRect.localPosition = new Vector3(0, 0, 1.55f);
+            resultsRect.localPosition = new Vector3(0, DialogHeightOffset, 1.55f);
             var background = new GameObject("Background", typeof(RectTransform), typeof(Image));
             background.transform.SetParent(resultsRect, false);
             var backgroundRect = background.GetComponent<RectTransform>();
