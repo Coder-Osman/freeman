@@ -79,8 +79,27 @@ namespace Freeman.Tests
             Assert.That(room.OpenWorkshop(), Is.False);
             Assert.That(game.State, Is.EqualTo(SessionState.Playing));
             var field = game.transform.Find("Freeman Playfield (Runtime)");
+            var walls = field.Find("Playfield walls");
+            var prompts = head.Find("Playback prompts");
+            Assert.That(head.Find("Freeman HUD"), Is.Null);
+            Assert.That(prompts.Find("Score"), Is.Null);
+            void VerifyBoards()
+            {
+                Assert.IsTrue(walls.gameObject.activeInHierarchy);
+                Assert.That(walls.childCount, Is.EqualTo(4));
+                foreach (Transform wall in walls)
+                {
+                    var board = wall.Find("Scoreboard");
+                    Assert.That(board.GetComponent<Canvas>().renderMode, Is.EqualTo(RenderMode.WorldSpace));
+                    Assert.That(board.Find("Score").GetComponent<Text>().text, Is.EqualTo(game.Judge.Score.ToString("000000")));
+                    Assert.That(board.Find("Combo").GetComponent<Text>().text, Is.EqualTo(game.Judge.Combo.ToString("00")));
+                    Assert.That(Vector3.Dot(board.forward, (wall.position - walls.position).normalized), Is.GreaterThan(.999f));
+                }
+            }
             Render(0);
             Assert.That(game.Judge.Perfect, Is.GreaterThan(0));
+            Assert.IsFalse(prompts.gameObject.activeSelf);
+            VerifyBoards();
             var note = game.Map.Notes[0];
             var hand = field.Find(note.RightHand ? "Auto right hand" : "Auto left hand");
             Assert.That(hand.gameObject.activeSelf, Is.True);
@@ -93,6 +112,7 @@ namespace Freeman.Tests
             var facing = field.rotation;
             head.rotation = Quaternion.Euler(0, 81, 0);
             Render(17);
+            VerifyBoards();
             Assert.That(Quaternion.Angle(facing, field.rotation), Is.EqualTo(45).Within(.01f));
             Assert.That(head.position, Is.EqualTo(initial));
             Assert.That(head.eulerAngles.y, Is.EqualTo(81).Within(.001));
@@ -106,16 +126,21 @@ namespace Freeman.Tests
             Assert.That(game.State, Is.EqualTo(SessionState.Paused));
             var paused = field.rotation;
             Render(24);
+            VerifyBoards();
+            Assert.IsTrue(prompts.gameObject.activeSelf);
             Assert.That(Quaternion.Angle(paused,field.rotation), Is.LessThan(.01));
             Tick(x:true);
             Render(game.Map.EndBeat + 8);
             Assert.That(game.State, Is.EqualTo(SessionState.Finished));
+            Assert.IsFalse(walls.gameObject.activeSelf);
             Assert.That(game.Judge.Perfect, Is.EqualTo(game.Map.Notes.Length));
             Assert.That(head.Find("Freeman Results/Result actions").GetComponent<Text>().text, Does.Contain("再播一次"));
             game.RecordingFrameSeconds = null;
             Tick(a:true);
             Assert.That(game.Judge.Perfect, Is.Zero);
             Assert.That(game.State, Is.EqualTo(SessionState.Playing));
+            game.SendMessage("LateUpdate");
+            VerifyBoards();
             game.SendMessage("OnApplicationFocus", false);
             game.SendMessage("OnApplicationFocus", true);
             Assert.That(game.State, Is.EqualTo(SessionState.Paused));

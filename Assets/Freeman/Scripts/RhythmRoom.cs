@@ -331,7 +331,8 @@ namespace Freeman
                 bool stopped = game.State == SessionState.Paused;
                 if (!stopped) UpdatePosterExit(Time.unscaledDeltaTime);
                 else posters.SetActive(false);
-                Show(stopped && !inside, "已暂停", tracked ? "请返回已校准的区域" : "正在等待位置追踪", "X 恢复    B 返回大厅");
+                Show(stopped, "已暂停", !tracked ? "正在等待位置追踪" : inside ? game.DisplayTitle : "请返回已校准的区域",
+                    "X 恢复    B 返回大厅");
                 outline.enabled = stopped && tracked;
                 return true;
             }

@@ -20,11 +20,12 @@ namespace Freeman
         readonly RhythmGame game;
         readonly View[] views;
         readonly LineRenderer[] tapPredictionRays = new LineRenderer[2];
-        readonly Text title, score, message, hint;
+        readonly Text title, message, hint;
+        readonly PlayfieldWalls walls;
         readonly GameObject resultsPanel;
         readonly Text resultSong, resultScore, resultMeta, resultHoldStatus;
         readonly Text[,] resultCells = new Text[3, 4];
-        readonly Transform hudRoot;
+        readonly Transform prompts;
         readonly MovementCorridor corridor;
         readonly ChartHandPath[] autoPaths;
         readonly Transform[] autoHands;
@@ -49,6 +50,7 @@ namespace Freeman
             Root = new GameObject("Freeman Playfield (Runtime)").transform;
             Root.SetParent(owner.transform, false);
             floor = MakePrimitive("Ground reference grid", PrimitiveType.Plane, game.floorMaterial, Root);
+            walls = new PlayfieldWalls(Root);
             // Workshop charts store note positions directly and have no authored walking trail.
             if (!game.Map.AudioEnd.HasValue)
                 corridor = new MovementCorridor(Root, game.Map, game.Stride, game.reach, game.NoteApproachSeconds);
@@ -100,17 +102,16 @@ namespace Freeman
                 view.Root.gameObject.SetActive(false);
                 views[i] = view;
             }
-            var panel = new GameObject("Freeman HUD", typeof(RectTransform), typeof(Canvas));
-            // Keep status legible while the player physically walks and turns in the world.
+            var panel = new GameObject("Playback prompts", typeof(RectTransform), typeof(Canvas));
+            // Prompts exist only for starting, pausing and resuming. No head-locked display during play.
             panel.transform.SetParent(owner.head, false);
-            hudRoot = panel.transform;
+            prompts = panel.transform;
             panel.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
             var rect = panel.GetComponent<RectTransform>();
             rect.sizeDelta = new Vector2(1000, 330);
             rect.localScale = Vector3.one * .002f;
-            rect.localPosition = new Vector3(0, .8f, 1.65f);
-            title = MakeText("Title", rect, new Vector2(0, 110), 36, new Color(.45f,.85f,1));
-            score = MakeText("Score", rect, new Vector2(0, 42), 38, Color.white);
+            rect.localPosition = new Vector3(0, DialogHeightOffset, 1.65f);
+            title = MakeText("Title", rect, new Vector2(0, 88), 36, new Color(.45f,.85f,1));
             message = MakeText("Feedback", rect, new Vector2(0, -24), 30, new Color(1,.85f,.4f));
             hint = MakeText("Instructions", rect, new Vector2(0, -104), 23, new Color(.7f,.8f,.9f));
             title.text = "FREEMAN / " + game.DisplayTitle;
@@ -174,7 +175,6 @@ namespace Freeman
                 {
                     title.text = "自动演奏   /   " + game.DisplayTitle;
                     foreach (var label in resultsPanel.GetComponentsInChildren<Text>()) label.font = font;
-                    score.font = font;
                     heading.text = "自动演奏结束";
                     resultCells[0, 0].text = "点击";
                     resultCells[1, 0].text = "滑击";
@@ -193,7 +193,7 @@ namespace Freeman
         public void ResetAnimations()
         {
             resultsPanel.SetActive(false);
-            hudRoot.gameObject.SetActive(true);
+            prompts.gameObject.SetActive(true);
             foreach (var view in views)
             {
                 view.Animation = default;
@@ -244,6 +244,9 @@ namespace Freeman
             // The authored note origin sits 5 cm below the reference eyes, before any player height offset.
             corridor?.Place(floorHeight, pose.position.y + .05f, clip);
             float side = RhythmRoomArea.GroundCells * game.Stride;
+            // In the workshop the chart origin is the floor, not the player's eyes.
+            float eyes = game.Map.AudioEnd.HasValue ? game.head.position.y : pose.position.y + .05f;
+            walls.Place(clip ?? VirtualWalls(side), floorHeight, eyes);
             if (side <= .0001f)
             {
                 floor.gameObject.SetActive(false);
@@ -261,6 +264,26 @@ namespace Freeman
             floor.GetComponent<Renderer>().SetPropertyBlock(grid);
         }
 
+        Rect VirtualWalls(float side)
+        {
+            // A visual backdrop only. It never changes room checks or limits free play.
+            float pad = Mathf.Max(.85f, game.reach);
+            if (!game.Map.AudioEnd.HasValue)
+            {
+                float span = Mathf.Max(4, side + 2 * pad);
+                float edge = (side - span) * .5f;
+                return new Rect(edge, edge, span, span);
+            }
+            var head = Root.InverseTransformPoint(game.head.position);
+            var bounds = new Bounds(head, Vector3.zero);
+            foreach (var note in game.Map.Notes)
+            {
+                bounds.Encapsulate(note.Position.Value);
+                foreach (var point in note.Hold) bounds.Encapsulate(point.Position);
+            }
+            return Rect.MinMaxRect(bounds.min.x - 2, bounds.min.z - 2, bounds.max.x + 2, bounds.max.z + 2);
+        }
+
         public void Render(HandSample left, HandSample right, double? songSeconds = null)
         {
             bool active = game.State == SessionState.Playing || game.State == SessionState.Paused;
@@ -269,6 +292,9 @@ namespace Freeman
             RenderSeconds = seconds;
             if (game.AutoPlaying) RenderAutoPlay(seconds, beat, active);
             corridor?.Render(seconds, game.State, unbounded);
+            bool playing = game.State == SessionState.Playing && seconds >= 0;
+            walls.Render(game.State, game.Judge, playing && !game.AutomaticHits && game.Feedback != "GET READY"
+                ? game.Feedback : "");
             if (game.State == SessionState.Finished && resultsPanel.activeSelf) return;
             for (int index = 0; index < tapPredictionRays.Length; index++)
             {
@@ -324,7 +350,7 @@ namespace Freeman
             var judge = game.Judge;
             if (game.State == SessionState.Finished)
             {
-                hudRoot.gameObject.SetActive(false);
+                prompts.gameObject.SetActive(false);
                 resultSong.text = game.UsesRoom ? game.DisplayTitle : $"{game.DisplayTitle}  /  {game.Map.Name}";
                 resultScore.text = $"{judge.Score:000000}";
                 resultMeta.text = game.AutoPlaying ? $"最高连击  {judge.MaxCombo}     /     音符总数  {game.Map.Notes.Length}"
@@ -343,12 +369,15 @@ namespace Freeman
                 resultsPanel.SetActive(true);
                 return;
             }
-            score.text = game.AutoPlaying ? $"{judge.Score:000000}     /     {judge.Combo:00} 连击"
-                : $"{judge.Score:000000}     /     {judge.Combo:00} COMBO";
+            // Manual and workshop pauses share the room panel, including tracking warnings.
+            bool roomPause = game.State == SessionState.Paused && game.UsesRoom && !game.AutoPlaying;
+            bool showPrompt = !playing && !roomPause;
+            if (prompts.gameObject.activeSelf != showPrompt) prompts.gameObject.SetActive(showPrompt);
+            if (!showPrompt) return;
             if (game.AutoPlaying)
             {
                 bool paused = game.State == SessionState.Paused;
-                message.text = paused ? "自动演奏已暂停" : seconds < 0 ? $"即将开始   {System.Math.Ceiling(-seconds)}" : "";
+                message.text = paused ? "自动演奏已暂停" : $"即将开始   {System.Math.Ceiling(-seconds)}";
                 hint.text = game.RoomPreview
                     ? (paused ? "P  继续        F5  返回选曲" : "P  暂停        F5  返回选曲")
                     : (paused ? "X  继续        B  返回选曲" : "X  暂停        B  返回选曲");
@@ -361,16 +390,13 @@ namespace Freeman
             }
             else if (game.State == SessionState.Paused)
             {
-                // Workshop pause instructions are already shown in the room panel.
-                message.text = game.Map.AudioEnd.HasValue ? "" : "PAUSED";
-                hint.text = game.Map.AudioEnd.HasValue ? "" :
-                    game.UsesRoom ? "X  RESUME     B  LOBBY" : "P / X = RESUME     F5 / B = RESTART";
+                message.text = "PAUSED";
+                hint.text = "P / X = RESUME     F5 / B = RESTART";
             }
             else
             {
-                message.text = seconds < game.Map.OffsetSeconds ? $"READY  {System.Math.Max(1, System.Math.Ceiling(game.Map.OffsetSeconds - seconds))}" : game.Feedback;
-                hint.text = $"BEAT {System.Math.Max(0, beat):0.0} / {game.Map.EndBeat:0}    L {(game.LeftTracked ? "ON" : "LOST")}  R {(game.RightTracked ? "ON" : "LOST")}\n" +
-                    (game.UsesRoom ? "X  PAUSE" : "P / X = PAUSE     F5 / B = RESTART");
+                message.text = $"READY  {System.Math.Ceiling(-seconds)}";
+                hint.text = game.UsesRoom ? "X  PAUSE" : "P / X = PAUSE     F5 / B = RESTART";
             }
         }
 
@@ -421,7 +447,8 @@ namespace Freeman
             Object.Destroy(holdMaterial);
             if (handMaterial) Object.Destroy(handMaterial);
             corridor?.Dispose();
-            if (hudRoot != null) Object.Destroy(hudRoot.gameObject);
+            walls.Dispose();
+            if (prompts != null) Object.Destroy(prompts.gameObject);
             if (resultsPanel != null) Object.Destroy(resultsPanel);
             if (Root != null) Object.Destroy(Root.gameObject);
         }

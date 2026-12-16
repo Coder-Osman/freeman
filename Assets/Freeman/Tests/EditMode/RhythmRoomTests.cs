@@ -1131,6 +1131,18 @@ namespace Freeman.Tests
             VerifySliderRibbon(game, (RhythmStage)stage, playfield);
 
             var roomArea = (RhythmRoomArea)room.GetType().GetField("area", privateField).GetValue(room);
+            var walls = playfield.Find("Playfield walls");
+            Assert.That(walls.childCount, Is.EqualTo(4));
+            for (int i = 0; i < 4; i++)
+            {
+                var grid = walls.GetChild(i).Find("Grid");
+                Assert.That(grid.GetComponent<Renderer>().sharedMaterial.shader.name, Is.EqualTo("Freeman/Wall Grid"));
+                var half = i % 2 == 0 ? roomArea.Area.height * .5f : roomArea.Area.width * .5f;
+                var side = Quaternion.Euler(0, i * 90, 0) * Vector3.forward * half;
+                var expected = roomArea.Area.center + RhythmRoomArea.Horizontal(side);
+                Assert.That(Vector2.Distance(roomArea.ToRoom(grid.position), expected), Is.LessThan(.0001f));
+                Assert.That(grid.localScale.x, Is.EqualTo(i % 2 == 0 ? roomArea.Area.width : roomArea.Area.height).Within(.0001f));
+            }
             double targetBeat = -2; // During the first step of Gekkou.
             double targetSeconds = game.Map.BeatToSeconds(targetBeat);
             typeof(RhythmGame).GetField("dspStart", privateField).SetValue(game, AudioSettings.dspTime - targetSeconds);

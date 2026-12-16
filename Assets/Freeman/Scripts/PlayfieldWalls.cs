@@ -1,0 +1,116 @@
+using UnityEngine;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
+
+namespace Freeman
+{
+    // All transforms are in chart space. The room is stationary in manual play
+    // and shares the stage's inverse walking pose when spectating.
+    internal sealed class PlayfieldWalls
+    {
+        const int Count = 4;
+        readonly Transform root;
+        readonly Material material;
+        readonly Transform[] walls = new Transform[Count];
+        readonly Transform[] grids = new Transform[Count];
+        readonly Renderer[] renderers = new Renderer[Count];
+        readonly RectTransform[] boards = new RectTransform[Count];
+        readonly Text[] scores = new Text[Count], combos = new Text[Count], feedback = new Text[Count];
+        readonly MaterialPropertyBlock properties = new MaterialPropertyBlock();
+        int lastScore = -1, lastCombo = -1;
+        string lastFeedback;
+
+        public PlayfieldWalls(Transform parent)
+        {
+            root = new GameObject("Playfield walls").transform;
+            root.SetParent(parent, false);
+            material = new Material(Resources.Load<Shader>("Freeman/WallGrid"));
+            var font = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
+            var mint = new Color(.38f, 1, .83f);
+            var ice = new Color(.91f, .96f, 1);
+            for (int i = 0; i < Count; i++)
+            {
+                var wall = walls[i] = new GameObject("Wall " + i).transform;
+                wall.SetParent(root, false);
+                // Unity quads and world-space UI are read from their -Z side.
+                wall.localRotation = Quaternion.Euler(0, 90 * i, 0);
+                grids[i] = RhythmStage.MakePrimitive("Grid", PrimitiveType.Quad, material, wall);
+                renderers[i] = grids[i].GetComponent<Renderer>();
+                renderers[i].sortingOrder = -2;
+                var board = boards[i] = new GameObject("Scoreboard", typeof(RectTransform), typeof(Canvas)).GetComponent<RectTransform>();
+                board.SetParent(wall, false);
+                board.sizeDelta = new Vector2(640, 210);
+                var canvas = board.GetComponent<Canvas>();
+                canvas.renderMode = RenderMode.WorldSpace;
+                canvas.sortingOrder = -1;
+                Label("Score label", -112, 56, 34, new Color(.61f, .81f, .96f)).text = "得 分";
+                Label("Combo label", 168, 56, 34, mint).text = "连 击";
+                scores[i] = Label("Score", -112, -16, 79, ice);
+                combos[i] = Label("Combo", 168, -16, 79, mint);
+                feedback[i] = Label("Judgement", 0, -106, 32, new Color(1, .84f, .46f));
+
+                Text Label(string name, int x, int y, int size, Color color)
+                {
+                    var label = RhythmStage.MakeText(name, board, new Vector2(x, y), size, color);
+                    label.font = font;
+                    label.fontStyle = FontStyle.Bold;
+                    label.horizontalOverflow = HorizontalWrapMode.Overflow;
+                    return label;
+                }
+            }
+        }
+
+        public void Place(Rect area, float floorY, float eyeY)
+        {
+            root.localPosition = new Vector3(area.center.x, floorY - root.parent.position.y, area.center.y);
+            float eye = eyeY - floorY;
+            float span = Mathf.Min(area.width, area.height);
+            float cell = Mathf.Clamp(span / 9, .4f, 1.2f);
+            for (int i = 0; i < Count; i++)
+            {
+                float width = i % 2 == 0 ? area.width : area.height;
+                float depth = i % 2 == 0 ? area.height : area.width;
+                float size = Mathf.Clamp(depth * .00051f, .00145f, width / 820);
+                float level = eye + Mathf.Clamp(depth * .20f, .43f, 3f);
+                float height = level + Mathf.Max(.72f, size * 220);
+                walls[i].localPosition = walls[i].localRotation * Vector3.forward * (depth * .5f);
+                grids[i].localPosition = Vector3.up * (height * .5f);
+                grids[i].localScale = new Vector3(width, height, 1);
+                boards[i].localPosition = new Vector3(0, level, -.012f);
+                boards[i].localScale = Vector3.one * size;
+                properties.SetVector("_Wall", new Vector4(width, height, cell, level));
+                properties.SetFloat("_Unit", size);
+                renderers[i].SetPropertyBlock(properties);
+            }
+        }
+
+        public void Render(SessionState state, RhythmJudge judge, string judgement)
+        {
+            bool visible = state == SessionState.Playing || state == SessionState.Paused;
+            if (visible != root.gameObject.activeSelf) root.gameObject.SetActive(visible);
+            if (!visible) return;
+            if (lastScore != judge.Score)
+            {
+                lastScore = judge.Score;
+                Set(scores, lastScore.ToString("000000"));
+            }
+            if (lastCombo != judge.Combo)
+            {
+                lastCombo = judge.Combo;
+                Set(combos, lastCombo.ToString("00"));
+            }
+            if (lastFeedback != judgement)
+            {
+                lastFeedback = judgement;
+                Set(feedback, judgement);
+            }
+        }
+
+        static void Set(Text[] labels, string value)
+        {
+            foreach (var label in labels) label.text = value;
+        }
+
+        public void Dispose() => Object.Destroy(material);
+    }
+}
