@@ -138,5 +138,128 @@ namespace Freeman.Tests
                 if (Directory.Exists(root)) Directory.Delete(root, true);
             }
         }
+
+        [UnityTest]
+        public IEnumerator WindowStaysAnchoredFacingThePlayerAndScrubsAtTheVisibleTime()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var head = new GameObject("Head").transform;
+            head.position = new Vector3(1, 1.6f, 1);
+            var material = AssetDatabase.LoadAssetAtPath<Material>("Assets/Freeman/Materials/Guide.mat");
+            var panel = new WorkshopPanel(head, material, Resources.Load<Font>("FreemanUI/NotoSansSC-Regular"));
+            try
+            {
+                var root = GameObject.Find("Workshop controls").transform;
+                var handle = root.Find("Drag handle");
+                var original = root.position;
+                var press = new WorkshopHandInput(true, true, true);
+                var hold = new WorkshopHandInput(true, true, false);
+                var release = new WorkshopHandInput(true, false, false);
+                var origin = head.position + new Vector3(-.2f, -.28f, .23f);
+                Ray Aim(Vector3 target) => new Ray(origin, target - origin);
+                void NoSeek(float _) => Assert.Fail("Window drag unexpectedly scrubbed the timeline.");
+                void CheckFacing()
+                {
+                    Assert.That(Vector3.Dot(root.forward, (root.position - head.position).normalized), Is.GreaterThan(.9999f));
+                    Assert.That(Mathf.Abs(root.right.y), Is.LessThan(.0001f));
+                }
+                CheckFacing();
+                var aim = Aim(handle.position);
+                panel.Input(aim, press, 0, NoSeek, NoSeek);
+                Assert.That(panel.Moving, Is.True);
+                Assert.That(Vector3.Distance(original, root.position), Is.LessThan(.0001f));
+                float depth = Vector3.Distance(handle.position, origin);
+                var movedAim = Aim(handle.position + new Vector3(.6f, -.26f, 0));
+                panel.Input(movedAim, hold, 0, NoSeek, NoSeek);
+                Assert.That(Vector3.Distance(movedAim.GetPoint(depth), handle.position), Is.LessThan(.0001f));
+                Assert.That(Vector3.Distance(original, root.position), Is.GreaterThan(.4f));
+                panel.Input(movedAim, hold, 1, NoSeek, NoSeek);
+                Assert.That(Vector3.Distance(handle.position, origin), Is.GreaterThan(depth));
+                panel.Input(movedAim, release, 0, NoSeek, NoSeek);
+                var moved = root.position;
+                head.position += Vector3.right;
+                head.rotation = Quaternion.Euler(20, 64, 5);
+                panel.Input(aim, hold, 0, NoSeek, NoSeek);
+                Assert.That(root.position, Is.EqualTo(moved));
+                Assert.That(panel.Moving, Is.False);
+                CheckFacing();
+                var front = head.position;
+                head.position = moved + new Vector3(.13f, -.7f, .9f);
+                panel.Input(default, default, 0, NoSeek, NoSeek);
+                CheckFacing();
+                Assert.That(root.position, Is.EqualTo(moved));
+                head.position = front;
+                panel.Input(default, default, 0, NoSeek, NoSeek);
+                CheckFacing();
+
+                panel.Input(Aim(handle.position), press, 0, NoSeek, NoSeek);
+                panel.Input(aim, default, 0, NoSeek, NoSeek);
+                panel.Input(aim, hold, 0, NoSeek, NoSeek);
+                Assert.That(panel.Moving, Is.False);
+                Assert.That(root.position, Is.EqualTo(moved));
+                panel.Recenter();
+                Assert.That(root.position.y, Is.EqualTo(head.position.y - .175f).Within(.001f));
+                CheckFacing();
+                Assert.That(Vector3.Dot(head.forward, root.forward), Is.GreaterThan(.8f));
+
+                panel.SetWaveform(new float[] { .1f, .7f, .3f });
+                panel.Display("测试", "", "", 0, 8, 0, 8, 8, 0);
+                panel.SetPlayhead(0);
+                var pinned = root.position;
+                var timeline = root.Find("Editor/Timeline");
+                origin = head.position;
+                float fraction = -1;
+                float shift = 0;
+                panel.Input(Aim(timeline.position), press, 0, NoSeek, delta => shift += delta);
+                panel.Input(Aim(timeline.position + root.right * .003f), hold, 0, NoSeek, delta => shift += delta);
+                Assert.That(shift, Is.Zero);
+                panel.Input(Aim(timeline.position), release, 0, value => fraction = value, NoSeek);
+                Assert.That(fraction, Is.EqualTo(.5f).Within(.001f));
+                panel.Input(Aim(timeline.position), press, 0, NoSeek, delta => shift += delta);
+                panel.Input(Aim(timeline.position - root.right * .00105f * 219), hold, 0, NoSeek, delta => shift += delta);
+                Assert.That(panel.Panning, Is.True);
+                Assert.That(shift, Is.EqualTo(.25f).Within(.001f));
+                panel.Input(Aim(timeline.position + root.right * .00105f * 219), hold, 0, NoSeek, delta => shift += delta);
+                Assert.That(shift, Is.EqualTo(-.25f).Within(.001f));
+                panel.Input(Aim(timeline.position), release, 0, NoSeek, NoSeek);
+                Assert.That(panel.AdjustingTime, Is.False);
+                var ruler = root.TransformPoint(new Vector3(0, 141, 0));
+                panel.Input(Aim(ruler), press, 0, value => fraction = value, NoSeek);
+                Assert.That(fraction, Is.EqualTo(.5f).Within(.001f));
+                panel.Input(Aim(handle.position + root.right * .6f), hold, 0, value => fraction = value, NoSeek);
+                Assert.That(fraction, Is.EqualTo(1));
+                Assert.That(panel.Moving, Is.False);
+                Assert.That(root.position, Is.EqualTo(pinned));
+                panel.SetVisible(false);
+                panel.SetVisible(true);
+                panel.Input(Aim(timeline.position), hold, 0, NoSeek, NoSeek);
+                Assert.That(panel.Dragging, Is.False);
+
+                panel.Display("测试", "", "", 2, 85, 60, 65, 90, 2);
+                panel.SetPlayhead(61.25);
+                var tag = (RectTransform)root.Find("Editor/Time tag");
+                var cursor = (RectTransform)root.Find("Editor/Playhead");
+                Assert.That(tag.GetComponentInChildren<Text>().text, Is.EqualTo("01:01.25"));
+                Assert.That(WorkshopPanel.Clock(59.999), Is.EqualTo("01:00.00"));
+                Assert.That(cursor.anchoredPosition.x, Is.EqualTo(-219).Within(.001f));
+                Assert.That(tag.anchoredPosition.x, Is.EqualTo(cursor.anchoredPosition.x));
+                panel.SetPlayhead(60);
+                Assert.That(tag.anchoredPosition.x + tag.rect.xMin, Is.EqualTo(cursor.anchoredPosition.x));
+                panel.Input(Aim(tag.position), press, 0, value => fraction = value, NoSeek);
+                Assert.That(fraction, Is.EqualTo(0).Within(.001f), "Grabbing a clamped time label should not jump.");
+                panel.Input(Aim(tag.position + root.right * .00105f * 438), hold, 0, value => fraction = value, NoSeek);
+                Assert.That(fraction, Is.EqualTo(.5f).Within(.001f));
+                panel.Input(aim, default, 0, NoSeek, NoSeek);
+                panel.SetPlayhead(65);
+                Assert.That(tag.anchoredPosition.x + tag.rect.xMax, Is.EqualTo(cursor.anchoredPosition.x));
+            }
+            finally
+            {
+                panel.Dispose();
+                UnityEngine.Object.Destroy(head.gameObject);
+            }
+            yield return new ExitPlayMode();
+        }
     }
 }
