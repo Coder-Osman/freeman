@@ -1,0 +1,59 @@
+<!-- Source for the 8 x 5 WorkshopIcon atlas, left to right, top to bottom.
+     From the project root, regenerate with
+     rsvg-convert Tools/Freeman/workshop-icons.svg -o Assets/Freeman/Resources/FreemanUI/WorkshopIcons.png -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="640" viewBox="0 0 256 160"
+     stroke="#fff" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" fill="none">
+  <!-- Audio and transport -->
+  <g id="wave" stroke-width="3.5"><path d="M4 14v4m6-10v16m6-20v24m6-17v10m6-8v6"/></g>
+  <g id="import" transform="translate(32)"><path d="M11 26H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h7l3.5 4H26a2 2 0 0 1 2 2M21 25v-9l6 1.5"/>
+    <ellipse cx="18" cy="25" rx="3.4" ry="2.6" fill="#fff" stroke="none"/></g>
+  <g id="test" transform="translate(64)"><path d="M11 8h10q5 0 6 5l2 10c.5 4-3.5 5-6 2l-4-4h-6l-4 4c-2.5 3-6.5 2-6-2l2-10q1-5 6-5Z"/>
+    <path d="M8 15h6m-3-3v6m9-2h.1m3-3h.1" stroke-width="2.7"/></g>
+  <path id="play" transform="translate(96)" d="M9 5l18 11L9 27Z" fill="#fff"/>
+  <path id="pause" transform="translate(128)" d="M10.5 7v18m11-18v18" stroke-width="5.6"/>
+  <path id="back" transform="translate(160)" d="M6 6v20M25 7l-14 9 14 9Z"/>
+  <path id="forward" transform="translate(192)" d="M26 6v20M7 7l14 9-14 9Z"/>
+  <g id="zoom" transform="translate(224)"><circle cx="13.5" cy="13.5" r="9.5"/><path d="M21 21l7 7M9 13.5h9M13.5 9v9"/></g>
+  <!-- Range, categories and the three note silhouettes -->
+  <path id="in" transform="translate(0 32)" d="M12 5H6v22h6m15-11H12m6-6-6 6 6 6"/>
+  <path id="out" transform="translate(32 32)" d="M20 5h6v22h-6M5 16h15m-6-6 6 6-6 6"/>
+  <g id="notes" transform="translate(64 32)"><path d="M11 23V8l15-4v16M11 14l15-4"/>
+    <g fill="#fff"><ellipse cx="7.5" cy="24" rx="3.5" ry="3"/><ellipse cx="22.5" cy="21" rx="3.5" ry="3"/></g></g>
+  <g id="path" transform="translate(96 32)"><circle cx="6" cy="24" r="3.5"/><circle cx="26" cy="8" r="3.5"/><path d="M9.5 24C21 24 11 8 22.5 8"/></g>
+  <path id="project" transform="translate(128 32)" d="M4 9q0-3 3-3h6l3 4h9q3 0 3 3v10q0 3-3 3H7q-3 0-3-3Zm1 5h22"/>
+  <g id="tap" transform="translate(160 32)"><circle cx="16" cy="16" r="11" stroke-width="3.2"/>
+    <circle cx="16" cy="16" r="2.65" fill="#fff" stroke="none"/></g>
+  <g id="flick" transform="translate(192 32)"><path d="M7 27V10l9-6 9 6v17l-9-5Z" stroke-width="2.9"/><path d="M12 16l4-3 4 3"/></g>
+  <g id="hold" transform="translate(224 32)" stroke-width="2.75">
+    <circle cx="9" cy="23" r="5.5"/><circle cx="23" cy="9" r="5.5"/><path d="M11 17.5 17.5 11M14.5 21 21 14.5"/></g>
+  <!-- Selection, pose and timing -->
+  <path id="select" transform="translate(0 64)" d="M5 4l22 10-9 3 7 8-3.5 3-7-8L10 28Z"/>
+  <path id="move" transform="translate(32 64)" d="M16 3v26M3 16h26M12 7l4-4 4 4M7 12l-4 4 4 4m18-8 4 4-4 4m-13 5 4 4 4-4"/>
+  <g id="facing" transform="translate(64 64)"><ellipse cx="16" cy="16" rx="6.5" ry="12"/>
+    <path d="M6 11Q2 13 2 16c0 7 28 7 28 0q0-3-4-5m-4 6 4 4-4 4"/></g>
+  <path id="strike" transform="translate(96 64)" d="M8 24 26 6M12 6h14v14M4 18l6-6M14 28l6-6" stroke-width="2.8"/>
+  <g id="jump" transform="translate(128 64)"><circle cx="16" cy="16" r="9.5"/>
+    <path d="M16 3v5m0 16v5M3 16h5m16 0h5"/><circle cx="16" cy="16" r="2" fill="#fff" stroke="none"/></g>
+  <g id="retime" transform="translate(160 64)"><circle cx="16" cy="16" r="11.5"/><path d="M16 9v7l5 3"/></g>
+  <path id="trash" transform="translate(192 64)" d="M4 8h24M12 8V4h8v4M7 8l1.5 17q0 3 3 3h9q3 0 3-3L25 8m-12 5v10m6-10v10"/>
+  <g id="edit-point" transform="translate(224 64)"><path d="M3 26 12 14m8-3 9 6"/>
+    <rect x="12" y="6" width="8" height="8" rx="1"/><path d="M3 26h.1M29 17h.1" stroke-width="4"/></g>
+  <!-- Hold path -->
+  <g id="split" transform="translate(0 96)"><circle cx="7" cy="9" r="4"/><circle cx="7" cy="23" r="4"/><path d="M10 11 28 25M10 21 28 7"/></g>
+  <path id="draw" transform="translate(32 96)" d="M12 20l1-6L24 3l5 5-11 11ZM21 6l5 5M9 17C-4 27 7 32 16 26q6-4 12 0"/>
+  <g id="attach-tap" transform="translate(64 96)"><circle cx="13" cy="17" r="9" stroke-width="2.7"/><circle cx="13" cy="17" r="1.9" stroke="none" fill="#fff"/><path d="M20 7h9M24.5 2.5v9"/></g>
+  <path id="attach-flick" transform="translate(96 96)" d="M5 27V12l7-5 7 5v15l-7-4ZM21 7h9m-4.5-4.5v9"/>
+  <g id="hold-end" transform="translate(128 96)"><circle cx="12.5" cy="16" r="9"/><path d="M12.5 11v5l3.5 2M23 4h5v24h-5"/></g>
+  <g id="remove-point" transform="translate(160 96)"><path d="M3 26 10 17m8 0 10 9M21 6h8"/><rect x="10" y="9" width="8" height="8" rx="1"/></g>
+  <path id="cancel" transform="translate(192 96)" d="M7 7l18 18M7 25 25 7" stroke-width="2.8"/>
+  <path id="previous" transform="translate(224 96)" d="M21 6 11 16l10 10" stroke-width="3"/>
+  <!-- Project actions and UI shapes -->
+  <path id="next" transform="translate(0 128)" d="M11 6l10 10-10 10" stroke-width="3"/>
+  <path id="save" transform="translate(32 128)" d="M5 5h17l5 5v17H5ZM10 5v8h10V5m2 22v-8H10v8"/>
+  <path id="home" transform="translate(64 128)" d="M3 15 16 4l13 11M6 13v14h7v-8h6v8h7V13"/>
+  <g id="library" transform="translate(96 128)"><path d="M4 6v20m6-20v20M16 6v20M21 7l7 19" stroke-width="3.5"/></g>
+  <rect id="rounded" x="130" y="130" width="28" height="28" rx="7" fill="#fff" stroke="none"/>
+  <circle id="disc" cx="176" cy="144" r="14" fill="#fff" stroke="none"/>
+  <path id="pin" transform="translate(192 128)" d="M5 5h22v11L16 27 5 16Z" stroke="none" fill="#fff"/>
+  <g id="zoom-out" transform="translate(224 128)"><circle cx="13.5" cy="13.5" r="9.5"/><path d="M21 21l7 7M9 13.5h9"/></g>
+</svg>
