@@ -79,6 +79,7 @@ namespace Freeman
             eyeHeight = eyeY - floor - FloorLift;
             material.SetFloat("_EyeHeight", eyeHeight);
             material.SetFloat("_WallHeight", eyeHeight + AboveEyes);
+            material.SetFloat("_CornerRadius", room.HasValue ? RhythmRoomArea.CornerRadius : 0);
             material.SetVector("_ClipRect", room is Rect r
                 ? new Vector4(r.xMin, r.yMin, r.xMax, r.yMax)
                 : new Vector4(-10000, -10000, 10000, 10000));

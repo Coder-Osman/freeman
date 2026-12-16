@@ -7,6 +7,7 @@ Shader "Freeman/Ground Grid"
         _Spacing ("Cell spacing (metres)", Float) = 0.75
         _LineWidth ("Line width (metres)", Float) = 0.008
         _FadeDistance ("Fade distance (metres)", Float) = 12
+        _CornerRadius ("Clip corner radius", Float) = 0
         _ClipRect ("Visible grid bounds", Vector) = (0,0,1,1)
     }
     SubShader
@@ -25,12 +26,12 @@ Shader "Freeman/Ground Grid"
             CBUFFER_START(UnityPerMaterial)
                 half4 _BaseColor;
                 float _Cells, _Spacing, _LineWidth, _FadeDistance;
+                float _CornerRadius;
                 float4 _ClipRect;
             CBUFFER_END
             struct Attributes
             {
                 float4 positionOS : POSITION;
-                float2 uv : TEXCOORD0;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
             struct Varyings
@@ -47,7 +48,8 @@ Shader "Freeman/Ground Grid"
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
                 output.positionWS = TransformObjectToWorld(input.positionOS.xyz);
                 output.positionCS = TransformWorldToHClip(output.positionWS);
-                output.gridPosition = input.uv * _Cells;
+                // The 10 m Unity plane's UV axes run opposite to the playfield.
+                output.gridPosition = (input.positionOS.xz * .1 + .5) * _Cells;
                 return output;
             }
             half4 Frag(Varyings input) : SV_Target
@@ -55,7 +57,9 @@ Shader "Freeman/Ground Grid"
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 float2 uv = input.gridPosition;
                 float2 normalizedGrid = uv / _Cells;
-                clip(min(normalizedGrid - _ClipRect.xy, _ClipRect.zw - normalizedGrid));
+                float2 clearance = min(normalizedGrid - _ClipRect.xy, _ClipRect.zw - normalizedGrid);
+                float2 corner = max(_CornerRadius - clearance, 0);
+                clip(_CornerRadius * _CornerRadius - dot(corner, corner));
                 float2 derivative = max(fwidth(uv), 0.0001);
                 float2 distanceToLine = abs(frac(uv - 0.5) - 0.5);
                 float halfWidth = _LineWidth / _Spacing * 0.5;

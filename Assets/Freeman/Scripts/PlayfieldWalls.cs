@@ -13,6 +13,7 @@ namespace Freeman
         readonly Material material;
         readonly Transform[] walls = new Transform[Count];
         readonly Transform[] grids = new Transform[Count];
+        readonly Mesh[] curved = new Mesh[Count];
         readonly Renderer[] renderers = new Renderer[Count];
         readonly RectTransform[] boards = new RectTransform[Count];
         readonly Text[] scores = new Text[Count], combos = new Text[Count], feedback = new Text[Count];
@@ -60,7 +61,7 @@ namespace Freeman
             }
         }
 
-        public void Place(Rect area, float floorY, float eyeY)
+        public void Place(Rect area, float floorY, float eyeY, float radius)
         {
             root.localPosition = new Vector3(area.center.x, floorY - root.parent.position.y, area.center.y);
             float eye = eyeY - floorY;
@@ -70,9 +71,15 @@ namespace Freeman
             {
                 float width = i % 2 == 0 ? area.width : area.height;
                 float depth = i % 2 == 0 ? area.height : area.width;
-                float size = Mathf.Clamp(depth * .00051f, .00145f, width / 820);
+                float size = Mathf.Min(Mathf.Max(depth * .00051f, .00145f), (width - 2 * radius) / 690);
                 float level = eye + Mathf.Clamp(depth * .20f, .43f, 3f);
                 float height = level + Mathf.Max(.72f, size * 220);
+                if (radius > 0)
+                {
+                    float longest = Mathf.Max(area.width, area.height);
+                    height = eye + Mathf.Clamp(longest * .20f, .43f, 3f) + Mathf.Max(.72f, longest * .00051f * 220);
+                    Curve(i, width, radius);
+                }
                 walls[i].localPosition = walls[i].localRotation * Vector3.forward * (depth * .5f);
                 grids[i].localPosition = Vector3.up * (height * .5f);
                 grids[i].localScale = new Vector3(width, height, 1);
@@ -82,6 +89,34 @@ namespace Freeman
                 properties.SetFloat("_Unit", size);
                 renderers[i].SetPropertyBlock(properties);
             }
+        }
+
+        // Keep the straight centre section planar for the score. Each end
+        // contributes 45 degrees to the bend shared with the adjacent wall.
+        void Curve(int index, float width, float radius)
+        {
+            const int n = RhythmRoomArea.SideSamples;
+            if (!curved[index])
+            {
+                curved[index] = new Mesh { name = "Rounded grid" };
+                grids[index].GetComponent<MeshFilter>().sharedMesh = curved[index];
+            }
+            var vertices = new Vector3[n * 2];
+            var indices = new int[(n - 1) * 6];
+            for (int i = 0; i < n; i++)
+            {
+                var p = RhythmRoomArea.WallPoint(width, radius, i);
+                p.x /= width;
+                int v = 2 * i;
+                vertices[v] = p - Vector3.up * .5f;
+                vertices[v + 1] = p + Vector3.up * .5f;
+                if (i == 0) continue;
+                int k = (i - 1) * 6;
+                indices[k] = v - 2; indices[k + 1] = v - 1; indices[k + 2] = v;
+                indices[k + 3] = v; indices[k + 4] = v - 1; indices[k + 5] = v + 1;
+            }
+            curved[index].vertices = vertices;
+            curved[index].triangles = indices;
         }
 
         public void Render(SessionState state, RhythmJudge judge, string judgement)
@@ -111,6 +146,10 @@ namespace Freeman
             foreach (var label in labels) label.text = value;
         }
 
-        public void Dispose() => Object.Destroy(material);
+        public void Dispose()
+        {
+            foreach (var mesh in curved) if (mesh) Object.Destroy(mesh);
+            Object.Destroy(material);
+        }
     }
 }

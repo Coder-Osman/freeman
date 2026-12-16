@@ -252,7 +252,7 @@ namespace Freeman
             float side = RhythmRoomArea.GroundCells * game.Stride;
             // In the workshop the chart origin is the floor, not the player's eyes.
             float eyes = game.Map.AudioEnd.HasValue ? game.head.position.y : pose.position.y + .05f;
-            walls.Place(clip ?? VirtualWalls(side), floorHeight, eyes);
+            walls.Place(clip ?? VirtualWalls(side), floorHeight, eyes, clip.HasValue ? RhythmRoomArea.CornerRadius : 0);
             if (side <= .0001f)
             {
                 floor.gameObject.SetActive(false);
@@ -266,7 +266,11 @@ namespace Freeman
             var grid = new MaterialPropertyBlock();
             grid.SetFloat("_Cells", RhythmRoomArea.GroundCells);
             grid.SetFloat("_Spacing", game.Stride);
-            if (clip is Rect rect) grid.SetVector("_ClipRect", new Vector4(rect.xMin, rect.yMin, rect.xMax, rect.yMax) / side);
+            if (clip is Rect rect)
+            {
+                grid.SetVector("_ClipRect", new Vector4(rect.xMin, rect.yMin, rect.xMax, rect.yMax) / side);
+                grid.SetFloat("_CornerRadius", RhythmRoomArea.CornerRadius / side);
+            }
             floor.GetComponent<Renderer>().SetPropertyBlock(grid);
         }
 

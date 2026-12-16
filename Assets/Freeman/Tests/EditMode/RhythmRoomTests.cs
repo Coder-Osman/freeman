@@ -200,14 +200,20 @@ namespace Freeman.Tests
         }
 
         [Test]
-        public void StartAnchorUsesMeasuredEdgesWithoutExtraBuffer()
+        public void RoundedEdgesConstrainCornerAnchorsButKeepFullStraightSides()
         {
             Assert.That(RhythmRoomArea.TryMeasure(Vector3.zero, new Vector3(5, 0, 0), new Vector3(0, 0, 5), out var room), Is.True);
             Assert.That(room.Interior, Is.EqualTo(room.Area));
             var footprint = Rect.MinMaxRect(0, 0, .1f, .1f);
             var preferred = new Vector2(room.Area.xMax, room.Area.yMax);
             Assert.That(room.TryFitAnchor(footprint, preferred, Vector2.zero, out var anchor), Is.True);
-            Assert.That(anchor, Is.EqualTo(new Vector2(room.Area.xMax - .1f, room.Area.yMax - .1f)));
+            Assert.IsFalse(room.Fits(RhythmRoomArea.Translate(footprint, preferred - Vector2.one * .1f)));
+            Assert.IsFalse(room.ContainsLocal(preferred));
+            Assert.That(anchor.x, Is.LessThan(room.Area.xMax - .1f));
+            Assert.That(anchor.y, Is.LessThan(room.Area.yMax - .1f));
+            Assert.That(room.Fits(RhythmRoomArea.Translate(footprint, anchor)), Is.True);
+            Assert.That(room.TryFitAnchor(footprint, new Vector2(room.Area.xMax, room.Area.center.y), Vector2.zero, out anchor), Is.True);
+            Assert.That(anchor.x, Is.EqualTo(room.Area.xMax - .1f).Within(.0001f));
             Assert.That(room.Fits(RhythmRoomArea.Translate(footprint, anchor)), Is.True);
         }
 
@@ -460,6 +466,27 @@ namespace Freeman.Tests
                 Assert.That(PlayerSettings.preserveFramebufferAlpha, Is.True);
             }
             finally { EditorSceneManager.ClosePreviewScene(scene); }
+        }
+
+        [TestCase(-1, 0)] [TestCase(1, 0)]
+        [TestCase(-1, 1)] [TestCase(1, 1)]
+        public void BothEndsAndBothSidesOfARotatedWallAcceptTwoMetres(int direction, int end)
+        {
+            var yaw = Quaternion.Euler(0, 73, 0);
+            var a = new Vector3(-4, 0, 3);
+            var b = a + yaw * (Vector3.forward * 2);
+            var along = end == 0 ? a : b;
+            var normal = yaw * Vector3.right * direction;
+            Assert.AreEqual(RhythmRoomArea.Check.TooShort, RhythmRoomArea.Extend(a, b, along + normal * 1.999f, out _));
+            Assert.AreEqual(RhythmRoomArea.Check.Valid, RhythmRoomArea.Extend(a, b, along + normal * 2, out var area));
+            Assert.That(area.Area.size, Is.EqualTo(new Vector2(2, 2)));
+            Assert.That(Vector3.Distance(area.ToWorld(area.Area.center), (a + b) / 2 + normal), Is.LessThan(.0001f));
+            for (int side = 0; side < 4; side++)
+            {
+                var last = area.PerimeterPoint(side, RhythmRoomArea.SideSamples - 1);
+                var next = area.PerimeterPoint((side + 1) % 4, 0);
+                Assert.That(Vector3.Distance(last, next), Is.LessThan(.0001f), "Gap at corner " + side);
+            }
         }
 
         [UnityTest]
@@ -1133,6 +1160,14 @@ namespace Freeman.Tests
             {
                 var grid = walls.GetChild(i).Find("Grid");
                 Assert.That(grid.GetComponent<Renderer>().sharedMaterial.shader.name, Is.EqualTo("Freeman/Wall Grid"));
+                var mesh = grid.GetComponent<MeshFilter>().sharedMesh;
+                Assert.That(mesh.vertexCount, Is.EqualTo(2 * RhythmRoomArea.SideSamples));
+                var pointsOnWall = mesh.vertices;
+                for (int j = 0; j < RhythmRoomArea.SideSamples; j++)
+                {
+                    Vector2 actual = roomArea.ToRoom(grid.TransformPoint(pointsOnWall[2 * j]));
+                    Assert.That(Vector2.Distance(actual, roomArea.ToRoom(roomArea.PerimeterPoint(i,j))), Is.LessThan(.0001f));
+                }
                 var half = i % 2 == 0 ? roomArea.Area.height * .5f : roomArea.Area.width * .5f;
                 var side = Quaternion.Euler(0, i * 90, 0) * Vector3.forward * half;
                 var expected = roomArea.Area.center + RhythmRoomArea.Horizontal(side);
@@ -1166,8 +1201,8 @@ namespace Freeman.Tests
             Assert.That(game.State, Is.EqualTo(SessionState.Playing));
             Assert.That(gekkouBeacon.gameObject.activeSelf, Is.False);
 
-            game.head.position = new Vector3(30, 1.65f, 30);
-            Tick();
+            game.head.position = roomArea.ToWorld(roomArea.Area.max - Vector2.one * .01f, 1.65f);
+            Tick(); // Still inside the old rectangle but outside its rounded corner.
             Assert.That(game.State, Is.EqualTo(SessionState.Paused));
             Assert.That(gekkouBeacon.gameObject.activeSelf, Is.False);
             render.Invoke(stage, new object[] { sample, sample, targetSeconds });

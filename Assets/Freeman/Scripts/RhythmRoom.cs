@@ -384,7 +384,7 @@ namespace Freeman
             if (game.State == SessionState.Playing || game.State == SessionState.Paused)
             {
                 StopPreview();
-                bool inside = tracked && RhythmRoomArea.Contains(area.Area, area.ToRoom(game.head.position));
+                bool inside = tracked && area.ContainsLocal(area.ToRoom(game.head.position));
                 if (game.State == SessionState.Playing && (!inside || pause)) game.TogglePause();
                 else if (game.State == SessionState.Paused)
                 {
@@ -977,6 +977,7 @@ namespace Freeman
             foreach (var song in songs)
             {
                 var offset = RhythmRoomArea.Horizontal(song.Facing * Vector3.forward) * RhythmRoomArea.PosterDistance;
+                song.Anchor = RhythmRoomArea.ConstrainAnchor(song.AnchorBounds, song.Anchor);
                 var posterPosition = area.ToWorld(song.Anchor + offset, Mathf.Max(.85f, eyeHeight - .13f));
                 song.Poster.SetPositionAndRotation(posterPosition, area.Rotation * song.Facing);
                 song.Beacon.SetFloorPosition(area.ToWorld(song.Anchor, .012f));
@@ -1079,7 +1080,7 @@ namespace Freeman
             Vector2 player = area.ToRoom(game.head.position);
             Song next = null;
             float nearest = float.PositiveInfinity;
-            if (RhythmRoomArea.Contains(area.Area, player))
+            if (area.ContainsLocal(player))
                 foreach (var song in songs)
                 {
                     float distance = Vector2.Distance(player, song.Anchor);
@@ -1264,9 +1265,11 @@ namespace Freeman
 
         void DrawOutline()
         {
-            Rect rect = area.Area;
-            outline.SetPositions(new[] { area.ToWorld(rect.min, .012f), area.ToWorld(new Vector2(rect.xMax, rect.yMin), .012f),
-                area.ToWorld(rect.max, .012f), area.ToWorld(new Vector2(rect.xMin, rect.yMax), .012f) });
+            int n = RhythmRoomArea.SideSamples - 1;
+            outline.positionCount = 4 * n;
+            for (int side = 0; side < 4; side++)
+                for (int j = 0; j < n; j++)
+                    outline.SetPosition(side * n + j, area.PerimeterPoint(side, j) + Vector3.up * .012f);
         }
 
         static void DrawMarker(LineRenderer line, Vector3 position, float size, Quaternion rotation)

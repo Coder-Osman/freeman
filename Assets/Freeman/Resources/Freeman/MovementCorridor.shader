@@ -6,6 +6,7 @@ Shader "Freeman/Movement Corridor"
         _EyeHeight ("Reference eye height", Float) = 1.65
         _WallHeight ("Wall height", Float) = 2.11
         _WallData ("Wall lengths and chevron intensities", Vector) = (1,1,1,1)
+        _CornerRadius ("Clip corner radius", Float) = 0
         _ClipRect ("Room bounds in playfield space", Vector) = (-10000,-10000,10000,10000)
     }
     SubShader
@@ -27,6 +28,7 @@ Shader "Freeman/Movement Corridor"
                 float _EyeHeight;
                 float _WallHeight;
                 float4 _WallData;
+                float _CornerRadius;
                 float4 _ClipRect;
             CBUFFER_END
             struct Attributes
@@ -84,7 +86,9 @@ Shader "Freeman/Movement Corridor"
                 float x = d.x * _HalfWidth;
                 float s = d.z;
                 float3 aa = max(fwidth(float3(x,d.y,s)) * .65, .0005);
-                clip(min(input.floorXZ - _ClipRect.xy, _ClipRect.zw - input.floorXZ));
+                float2 clearance = min(input.floorXZ - _ClipRect.xy, _ClipRect.zw - input.floorXZ);
+                float2 corner = max(_CornerRadius - clearance, 0);
+                clip(_CornerRadius * _CornerRadius - dot(corner, corner));
 
                 half glow = 0, accent = 0;
                 if (d.y > .5)
