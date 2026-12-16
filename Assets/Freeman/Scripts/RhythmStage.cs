@@ -52,8 +52,10 @@ namespace Freeman
             Root.SetParent(owner.transform, false);
             floor = MakePrimitive("Ground reference grid", PrimitiveType.Plane, game.floorMaterial, Root);
             walls = new PlayfieldWalls(Root);
-            // Workshop charts store note positions directly and have no authored walking trail.
-            if (!game.Map.AudioEnd.HasValue)
+            // V2 keys are metres already. The room pose keeps zero grid stride.
+            if (game.Map.Sphere?.Keys.Count > 1)
+                corridor = new MovementCorridor(Root, game.Map, 1, game.reach, game.NoteApproachSeconds);
+            else if (!game.Map.AudioEnd.HasValue)
                 corridor = new MovementCorridor(Root, game.Map, game.Stride, game.reach, game.NoteApproachSeconds);
             if (game.AutoPlaying)
             {
@@ -248,7 +250,7 @@ namespace Freeman
             var offset = game.Map.AudioEnd.HasValue ? Vector3.zero : Vector3.up * noteHeightOffset;
             Root.SetPositionAndRotation(pose.position + offset, pose.rotation);
             // The authored note origin sits 5 cm below the reference eyes, before any player height offset.
-            corridor?.Place(floorHeight, pose.position.y + .05f, clip);
+            corridor?.Place(floorHeight, pose.position.y + (game.Map.Sphere?.Height ?? .05f), clip);
             float side = RhythmRoomArea.GroundCells * game.Stride;
             // In the workshop the chart origin is the floor, not the player's eyes.
             float eyes = game.Map.AudioEnd.HasValue ? game.head.position.y : pose.position.y + .05f;
@@ -290,7 +292,7 @@ namespace Freeman
             double beat = game.Map.SecondsToBeat(seconds);
             RenderSeconds = seconds;
             if (game.AutoPlaying) RenderAutoPlay(beat, active);
-            corridor?.Render(seconds, game.State, unbounded);
+            corridor?.Render(seconds, game.State, unbounded && game.Map.Sphere == null);
             bool playing = game.State == SessionState.Playing && seconds >= 0;
             walls.Render(game.State, game.Judge, playing && !game.AutomaticHits && game.Feedback != "GET READY"
                 ? game.Feedback : "");

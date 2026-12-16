@@ -105,5 +105,90 @@ namespace Freeman.Tests
             }
             finally { Directory.Delete(root, true); }
         }
+
+        [UnityTest]
+        public IEnumerator MoveSphereScrubStampReopenAndPlay()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var game = RhythmRoomTests.CreateRoomGame();
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var room = (RhythmRoom)typeof(RhythmGame).GetField("room", flags).GetValue(game);
+            game.head.position = Vector3.up * 1.65f;
+            room.Update(false, false, false, Vector2.zero);
+            Assert.True(room.OpenWorkshop());
+            var workshop = (RhythmWorkshop)typeof(RhythmRoom).GetField("workshop", flags).GetValue(room);
+            var p = (WorkshopProject)typeof(RhythmWorkshop).GetMethod("NewSong", flags).Invoke(workshop, new object[] { "巡游", "audio.wav" });
+            var dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                WorkshopTests.WriteTestAudio(Path.Combine(dir, "audio.wav"));
+                typeof(RhythmWorkshop).GetMethod("LoadAudio", flags).Invoke(workshop, new object[] { dir, p, true });
+                double limit = Time.realtimeSinceStartupAsDouble + 10;
+                while (!workshop.CanLeave && Time.realtimeSinceStartupAsDouble < limit) yield return null;
+                Assert.AreEqual(2, p.version);
+                var panel = GameObject.Find("Workshop controls").transform.Find("Editor");
+                var right = game.rightController;
+                var press = new WorkshopHandInput(true, true, true);
+                var held = new WorkshopHandInput(true, true, false);
+                var release = new WorkshopHandInput(true, false, false);
+                void Tick(WorkshopHandInput r = default, WorkshopHandInput l = default) =>
+                    room.UpdateWorkshop(l, r, false, false, Vector2.zero, false, false);
+                void Click(string name)
+                {
+                    var button = panel.Find(name);
+                    Assert.True(button.gameObject.activeInHierarchy, name);
+                    game.leftController.position = game.head.position;
+                    game.leftController.LookAt(button.position);
+                    Tick(default, press);
+                    Tick(default, release);
+                }
+                void Seek(double t)
+                {
+                    typeof(RhythmWorkshop).GetMethod("Seek", flags).Invoke(workshop, new object[] { t });
+                    Tick();
+                }
+                Seek(1);
+                Click("Sphere");
+                right.position = new Vector3(0, 1, .2f);
+                Tick(press);
+                right.position += Vector3.right;
+                Tick(held);
+                Tick(release);
+                Assert.AreEqual(2, p.sphere.Keys.Count);
+                Assert.AreEqual(1, p.sphere.At(1).Center.x);
+                Click("Sphere Forward");
+                Assert.AreEqual(15, p.sphere.At(1).Heading);
+                Seek(.5);
+                var globe = GameObject.Find("Note sphere").transform;
+                Assert.That(globe.localPosition.x, Is.EqualTo(.5f).Within(.001));
+                Tick(press);
+                right.position += Vector3.forward;
+                Tick(held);
+                Tick(); // tracking lost
+                Assert.AreEqual(2, p.sphere.Keys.Count);
+                Click("Notes");
+                Click("Flick");
+                right.position = globe.position + .25f * Vector3.forward;
+                Tick(press);
+                Tick(release);
+                var saved = WorkshopLibrary.Read(dir);
+                var n = saved.notes.Single();
+                Assert.That(n.angles.x, Is.EqualTo(-7.5f).Within(.01));
+                Assert.That(Vector3.Distance(globe.localPosition, n.position), Is.EqualTo(saved.sphere.Radius).Within(.001));
+                Assert.Less(Vector3.Distance(n.position, GameObject.Find("Workshop right placement cursor").transform.localPosition), .001);
+                Click("Test");
+                Assert.AreEqual(SessionState.Playing, game.State);
+                Assert.Less(Vector3.Distance(n.position, game.Map.WorldPosition(game.Map.Notes.Single(), .5, 1)), .001);
+                Assert.IsNotNull(game.Map.Sphere);
+            }
+            finally
+            {
+                UnityEngine.Object.Destroy(game.gameObject);
+                Directory.Delete(dir, true);
+            }
+            yield return new ExitPlayMode();
+        }
     }
 }

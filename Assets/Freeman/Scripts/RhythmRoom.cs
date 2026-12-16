@@ -632,14 +632,14 @@ namespace Freeman
                 return false;
             HideHome();
             var field = RhythmRoomArea.FreeWorkshop(game.head.position, game.head.eulerAngles.y, floor);
-            workshop = new RhythmWorkshop(game, field, StartWorkshopTest);
+            workshop = new RhythmWorkshop(game, field, StartWorkshopTest, initialRadius: Metres(reachStep));
             ApplyBackground();
             return true;
         }
 
         bool StartWorkshopTest(Beatmap map, AudioClip clip)
         {
-            if (!game.StartRoomChart(map, clip, map.Title, 0, Metres(reachStep), workshop.Area, Vector2.zero, .05f)) return false;
+            if (!game.StartRoomChart(map, clip, map.Title, 0, map.Sphere?.Radius ?? Metres(reachStep), workshop.Area, Vector2.zero, .05f)) return false;
             workshopTesting = true;
             panel.gameObject.SetActive(false);
             return true;

@@ -35,13 +35,14 @@ namespace Freeman
             public readonly Vector3 Center, Left, Right, Forward;
             public readonly float Opacity;
 
-            public Section(Beatmap.TrailPose pose, float stride, float halfWidth, double until, double lead)
+            public Section(Beatmap.TrailPose pose, float stride, float halfWidth, double until, double lead, Vector3? travel = null)
             {
                 Center = pose.Position(stride);
                 // d(position)/dt = speed * (sin heading, 0, cos heading). Its normal
                 // also has a continuous limit at a stop, reversal or turn in place.
                 double yaw = pose.Heading * Math.PI / 180;
                 Forward = new Vector3((float)Math.Sin(yaw), 0, (float)Math.Cos(yaw));
+                if (travel.HasValue && travel.Value.sqrMagnitude > 1e-10f) Forward = travel.Value.normalized;
                 Vector3 side = new Vector3(Forward.z, 0, -Forward.x) * halfWidth;
                 Left = Center - side;
                 Right = Center + side;
@@ -112,7 +113,13 @@ namespace Freeman
             {
                 var pose = map.SampleTrail(beat, ref cursor, out double change);
                 double until = map.BeatToSeconds(beat) - seconds;
-                var current = new Section(pose, stride, halfWidth, until, lead);
+                // A workshop player can walk sideways without turning.
+                Vector3? travel = null;
+                if (map.Sphere != null && cursor > 0 && cursor < map.Sphere.Keys.Count && beat >= 0)
+                    travel = map.Sphere.Keys[cursor].Center - map.Sphere.Keys[cursor - 1].Center;
+                else if (map.Sphere != null && cursor == map.Sphere.Keys.Count && vertices.Count > 0 && previousHeading == pose.Heading)
+                    travel = previous.Forward;
+                var current = new Section(pose, stride, halfWidth, until, lead, travel);
                 bool pivot = false;
                 if (vertices.Count == 0) origin = current;
                 else

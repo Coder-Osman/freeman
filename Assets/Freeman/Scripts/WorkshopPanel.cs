@@ -21,7 +21,13 @@ namespace Freeman
 
     internal sealed class WorkshopPanel : IDisposable
     {
-        public enum Section { Notes, Path, Project }
+        public enum Section { Notes, Path, Project, Sphere }
+        internal Action<Section> OnSection;
+        internal bool ShowingSphere => currentSection == Section.Sphere;
+        readonly List<RectTransform> keys = new List<RectTransform>();
+        readonly Button sphereTab;
+        WorkshopSphere track;
+        bool keysDirty;
         enum Drag { None, Window, Time, WavePress, Wave }
 
         const float TimelineWidth = 876, TimelineY = 77, TimelineHeight = 70, StampWidth = 136;
@@ -94,6 +100,7 @@ namespace Freeman
             root.sizeDelta = new Vector2(960, 524);
             var ui = canvas.GetComponent<Canvas>();
             ui.renderMode = RenderMode.WorldSpace;
+            ui.sortingOrder = 2;
             ui.referencePixelsPerUnit = 100;
 
             Tile(root, "Outline", 0, 0, 960, 524, new Color(.24f, .32f, .43f), 1.4f);
@@ -147,7 +154,13 @@ namespace Freeman
             AddTab("音符", Section.Notes, Icon.Notes, -376);
             AddTab("轨迹", Section.Path, Icon.Path, -233);
             AddTab("项目", Section.Project, Icon.Project, -90);
+            sphereTab = AddTab("球心", Section.Sphere, Icon.Disc, 53);
+            sphereTab.Tile.name = "Sphere";
+            sphereTab.Tile.gameObject.SetActive(false);
             selection = Label(editor, "Selection", -6, -80, 444, 40, 19, Subtle, TextAnchor.MiddleRight);
+            selection.resizeTextForBestFit = true;
+            selection.resizeTextMinSize = 14;
+            selection.resizeTextMaxSize = 19;
 
             Fill(root, "Status divider", 0, -201, 876, 2, Divider);
             status = Label(root, "Status", -438, -229, 668, 42, 21, Ink);
@@ -190,7 +203,7 @@ namespace Freeman
             Label(welcome, "Library caption", 26, -104, 212, 44, 25, Ink, TextAnchor.MiddleCenter).text = "打开谱面";
         }
 
-        void AddTab(string name, Section section, Icon icon, float x)
+        Button AddTab(string name, Section section, Icon icon, float x)
         {
             var button = Add(editor, icon, name, x, -80, 132, 54, 30, () => SetSection(section),
                 selected: () => currentSection == section);
@@ -200,6 +213,42 @@ namespace Freeman
             button.Caption.text = name;
             button.Indicator = Tile(tile, "Active section", 0, -27, 96, 4, Accent, 14);
             Style(button);
+            return button;
+        }
+
+        internal void SetTrack(WorkshopSphere sphere)
+        {
+            track = sphere;
+            keysDirty = true;
+            sphereTab.Tile.gameObject.SetActive(track != null);
+            selection.rectTransform.sizeDelta = new Vector2(track == null ? 444 : 308, 40);
+            selection.rectTransform.anchoredPosition = new Vector2(track == null ? 216 : 284, -80);
+            if (track == null && ShowingSphere) SetSection(Section.Notes);
+        }
+
+        void DrawKeys(double from, double to)
+        {
+            int count = 0;
+            float last = -1000;
+            if (track != null)
+                foreach (var frame in track.Keys)
+                {
+                    if (frame.Time < from || frame.Time > to) continue;
+                    float x = Position(frame.Time, from, to);
+                    if (x - last < 11) continue;
+                    last = x;
+                    if (count == keys.Count)
+                    {
+                        var marker = Fill(editor, "Sphere key", 0, Timeline.yMin - 3, 7, 7, WorkshopIcons.Mint).rectTransform;
+                        marker.localRotation = Quaternion.Euler(0, 0, 45);
+                        marker.SetSiblingIndex(playhead.GetSiblingIndex());
+                        keys.Add(marker);
+                    }
+                    keys[count].gameObject.SetActive(true);
+                    keys[count++].anchoredPosition = new Vector2(x, Timeline.yMin - 3);
+                }
+            for (; count < keys.Count; count++) keys[count].gameObject.SetActive(false);
+            keysDirty = false;
         }
 
         public void AddHeader(Icon icon, string hint, int column, Action click) =>
@@ -213,7 +262,7 @@ namespace Freeman
             var bin = Add(editor, Icon.Delete, "删除当前自制谱面", 327, -153, 92, 72, 39,
                 request, Section.Project, tint: WorkshopIcons.Coral);
             bin.Tile.name = "Delete project";
-            Fill(bin.Tile.rectTransform, "Divider", -110, 0, 2, 44, Divider);
+            Fill(bin.Tile.rectTransform, "Divider", -85, 0, 2, 44, Divider);
 
             // Keep confirmation away from the bin so a double-click cannot delete the project.
             Button Decision(Icon icon, string label, float x, Action click)
@@ -256,7 +305,8 @@ namespace Freeman
             {
                 Section.Notes => note ? -399 + 97 * index : -89 + (index - 3) * 82,
                 Section.Path => (index - 3.5f) * 106,
-                _ => -285 + index * 126
+                Section.Sphere => (index - 4.5f) * 87,
+                _ => -383 + index * 108
             };
             Color tint = icon switch
             {
@@ -266,7 +316,22 @@ namespace Freeman
                 _ => Ink
             };
             int width = section == Section.Notes ? (note ? 86 : 73) : 92;
-            Add(editor, icon, hint, x, -153, width, 72, note ? 52 : 39, click, section, selected, tint);
+            if (section == Section.Sphere) width = 76;
+            var b = Add(editor, icon, hint, x, -153, width, 72, note ? 52 : 39, click, section, selected, tint);
+            if (section == Section.Sphere) b.Tile.name = "Sphere " + icon;
+        }
+
+        public void AddChartTransfer(bool export, Action click)
+        {
+            var tint = export ? WorkshopIcons.Mint : Accent;
+            var button = Add(editor, Icon.Next, export ? "导出 JSON，在电脑上编辑" : "导入 JSON，配当前音乐另存为新谱",
+                export ? 157 : 49, -153, 92, 72, 32, click, Section.Project, tint: tint);
+            var tile = button.Tile.rectTransform;
+            tile.name = export ? "Export chart" : "Import chart";
+            button.Glyph.rectTransform.localRotation = Quaternion.Euler(0, 0, export ? 90 : -90);
+            button.Glyph.rectTransform.anchoredPosition = new Vector2(0, export ? 19 : 8);
+            Fill(tile, "Shaft", 0, 13, 3, 20, tint);
+            Label(tile, "Format", -43, -15, 86, 27, 19, tint, TextAnchor.MiddleCenter).text = "JSON";
         }
 
         Button Add(RectTransform parent, Icon icon, string hint, float x, float y, int width, int height, int size,
@@ -288,7 +353,8 @@ namespace Freeman
         {
             currentSection = section;
             foreach (var button in buttons)
-                button.Tile.gameObject.SetActive(button.Section == null || button.Section == section);
+                button.Tile.gameObject.SetActive(button == sphereTab ? track != null : button.Section == null || button.Section == section);
+            OnSection?.Invoke(section);
             RefreshButtons();
         }
 
@@ -523,6 +589,7 @@ namespace Freeman
 
             SetMask(startMask, Timeline.xMin, Position(first, viewStart, viewEnd));
             SetMask(endMask, Position(last, viewStart, viewEnd), Timeline.xMax);
+            if (keysDirty || waveformStart != viewStart || waveformEnd != viewEnd) DrawKeys(viewStart, viewEnd);
 
             if (!waveformDirty && waveformStart == viewStart && waveformEnd == viewEnd) return;
             waveformDirty = false;
