@@ -697,7 +697,7 @@ namespace Freeman
             settingsSong = song;
             var pose = new Pose(area.NoteOrigin(song.Anchor, eyeHeight), song.Poster.rotation);
             preview = new RhythmSettingsPreview(presentation.transform, pose, game.leftMaterial,
-                song.Current.Map.ApproachSeconds, NoteRadius, area.Origin.y);
+                song.Current.Map.ApproachSeconds, NoteRadius, area.Origin.y, game.useIceNotes);
             ConfigurePreview(now);
             panel.SetParent(presentation.transform, false);
         }

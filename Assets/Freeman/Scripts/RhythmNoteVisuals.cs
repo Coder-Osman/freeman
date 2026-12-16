@@ -27,19 +27,29 @@ namespace Freeman
         internal sealed class Head
         {
             public readonly Transform Glyph;
-            readonly LineRenderer target, approach;
+            readonly Renderer target, approach;
+            readonly bool crystal;
             readonly Renderer dot;
             readonly bool flick;
             readonly Color color;
             float radius;
+            public float DisplayRadius => crystal ? IceNoteSkin.DisplayRadius(radius, flick) : radius;
 
-            public Head(Transform parent, Material material, bool flick, float radius)
+            public Head(Transform parent, Material material, bool flick, float radius, IceNoteSkin skin)
             {
                 this.flick = flick;
                 this.radius = radius;
                 color = material.GetColor("_BaseColor");
                 Glyph = new GameObject(flick ? "Flick silhouette" : "Tap circle").transform;
                 Glyph.SetParent(parent, false);
+                crystal = skin != null;
+                if (crystal)
+                {
+                    target = skin.Part("Hit target", Glyph, flick, false);
+                    approach = skin.Part("Shrinking approach", Glyph, flick, true);
+                    target.transform.localScale = Vector3.one * DisplayRadius;
+                    return;
+                }
                 target = Shape("Hit target", Glyph, material, flick, TargetWidthAt(radius), radius);
                 approach = Shape("Shrinking approach", Glyph, material, flick, ApproachWidthAt(radius), radius);
                 if (flick) return;
@@ -52,33 +62,61 @@ namespace Freeman
             {
                 if (radius == value) return;
                 radius = value;
-                SetOutline(target, flick, radius);
-                SetOutline(approach, flick, radius);
-                approach.widthMultiplier = ApproachWidthAt(radius);
+                if (crystal)
+                {
+                    target.transform.localScale = Vector3.one * DisplayRadius;
+                    return;
+                }
+                SetOutline((LineRenderer)target, flick, radius);
+                SetOutline((LineRenderer)approach, flick, radius);
+                ((LineRenderer)approach).widthMultiplier = ApproachWidthAt(radius);
                 if (dot != null) dot.transform.localScale = Vector3.one * (.012f * RadiusScale(radius));
             }
 
             public void Draw(Frame frame, MaterialPropertyBlock properties)
             {
                 Glyph.gameObject.SetActive(frame.Visible);
+                if (crystal)
+                {
+                    IceNoteSkin.Draw(target, approach, flick, radius, frame, properties);
+                    return;
+                }
                 var tint = frame.White ? Color.white : color;
                 SetOpacity(target, tint, frame.Alpha, properties);
                 SetOpacity(approach, color, frame.Alpha, properties);
                 if (dot != null) SetOpacity(dot, tint, frame.Alpha, properties);
                 approach.enabled = frame.ApproachVisible;
                 approach.transform.localScale = Vector3.one * frame.ApproachScale;
-                target.widthMultiplier = TargetWidthAt(radius) * frame.WidthScale;
+                ((LineRenderer)target).widthMultiplier = TargetWidthAt(radius) * frame.WidthScale;
             }
+        }
+
+        // Recording and regression probes report the authored animation values,
+        // independent of the geometry used to draw a particular skin.
+        public static float SourceScale(Renderer approach, MaterialPropertyBlock block)
+        {
+            if (approach is LineRenderer) return approach.transform.localScale.x;
+            approach.GetPropertyBlock(block);
+            return block.GetVector("_Ice").x;
+        }
+
+        public static float SourceWidth(Renderer renderer, MaterialPropertyBlock block, bool approach = false)
+        {
+            if (renderer is LineRenderer line) return line.widthMultiplier;
+            renderer.GetPropertyBlock(block);
+            var state = block.GetVector("_Ice");
+            return approach ? ApproachWidthAt(state.w) : TargetWidthAt(state.w) * state.z;
         }
 
         internal static void SetOpacity(Renderer renderer, Color color, float alpha, MaterialPropertyBlock properties)
         {
+            properties.Clear();
             color.a *= alpha;
-            properties.SetColor(BaseColor, color);
+            properties.SetColor(Props.BaseColor, color);
             renderer.SetPropertyBlock(properties);
         }
 
-        static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
+        static class Props { internal static readonly int BaseColor = Shader.PropertyToID("_BaseColor"); }
 
         // Only judgement events start an exit. Song time also freezes it while paused.
         public struct Animation

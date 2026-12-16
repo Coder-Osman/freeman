@@ -8,6 +8,12 @@
 2. 克隆本仓库，在 Unity Hub 中添加**仓库根目录**（包含 `Assets/`、`Packages/`、`ProjectSettings/`）。首次打开时保持联网，等待 Unity 按 `Packages/packages-lock.json` 解析依赖并导入资源。
 3. 打开 `Assets/Freeman/Scenes/RhythmPrototype.unity`。开发 PICO 版时在 **File → Build Profiles** 切换到 **Android**。编辑器内要预览场地与选曲流程，可在场景的 `RhythmGame` 组件上勾选 `Preview Room`。
 
+## 纯净音符
+
+`RhythmPrototype` 默认开启 `RhythmGame → Use Ice Notes`。正式游玩、自动演奏和选曲时的臂长预览共用同一套外观。蓝色圆环代表 Tap，粉色箭头代表 Flick，外框在拍点贴合音符。Tap 的显示半径为设置值的 1.2 倍，Flick 保持原尺寸。判定位置、范围和时机沿用原设置。
+
+每次命中音符头分两批散出 5 + 4 枚碎晶，Hold 收尾散出 3 枚。需要对照原版时，在进入 Play 模式或构建 APK 前取消勾选 `Use Ice Notes`。设备不支持冰晶着色器时会自动使用原来的线框。
+
 ## 运行测试
 
 退出 Play 模式，选择 **Freeman → Run Edit Mode Regression Tests**。结果保存在本机 `Logs/Freeman/spatial-editmode-results.xml`，不提交到 Git。

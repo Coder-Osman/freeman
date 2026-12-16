@@ -94,6 +94,7 @@ namespace Freeman
         {
             public ParticleSystem System;
             public ParticleSystemRenderer Renderer;
+            public bool IceShards;
             public readonly Seed[] Seeds = new Seed[ParticlesPerSlot];
             public readonly ParticleSystem.Particle[] Particles = new ParticleSystem.Particle[ParticlesPerSlot];
             public Request Request;
@@ -138,7 +139,7 @@ namespace Freeman
 
         public RhythmHitFeedback(Beatmap map, float reach, Transform stageRoot, Transform owner,
             Material material, Color tapColor, Color flickColor, Settings settings, IRhythmHapticOutput haptics,
-            float? stride = null, bool stageLocal = false)
+            float? stride = null, bool stageLocal = false, bool iceShards = false)
         {
             if (material == null) throw new ArgumentNullException(nameof(material), "Assign the persistent hit-particle material.");
             this.map = map; this.reach = reach; this.stride = stride ?? reach;
@@ -166,7 +167,7 @@ namespace Freeman
                 var emission = system.emission; emission.enabled = false;
                 var shape = system.shape; shape.enabled = false;
                 var renderer = system.GetComponent<ParticleSystemRenderer>();
-                // Camera-facing discs stay circular as the player turns; trajectories stay in world space.
+                // Camera-facing sprites retain their silhouette while trajectories stay in world space.
                 renderer.renderMode = ParticleSystemRenderMode.Billboard;
                 renderer.alignment = ParticleSystemRenderSpace.View;
                 renderer.sharedMaterial = material;
@@ -174,7 +175,7 @@ namespace Freeman
                 renderer.lightProbeUsage = LightProbeUsage.Off; renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
                 renderer.sortMode = ParticleSystemSortMode.Distance;
                 // Preallocate native storage as well as managed buffers before the song starts.
-                var slot = slots[i] = new Slot { System = system, Renderer = renderer };
+                var slot = slots[i] = new Slot { System = system, Renderer = renderer, IceShards = iceShards };
                 for (int p = 0; p < ParticlesPerSlot; p++)
                     slot.Particles[p] = new ParticleSystem.Particle { startLifetime = 1, remainingLifetime = 1, startSize = .001f };
                 system.Play(false); system.Pause(false);
@@ -283,6 +284,9 @@ namespace Freeman
             uint random = (uint)(request.NoteIndex + 1) * 747796405u + (request.Complete ? 2891336453u : 17u);
             int firstWaveCount = request.Complete ? 2 : 4 + (int)(Next(ref random) * 3);
             int secondWaveCount = request.Complete ? 1 : 4 + (int)(Next(ref random) * 3);
+            // Pure uses nine fragments per head (round(26/3) in the preview).
+            // Keep the song-clock stagger and the lighter three-particle hold release.
+            if (slot.IceShards && !request.Complete) { firstWaveCount = 5; secondWaveCount = 4; }
             float secondWaveDelay = Mathf.Lerp(.0275f,.0425f,Next(ref random));
             slot.Count = firstWaveCount + secondWaveCount;
             slot.FirstWaveCount = firstWaveCount; slot.SecondWaveDelay = secondWaveDelay;
@@ -335,7 +339,7 @@ namespace Freeman
                 if (particleAge < 0) { pending = true; continue; }
                 if (particleAge >= seed.Lifetime) continue;
                 float remaining = 1 - particleAge / seed.Lifetime;
-                // Smoothly fade to zero while retaining the circular silhouette.
+                // Rotate shards on the same clock as the fade so pausing also freezes the facets.
                 // Gentle shrink avoids turning the late frames into pinprick-sized debris.
                 Color color = seed.Color; color.a *= remaining * remaining * (3 - 2 * remaining);
                 slot.Particles[live++] = new ParticleSystem.Particle
@@ -344,6 +348,7 @@ namespace Freeman
                     // No native clock simulation: sizes, alpha and position all use song time.
                     velocity = seed.Velocity, startLifetime = seed.Lifetime, remainingLifetime = seed.Lifetime - particleAge,
                     startSize3D = seed.Size * (.6f + .4f * remaining), startColor = color,
+                    rotation = slot.IceShards ? i * 137.5f + particleAge * 160 : 0,
                     randomSeed = (uint)i + 1
                 };
             }

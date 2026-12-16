@@ -915,7 +915,14 @@ namespace Freeman.Tests
             Assert.That(status.text, Does.Contain("7.0 厘米"));
             Assert.That(PlayerPrefs.GetInt(NoteRadiusPreference), Is.EqualTo(70));
             Assert.That(PlayerPrefs.GetInt(HoldThicknessPreference), Is.EqualTo(19));
-            Assert.That(rightTap.Find("Hit target").GetComponent<LineRenderer>().GetPosition(0).magnitude, Is.EqualTo(.07f).Within(.0001f));
+            var previewTarget = rightTap.Find("Hit target");
+            if (Resources.Load<Shader>("Freeman/IceNote").isSupported)
+            {
+                Assert.IsNotNull(previewTarget.GetComponent<MeshFilter>().sharedMesh);
+                Assert.That(previewTarget.localScale.x, Is.EqualTo(.084f).Within(.0001f));
+            }
+            else
+                Assert.That(previewTarget.GetComponent<LineRenderer>().GetPosition(0).magnitude, Is.EqualTo(.07f).Within(.0001f));
             Tick(stick: Vector2.down); Tick();
             Assert.That(status.text, Does.Contain("> 流速（全曲）   1.0 倍"));
             for (int index = 0; index < 7; index++) { Tick(stick: Vector2.left); Tick(); }

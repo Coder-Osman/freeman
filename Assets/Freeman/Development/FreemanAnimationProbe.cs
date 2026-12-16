@@ -211,7 +211,7 @@ namespace Freeman.Editor
                 RenderOnly(example.index);
                 restarted.Find("Hit target").GetComponent<Renderer>().GetPropertyBlock(block);
                 Require(block.GetColor("_BaseColor").a==0,"Paused first frame stays transparent "+example.name);
-                Require(Math.Abs(restarted.Find("Hit target").GetComponent<LineRenderer>().widthMultiplier-RhythmNoteVisuals.TargetWidth)<1e-6,
+                Require(Math.Abs(RhythmNoteVisuals.SourceWidth(restarted.Find("Hit target").GetComponent<Renderer>(),block)-RhythmNoteVisuals.TargetWidth)<1e-6,
                     "Restart restores entry stroke "+example.name);
                 Require(game.HitFeedback.ActiveParticles==0,"Restart clears particles "+example.name);
                 RestoreNote();
@@ -300,8 +300,8 @@ namespace Freeman.Editor
         void InspectEntry(string name,int index,double d)
         {
             var glyph=Head(index);
-            var targetLine=glyph.Find("Hit target").GetComponent<LineRenderer>();
-            var approachLine=glyph.Find("Shrinking approach").GetComponent<LineRenderer>();
+            var targetLine=glyph.Find("Hit target").GetComponent<Renderer>();
+            var approachLine=glyph.Find("Shrinking approach").GetComponent<Renderer>();
             targetLine.GetPropertyBlock(block); var color=block.GetColor("_BaseColor");
             approachLine.GetPropertyBlock(block); var approachColor=block.GetColor("_BaseColor");
             Require(Math.Abs(color.a-Mathf.SmoothStep(0,1,(float)(1-d)))<1e-5,"Eased entry alpha "+name);
@@ -318,11 +318,11 @@ namespace Freeman.Editor
                 ribbon.GetComponent<Renderer>().GetPropertyBlock(block);
                 Require(Math.Abs(block.GetColor("_BaseColor").a-color.a*.45f)<1e-5,"Hold ribbon fades with its head "+name);
             }
-            Require(Math.Abs(approachLine.transform.localScale.x-(1.1+4*d))<1e-5,"Source approach size "+name);
-            Require(Math.Abs(targetLine.widthMultiplier-.024375f)<1e-6,"Requested 1.5x stroke "+name);
-            Require(Math.Abs(approachLine.widthMultiplier-targetLine.widthMultiplier*.5f)<1e-6,"Outer stroke is half width "+name);
+            Require(Math.Abs(RhythmNoteVisuals.SourceScale(approachLine,block)-(1.1+4*d))<1e-5,"Source approach size "+name);
+            Require(Math.Abs(RhythmNoteVisuals.SourceWidth(targetLine,block)-.024375f)<1e-6,"Requested 1.5x stroke "+name);
+            Require(Math.Abs(RhythmNoteVisuals.SourceWidth(approachLine,block,approach:true)-RhythmNoteVisuals.SourceWidth(targetLine,block)*.5f)<1e-6,"Outer stroke is half width "+name);
             entryReport.AppendFormat(CultureInfo.InvariantCulture,"{0},{1:F6},{2:F6},{3:F6},{4:F6},{5:F6},{6:F6}\n",
-                name,d,color.a,approachColor.a,approachLine.transform.localScale.x,targetLine.widthMultiplier,approachLine.widthMultiplier);
+                name,d,color.a,approachColor.a,RhythmNoteVisuals.SourceScale(approachLine,block),RhythmNoteVisuals.SourceWidth(targetLine,block),RhythmNoteVisuals.SourceWidth(approachLine,block,approach:true));
         }
 
         void Inspect(string name,int sample,int index,Vector3 anchor,Quaternion rotation,double hit,bool miss)
@@ -334,8 +334,8 @@ namespace Freeman.Editor
             bool visible=glyph.gameObject.activeInHierarchy;
             float expectedDistance=miss?0:(float)(2*Math.Min(elapsed/game.Map.ApproachSeconds,.2))*game.reach;
             float angle=Quaternion.Angle(rotation,glyph.localRotation);
-            var targetLine=(LineRenderer)renderer;
-            var approachLine=glyph.Find("Shrinking approach").GetComponent<LineRenderer>();
+            var targetLine=renderer;
+            var approachLine=glyph.Find("Shrinking approach").GetComponent<Renderer>();
             Require(Vector3.Distance(root.localPosition,anchor)<1e-6,"Fixed head anchor "+name);
             Require(angle<.001,"No head rotation "+name);
             if(elapsed < .15-1e-6)
@@ -348,9 +348,9 @@ namespace Freeman.Editor
                 double cutoff=Math.Exp(note.Swing.HasValue?-1.6:-2.4);
                 double w=(Math.Exp(-8*elapsed/game.Map.ApproachSeconds)-cutoff)/(1-cutoff);
                 float expectedWidth=miss?RhythmNoteVisuals.TargetWidth:(float)((4+16*w)/8)*RhythmNoteVisuals.TargetWidth;
-                Require(Math.Abs(targetLine.widthMultiplier-expectedWidth)<1e-6,"Renderer follows source stroke "+name);
+                Require(Math.Abs(RhythmNoteVisuals.SourceWidth(targetLine,block)-expectedWidth)<1e-6,"Renderer follows source stroke "+name);
                 if(!miss && Math.Abs(elapsed)<1e-9)
-                    Require(Math.Abs(targetLine.widthMultiplier-.0609375f)<1e-6,"Hit frame immediately thickens "+name);
+                    Require(Math.Abs(RhythmNoteVisuals.SourceWidth(targetLine,block)-.0609375f)<1e-6,"Hit frame immediately thickens "+name);
             }
             if(elapsed>=.15-1e-6)Require(!visible || color.a<1e-5,"Transparent cutoff "+name);
             float holdError=0; bool cursorVisible=false;
@@ -362,7 +362,7 @@ namespace Freeman.Editor
                 Require(cursorVisible && holdError<1e-5,"Independent hold cursor "+name);
             }
             report.AppendFormat(CultureInfo.InvariantCulture,"{0},{1},{2:F6},{3:F6},{4:F6},{5:F6},{6:F6},{7},{8},{9:F6},{10:F6}\n",
-                name,sample,game.SongSeconds,color.a,glyph.localPosition.magnitude,angle,holdError,visible,cursorVisible,targetLine.widthMultiplier,approachLine.widthMultiplier);
+                name,sample,game.SongSeconds,color.a,glyph.localPosition.magnitude,angle,holdError,visible,cursorVisible,RhythmNoteVisuals.SourceWidth(targetLine,block),RhythmNoteVisuals.SourceWidth(approachLine,block,approach:true));
         }
         void Require(bool condition,string message)
         {
