@@ -25,6 +25,8 @@ mkdir -p Logs
 
 产物：`Builds/SpacePro/Freeman-Space-Pro-Dev.apk`（Android ARM64 Development），同目录有构建报告。构建不会自动安装到头显；APK、缓存、日志与签名密钥均不纳入仓库。
 
+日常真机测试使用 `Freeman.Editor.SpaceProBuildOnce.BuildDeviceTest` 作为上述命令的 `-executeMethod`。它生成 `Builds/SpacePro/Freeman-Space-Pro-Device-Test.apk`，应用名为 **Freeman Dev**，与原版 Freeman 分开安装。使用同一签名更新时，运行 `pico-cli app install Builds/SpacePro/Freeman-Space-Pro-Device-Test.apk --replace`。安装完成后，可以拔掉数据线，在头显应用库中打开 Freeman Dev。内置歌曲、谱面和封面随 APK 安装。
+
 ## 游戏设置
 
 开局用右手柄 **A** 标记空旷区域的三个角，顺序不限。例如可以沿边走「左下 → 右下 → 右上」，第四角会自动算出。两条边至少各 `2 m`。
