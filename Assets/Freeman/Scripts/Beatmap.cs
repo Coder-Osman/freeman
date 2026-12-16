@@ -35,7 +35,7 @@ namespace Freeman
             internal Vector3 Position(float stride) => new Vector3((float)Y, 0, (float)X) * stride;
         }
 
-        sealed class TrailSegment
+        internal sealed class TrailSegment
         {
             public double Start, Duration, Velocity, Acceleration, Turn;
             public TrailPose Origin;
@@ -74,6 +74,7 @@ namespace Freeman
         internal Rect WorkshopBounds { get; private set; }
         internal WorkshopSphere Sphere { get; private set; }
         readonly List<TrailSegment> trail = new List<TrailSegment>();
+        internal IReadOnlyList<TrailSegment> Trail => trail;
 
         public double BeatToSeconds(double beat) => OffsetSeconds + beat * 60 / Bpm;
         public double SecondsToBeat(double seconds) => (seconds - OffsetSeconds) * Bpm / 60;

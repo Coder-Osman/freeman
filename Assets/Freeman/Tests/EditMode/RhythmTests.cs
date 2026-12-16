@@ -231,13 +231,88 @@ namespace Freeman.Tests
             const float stride = .52f, reach = .8f;
             var rotation = Quaternion.Euler(0, 73, 0);
             const double beat = 2.4;
-            var slice = new MovementCorridor.Section(map.TrailAt(beat), stride, reach * 1.2f, 0, 2);
+            var slice = new MovementCorridor.Section(map.TrailAt(beat), stride, MovementCorridor.HalfWidth(reach), 0, 2);
             var tangent = rotation * (map.TrailPosition(beat + .01, stride) - map.TrailPosition(beat - .01, stride));
             var width = rotation * (slice.Right - slice.Left);
             Assert.That(Vector3.Distance((slice.Left + slice.Right) / 2, map.TrailPosition(beat, stride)), Is.LessThan(.00001f));
             Assert.That(width.magnitude, Is.EqualTo(2.4f * reach).Within(.0001f));
             Assert.That(Mathf.Abs(Vector3.Dot(tangent.normalized, width.normalized)), Is.LessThan(.0001f));
             Assert.That(width.y, Is.Zero);
+        }
+
+        [TestCase(1)]
+        [TestCase(-1)]
+        public void GuideMarksStayAtEqualDistancesAcrossStopsAndSeeks(int direction)
+        {
+            var map = Parse("[{\"t\":10,\"x\":0,\"y\":0}]",
+                $"[{{\"t\":0,\"v\":{direction}}},{{\"t\":1.1,\"v\":0}},{{\"t\":3,\"v\":{direction}}},{{\"t\":4}}]");
+            var guide = new GuideMarkers(map, .7f, .7f);
+            foreach (int side in new[] { -1, 1 })
+            {
+                var marks = guide.Marks.Where(m => m.Side == side).ToArray();
+                Assert.That(marks.Length, Is.EqualTo(9));
+                for (int i = 0; i < marks.Length; i++)
+                {
+                    Assert.That(marks[i].Position.x, Is.EqualTo(side * .84f).Within(.0001f));
+                    Assert.That(marks[i].Position.z, Is.EqualTo(direction * .175f * i).Within(.0001f));
+                    Assert.That(marks[i].Forward.z, Is.EqualTo(direction));
+                    Assert.That(marks[i].Speed, Is.EqualTo(2.8f).Within(.0001f));
+                }
+            }
+            foreach (double beat in new[] { 1.5, 3.9, 1.5 })
+            {
+                double now = map.BeatToSeconds(beat);
+                Assert.That(guide.FirstAfter(now), Is.EqualTo(guide.Marks.Count(m => m.Seconds <= now)));
+            }
+        }
+
+        [Test]
+        public void GuideMarksIgnoreReversingInsideEdgeAndIntegrateAcceleration()
+        {
+            var map = Parse("[{\"t\":5,\"x\":0,\"y\":0}]",
+                "[{\"t\":0,\"w\":30},{\"t\":2,\"v\":2,\"a\":true},{\"t\":3,\"v\":0},{\"t\":5}]");
+            var marks = new GuideMarkers(map, 1, 1).Marks;
+            double offset = 1.2 * Math.PI / 6;
+            var inside = marks.Where(m => m.Side == 1).ToArray();
+            var outside = marks.Where(m => m.Side == -1).ToArray();
+            Assert.That(outside.Length, Is.GreaterThan(inside.Length));
+            Assert.That(map.SecondsToBeat(inside.First().Seconds), Is.EqualTo(offset).Within(.0001));
+            Assert.That(map.SecondsToBeat(inside[1].Seconds), Is.EqualTo(offset + Math.Sqrt(.5)).Within(.0001));
+            Assert.That(marks.Where(m => m.Pivot != 0).All(m => m.Side == -1 && m.Pivot == 1), Is.True);
+            Assert.That(outside.Last().Pivot, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void WorkshopGuideFollowsClippedSidewaysMovementAndThenPivots()
+        {
+            var sphere = new WorkshopSphere(1.65f, .8f);
+            sphere.Set(0, Vector3.zero, 0);
+            sphere.Set(3, Vector3.right * 3, 0);
+            sphere.Set(4, Vector3.right * 3, -90);
+            var map = Beatmap.ForWorkshop("Test", 2, 3.8, Array.Empty<Beatmap.Note>(), default, sphere);
+            var marks = new GuideMarkers(map, 1, sphere.Radius).Marks;
+            Assert.That(marks[0].Seconds, Is.Zero);
+            Assert.That(marks[0].Position.x, Is.EqualTo(2).Within(.0001f));
+            Assert.That(marks.Where(m => m.Pivot == 0).All(m => m.Forward == Vector3.right &&
+                Mathf.Abs(m.Position.z + m.Side * .96f) < .0001f), Is.True);
+            Assert.That(marks.Last().Pivot, Is.EqualTo(-1));
+            Assert.That(marks.Last().Seconds, Is.LessThan(1.8));
+        }
+
+        [TestCase(.5)]
+        [TestCase(1)]
+        [TestCase(3)]
+        public void SideMarksFadeBeforeReachingThePlayerAndPivotsStartLater(double speed)
+        {
+            double lead = .6 / speed;
+            Assert.That(GuideMarkers.Fade(2 * lead, lead, false), Is.Zero);
+            Assert.That(GuideMarkers.Fade(1.5 * lead, lead, false), Is.EqualTo(.5f).Within(.0001f));
+            Assert.That(GuideMarkers.Fade(lead, lead, true), Is.Zero);
+            foreach (bool pivot in new[] { false, true })
+            {
+                Assert.That(GuideMarkers.Fade(.5 * lead, lead, pivot), Is.EqualTo(1));
+                Assert.That(GuideMarkers.Fade(.25 * lead, lead, pivot), Is.Zero);
+            }
         }
 
         [Test] public void CorridorStopsAndPivotsAtExactTrailNodes()

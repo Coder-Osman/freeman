@@ -328,8 +328,11 @@ namespace Freeman.Tests
                         var uv = new System.Collections.Generic.List<Vector4>();
                         mesh.GetUVs(0, uv);
                         var vertices = mesh.vertices;
-                        Assert.That(guide.TransformPoint(vertices[0]).y, Is.GreaterThan(eyes + .3f));
-                        Assert.That(guide.TransformPoint(vertices[1]).y, Is.EqualTo(.112f).Within(.0001f));
+                        Assert.That(guide.TransformPoint(vertices[0]).y, Is.EqualTo(.112f).Within(.0001f));
+                        int side = uv.FindIndex(v => v.y > 0);
+                        Assert.That(side, Is.GreaterThan(0));
+                        Assert.That(guide.TransformPoint((vertices[side] + vertices[side + 1]) * .5f).y,
+                            Is.EqualTo(eyes).Within(.0001f));
                         int start = uv.FindIndex(v => v.y < 0);
                         if (start < 0) return 0;
                         var facing = Quaternion.Euler(0, (float)map.TrailAt(beat).Heading, 0);
@@ -337,7 +340,7 @@ namespace Freeman.Tests
                         for (int i = start; i < vertices.Length; i++)
                         {
                             float height = guide.TransformPoint(vertices[i]).y - eyes;
-                            Assert.That(height, Is.InRange(.03f, .32f));
+                            Assert.That(height, Is.InRange(.04f, .24f));
                             Assert.That(Vector3.Dot(vertices[i] - center, facing * Vector3.right), Is.GreaterThanOrEqualTo(-.0001f));
                         }
                         return uv.Skip(start).Max(v => v.w);
@@ -354,7 +357,7 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
-        public IEnumerator PivotArrowsFollowOneNoteLeadButTheWallsStillUseFour()
+        public IEnumerator PivotArrowsFollowOneNoteLeadWhileTheFloorUsesFour()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             yield return new EnterPlayMode();
@@ -383,12 +386,12 @@ namespace Freeman.Tests
                             Assert.That(start, Is.GreaterThan(0));
                             Assert.That(uv.Skip(start).Max(v => v.w), Is.InRange(.78f * expected, expected + .0001f));
                         }
-                        float wallFade = RhythmNoteVisuals.Opacity(fraction * lead, 4 * lead);
-                        int pivot = uv.FindIndex(v => v.y == 2 && v.x < 0 && v.w <= wallFade + .0001f);
+                        float floorFade = RhythmNoteVisuals.Opacity(fraction * lead, 4 * lead);
+                        int pivot = uv.FindIndex(v => v.y == 0 && v.x < 0 && v.w <= floorFade + .0001f);
                         Assert.That(pivot, Is.GreaterThanOrEqualTo(0));
-                        Assert.That(uv[pivot].w, Is.EqualTo(wallFade).Within(.0001f));
-                        Assert.That(mesh.uv2[pivot].x, Is.EqualTo(expected).Within(.0001f),
-                            $"speed={speed}, lead fraction={fraction}");
+                        Assert.That(uv[pivot].w, Is.EqualTo(floorFade).Within(.0001f));
+                        Assert.That(GuideMarkers.Fade(fraction * lead, lead, true), Is.EqualTo(
+                            fraction == .5 ? 1 : 0).Within(.0001f));
                     }
                 }
                 finally { corridor.Dispose(); }
@@ -418,9 +421,9 @@ namespace Freeman.Tests
                     var triangle = mesh.triangles;
                     var points = mesh.vertices;
                     var uv = mesh.uv;
-                    var wall = guide.GetComponent<MeshRenderer>().sharedMaterial.GetVector("_WallData");
-                    Assert.That(wall.z, Is.EqualTo(beat == 16 ? 0 : 1).Within(.0001f));
-                    Assert.That(wall.w, Is.EqualTo(beat == 16 ? 1 : 0).Within(.0001f));
+                    var sides = uv.Where(v => v.y > 0).ToArray();
+                    Assert.That(sides, Is.Not.Empty);
+                    Assert.That(sides.All(v => v.x == (beat == 16 ? 1 : -1)), Is.True);
                     var center = map.TrailPosition(beat, .65f);
                     int arrows = 0;
                     for (int i = 0; i < triangle.Length; i += 3)
@@ -1228,8 +1231,8 @@ namespace Freeman.Tests
             Assert.That(playfield.Find("Standing position light guide"), Is.Null);
             var corridor = playfield.Find("Movement corridor");
             Assert.That(corridor.position.y, Is.EqualTo(.024f).Within(.0001f));
-            var eyeReference = corridor.GetComponent<MeshRenderer>().sharedMaterial.GetFloat("_EyeHeight");
-            Assert.That(corridor.position.y + eyeReference, Is.EqualTo(1.65f).Within(.0001f));
+            var guideMaterial = corridor.GetComponent<MeshRenderer>().sharedMaterial;
+            Assert.That(guideMaterial.renderQueue, Is.LessThan((int)UnityEngine.Rendering.RenderQueue.Transparent));
             double startTime = game.Map.BeatToSeconds(0);
             render.Invoke(stage, new object[] { sample, sample, startTime });
             Assert.That(corridor.gameObject.activeSelf, Is.True);
@@ -1239,9 +1242,9 @@ namespace Freeman.Tests
             var fade = new System.Collections.Generic.List<Vector4>();
             corridorMesh.GetUVs(0, fade);
             Assert.That(fade[0].w, Is.EqualTo(1).Within(.0001f));
-            Assert.That(fade[fade.Count - 1].w, Is.Zero.Within(.0001f));
-            var leftEdge = points[fade.FindLastIndex(uv => uv.y == 1 && uv.x == -1)];
-            var rightEdge = points[fade.FindLastIndex(uv => uv.y == 1 && uv.x == 1)];
+            Assert.That(fade.Last(v => v.y == 0).w, Is.Zero.Within(.0001f));
+            var leftEdge = points[fade.FindLastIndex(uv => uv.y == 0 && uv.x == -1)];
+            var rightEdge = points[fade.FindLastIndex(uv => uv.y == 0 && uv.x == 1)];
             Assert.That(Vector3.Distance(leftEdge, rightEdge), Is.EqualTo(2.4f * game.Judge.Reach).Within(.0001f));
             var endPoint = (leftEdge + rightEdge) * .5f;
             var future = game.Map.SecondsToBeat(startTime + 4 * game.NoteApproachSeconds);
@@ -1290,8 +1293,8 @@ namespace Freeman.Tests
             Vector3 expectedWorldPosition = roomArea.ToWorld(expectedRoomPosition, .024f);
             points = corridorMesh.vertices;
             corridorMesh.GetUVs(0, fade);
-            leftEdge = points[fade.FindIndex(uv => uv.y == 1 && uv.x == -1)];
-            rightEdge = points[fade.FindIndex(uv => uv.y == 1 && uv.x == 1)];
+            leftEdge = points[fade.FindIndex(uv => uv.y == 0 && uv.x == -1)];
+            rightEdge = points[fade.FindIndex(uv => uv.y == 0 && uv.x == 1)];
             Assert.That(Vector3.Distance(corridor.TransformPoint((leftEdge + rightEdge) * .5f), expectedWorldPosition),
                 Is.LessThan(.002f));
             Assert.That(gekkouBeacon.gameObject.activeSelf, Is.False);

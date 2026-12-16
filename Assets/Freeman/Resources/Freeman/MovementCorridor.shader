@@ -3,9 +3,6 @@ Shader "Freeman/Movement Corridor"
     Properties
     {
         _HalfWidth ("Half width in metres", Float) = 0.84
-        _EyeHeight ("Reference eye height", Float) = 1.65
-        _WallHeight ("Wall height", Float) = 2.11
-        _WallData ("Wall lengths and chevron intensities", Vector) = (1,1,1,1)
         _CornerRadius ("Clip corner radius", Float) = 0
         _ClipRect ("Room bounds in playfield space", Vector) = (-10000,-10000,10000,10000)
     }
@@ -18,6 +15,7 @@ Shader "Freeman/Movement Corridor"
             ZWrite Off
             Cull Off
             HLSLPROGRAM
+            #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
@@ -25,9 +23,6 @@ Shader "Freeman/Movement Corridor"
 
             CBUFFER_START(UnityPerMaterial)
                 float _HalfWidth;
-                float _EyeHeight;
-                float _WallHeight;
-                float4 _WallData;
                 float _CornerRadius;
                 float4 _ClipRect;
             CBUFFER_END
@@ -35,7 +30,6 @@ Shader "Freeman/Movement Corridor"
             {
                 float4 positionOS : POSITION;
                 float4 data : TEXCOORD0;
-                float2 arrow : TEXCOORD1;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
             struct Varyings
@@ -43,7 +37,6 @@ Shader "Freeman/Movement Corridor"
                 float4 positionCS : SV_POSITION;
                 float4 data : TEXCOORD0;
                 float2 floorXZ : TEXCOORD1;
-                float arrow : TEXCOORD2;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
             Varyings Vert(Attributes input)
@@ -54,7 +47,6 @@ Shader "Freeman/Movement Corridor"
                 output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
                 output.floorXZ = input.positionOS.xz;
                 output.data = input.data;
-                output.arrow = input.arrow.x;
                 return output;
             }
 
@@ -90,52 +82,38 @@ Shader "Freeman/Movement Corridor"
                 float2 corner = max(_CornerRadius - clearance, 0);
                 clip(_CornerRadius * _CornerRadius - dot(corner, corner));
 
-                half glow = 0, accent = 0;
+                half3 mint = half3(.53, 1, .80);
+                half alpha;
                 if (d.y > .5)
                 {
-                    float h = (d.y - 1) * _WallHeight;
-                    float eye = h - _EyeHeight;
-                    float edge = abs(eye) - .325;
-                    float lineAA = aa.y * _WallHeight;
-                    float2 wall = d.x < 0 ? _WallData.xz : _WallData.yw;
-                    wall.y *= saturate(input.arrow / max(d.w, .0001));
-                    float mark = Chevron(eye, (frac(s / .49) - .5) * .49, .126);
-                    glow = .09 * Band(h, .04, .12) + .025 * Band(eye, .24, .15)
-                         + .06 * Band(edge, .009, .052) + .09 * wall.y * Band(mark, .012, .045);
-                    accent = .60 * Band(h - .022, .008, lineAA)
-                           + .32 * Band(edge, .004, lineAA)
-                           + .43 * wall.y * Band(mark, .011, lineAA + aa.z);
-                    d.w *= smoothstep(0, .16, wall.x - s);
+                    // Two rounded strokes per mark. Units are arm lengths.
+                    float2 p = float2(.10 - s, abs(d.y - 1));
+                    float2 arm = float2(.10, .20);
+                    float mark = length(p - arm * saturate(dot(p, arm) / dot(arm, arm)));
+                    float width = aa.z + .5 * aa.y;
+                    alpha = .38 * Band(mark, .012, width);
                 }
                 else if (d.y < -.5)
                 {
-                    // A high-contrast sweep just above eye level. Keep the centre
-                    // clear and shade the edges to stay readable over passthrough.
+                    // Isolated, progressively larger chevrons above the sightline.
                     float offset = (d.y + 1.5) * .23;
                     float mark = min(Chevron(offset, s - .152, .039),
                                  min(Chevron(offset, s - .276, .052), Chevron(offset, s - .416, .066)));
                     float width = aa.z + aa.y * .23;
-                    half ink = Band(mark, .012, width);
-                    half halo = Band(mark, .018, width + .002);
-                    half light = 1 - smoothstep(.012, .056, mark);
-                    half backdrop = Band(offset, .066, .045) * (1 - smoothstep(.445, .57, s));
-                    half3 color = lerp(half3(.008,.054,.071), half3(.025,.52,.45), light * .68);
-                    color = lerp(color, half3(.008,.117,.136), halo);
-                    color = lerp(color, half3(.44,1,.82), ink);
-                    half tail = smoothstep(.49, .62, s) * Band(offset, .004, width);
-                    color = lerp(color, half3(.16,.88,.76), tail);
-                    half alpha = max(halo, .32 * backdrop + .46 * light) * lerp(.45, 1, smoothstep(.06,.42,s));
-                    return half4(color, max(alpha, .44 * tail) * d.w * smoothstep(.025, .11, s));
+                    half ink = Band(mark, .010, width);
+                    half edge = Band(mark, .015, width + .002);
+                    mint = lerp(half3(.008, .075, .09), mint, ink);
+                    alpha = edge * lerp(.48, .88, smoothstep(.06, .42, s));
                 }
                 else
                 {
                     float edge = _HalfWidth - abs(x);
-                    glow = .018 + .12 * Band(edge, .015, .095);
-                    accent = .72 * Band(edge - .015, .011, aa.x)
-                         + .52 * Arrow(x, s, .145, .56, aa.z + .56 * aa.x);
+                    alpha = .42 * Band(edge - .010, .007, aa.x)
+                          + .37 * Arrow(x, s, .128, .56, aa.z + .56 * aa.x);
                 }
-                half3 tint = lerp(half3(.018,.44,.51), half3(.24,1,.80), saturate(accent * 2));
-                return half4(tint, saturate(glow + accent) * d.w);
+                alpha *= d.w;
+                clip(alpha - .002);
+                return half4(mint, alpha);
             }
             ENDHLSL
         }
