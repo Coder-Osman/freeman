@@ -63,6 +63,7 @@ namespace Freeman
         float stride;
         InputActionMap actions;
         InputAction start, pause, restart, menuStick;
+        InputAction openWorkshop, workshopStick, workshopPanel, workshopRecall;
         readonly InputAction[] tracked = new InputAction[2], trackingState = new InputAction[2], trigger = new InputAction[2];
         readonly Vector3[] previous = new Vector3[2];
         readonly bool[] hadTracking = new bool[2];
@@ -103,6 +104,14 @@ namespace Freeman
                 menuStick = actions.AddAction("Menu stick", InputActionType.Value, "<XRController>{RightHand}/primary2DAxis");
                 menuStick.AddCompositeBinding("2DVector").With("Up", "<Keyboard>/upArrow")
                     .With("Down", "<Keyboard>/downArrow").With("Left", "<Keyboard>/leftArrow").With("Right", "<Keyboard>/rightArrow");
+                openWorkshop = actions.AddAction("Workshop", InputActionType.Button, "<Keyboard>/f2");
+                openWorkshop.AddBinding("<XRController>{RightHand}/{Primary2DAxisClick}");
+                workshopStick = actions.AddAction("Workshop timeline", InputActionType.Value, "<XRController>{LeftHand}/{Primary2DAxis}");
+                workshopStick.AddCompositeBinding("2DVector").With("Left", "<Keyboard>/leftArrow").With("Right", "<Keyboard>/rightArrow");
+                workshopPanel = actions.AddAction("Workshop panel", InputActionType.Button, "<XRController>{LeftHand}/{SecondaryButton}");
+                workshopPanel.AddBinding("<Keyboard>/h");
+                workshopRecall = actions.AddAction("Recall workshop", InputActionType.Button, "<XRController>{LeftHand}/{Primary2DAxisClick}");
+                workshopRecall.AddBinding("<Keyboard>/home");
                 for (int i = 0; i < 2; i++)
                 {
                     string path = "<XRController>{" + (i == 0 ? "LeftHand" : "RightHand") + "}/";
@@ -309,7 +318,15 @@ namespace Freeman
             {
                 bool rightInputReady = RoomPreview || ControllerTracked(1, rightController);
                 bool leftInputReady = RoomPreview || ControllerTracked(0, leftController);
-                if (!room.Update(rightInputReady && start.WasPressedThisFrame(), rightInputReady && restart.WasPressedThisFrame(),
+                if (room.WorkshopActive || (rightInputReady && openWorkshop.WasPressedThisFrame() && room.OpenWorkshop()))
+                {
+                    if (!room.UpdateWorkshop(WorkshopHand(0, leftInputReady), WorkshopHand(1, rightInputReady),
+                        leftInputReady && pause.WasPressedThisFrame(), leftInputReady && workshopPanel.WasPressedThisFrame(),
+                        leftInputReady ? workshopStick.ReadValue<Vector2>() : Vector2.zero,
+                        rightInputReady && start.WasPressedThisFrame(), rightInputReady && restart.WasPressedThisFrame(),
+                        leftInputReady && workshopRecall.WasPressedThisFrame())) return;
+                }
+                else if (!room.Update(rightInputReady && start.WasPressedThisFrame(), rightInputReady && restart.WasPressedThisFrame(),
                     leftInputReady && pause.WasPressedThisFrame(), rightInputReady ? menuStick.ReadValue<Vector2>() : Vector2.zero)) return;
             }
             else if (!RecordingAutoplay && restart.WasPressedThisFrame()) StartSong();
@@ -375,6 +392,12 @@ namespace Freeman
 
         bool ControllerTracked(int index, Transform controller) => controller.gameObject.activeInHierarchy &&
             tracked[index].ReadValue<float>() > .5f && (trackingState[index].ReadValue<int>() & 1) != 0;
+
+        WorkshopHandInput WorkshopHand(int index, bool positionTracked)
+        {
+            bool poseTracked = RoomPreview || (positionTracked && (trackingState[index].ReadValue<int>() & 2) != 0);
+            return new WorkshopHandInput(poseTracked, trigger[index].IsPressed(), trigger[index].WasPressedThisFrame());
+        }
 
         public AudioClip HitSoundFor(Beatmap.Note note, Judgement judgement)
         {

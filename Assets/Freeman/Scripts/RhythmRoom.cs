@@ -178,6 +178,9 @@ namespace Freeman
         Song playingSong;
         float posterExitTime;
         Song settingsSong;
+        RhythmWorkshop workshop;
+        bool workshopTesting;
+        internal bool WorkshopActive => workshop != null;
         string notice;
         string settingsText;
 
@@ -269,7 +272,8 @@ namespace Freeman
         {
             if (applicationPaused) return;
             // Only the calibration walk overrides the saved lobby/game background.
-            bool calibrating = !locked;
+            // The free workshop can be opened partway through that walk.
+            bool calibrating = !locked && !WorkshopActive;
             bool request = calibrating || realityBackground;
             bool accepted = setPassthrough(request);
             bool available = !request || accepted;
@@ -426,8 +430,83 @@ namespace Freeman
                 Show(true, settingsSong == null ? "全局设置" : $"{settingsSong.Current.Map.Title}  /  {(settingsSong.Current.Level == "DEBUG" ? "调试" : settingsSong.Current.Level)}",
                     settingsText ??= SettingsText(), notice ?? (editing ? "摇杆上下选项    左右调整    A/B 完成"
                     : focused != null ? "A 开始    左右切换难度    B 编辑" : "看向海报    B 编辑"));
-            else Show(true, "选曲大厅", notice ?? "请站到歌曲标记的中心", "B 设置    X 重新校准");
+            else Show(true, "选曲大厅", notice ?? "请站到歌曲标记的中心", "B 设置    X 重新校准    按下右摇杆 创意工坊");
             return false;
+        }
+
+        internal bool OpenWorkshop()
+        {
+            if (applicationPaused || WorkshopActive || game.State != SessionState.Ready || !ReadTracking(out float floor) || originChanged)
+                return false;
+            var field = locked ? area : RhythmRoomArea.FreeWorkshop(game.head.position, game.head.eulerAngles.y, floor);
+            if (!field.ContainsLocal(field.ToRoom(game.head.position))) return false;
+            StopPreview();
+            CloseSettings();
+            if (posters) posters.SetActive(false);
+            HideBeacons();
+            foreach (var marker in cornerMarkers) marker.enabled = false;
+            outline.enabled = !field.IsUnbounded;
+            boundaryGuide.Hide();
+            panel.gameObject.SetActive(false);
+            workshop = new RhythmWorkshop(game, field, StartWorkshopTest);
+            ApplyBackground();
+            return true;
+        }
+
+        bool StartWorkshopTest(Beatmap map, AudioClip clip)
+        {
+            if (!game.StartRoomChart(map, clip, map.Title, 0, Metres(reachStep), workshop.Area, Vector2.zero, .05f)) return false;
+            workshopTesting = true;
+            panel.gameObject.SetActive(false);
+            return true;
+        }
+
+        internal bool UpdateWorkshop(WorkshopHandInput left, WorkshopHandInput right, bool playPause, bool togglePanel,
+            Vector2 stick, bool replay, bool back, bool recallPanel = false)
+        {
+            bool tracked = ReadTracking(out _);
+            if (originChanged)
+            {
+                CloseWorkshop();
+                ResetCalibration();
+                return false;
+            }
+
+            var field = workshop.Area;
+            bool inside = tracked && field.ContainsLocal(field.ToRoom(game.head.position));
+            outline.enabled = tracked && !field.IsUnbounded;
+            if (workshopTesting)
+            {
+                if (back)
+                {
+                    game.LeaveRoomChart();
+                    workshopTesting = false;
+                    workshop.SetVisible(true);
+                    panel.gameObject.SetActive(false);
+                    return false;
+                }
+                if (game.State == SessionState.Playing && (!inside || playPause)) game.TogglePause();
+                else if (inside && playPause && game.State == SessionState.Paused) game.TogglePause();
+                else if (inside && replay && game.State == SessionState.Finished) game.ScheduleSong();
+                Show(game.State == SessionState.Paused, "试玩已暂停",
+                    !tracked ? "正在等待位置追踪" : inside ? "X 继续试玩" : "请返回已校准的区域", "B 返回工坊");
+                return true;
+            }
+            workshop.Update(left, right, inside, playPause, togglePanel, stick, recallPanel, back);
+            if (workshop.ExitRequested)
+            {
+                CloseWorkshop();
+                ApplyBackground();
+            }
+            return false;
+        }
+
+        void CloseWorkshop()
+        {
+            if (workshopTesting) game.LeaveRoomChart();
+            workshopTesting = false;
+            workshop?.Dispose();
+            workshop = null;
         }
 
         void DisplaySettings(Song song, double now)
@@ -646,6 +725,7 @@ namespace Freeman
 
         void Measure(bool confirm, float floor)
         {
+            string shortcut = game.RoomPreview ? "F2" : "按下右摇杆";
             if (!realityBackgroundAvailable || applicationPaused)
             {
                 Show(true, $"场地校准  /  {corners + 1} / 3", "请停在原地，看清周围环境后再移动",
@@ -690,7 +770,7 @@ namespace Freeman
                 "在边界内选第三个角，使两条边形成直角";
             string mark = corners == 0 ? "A 标记角点    B 边界引导" : "A 标记下一个角    B 重置";
             Show(true, $"场地校准  /  {corners + 1} / 3", notice ?? instruction,
-                mark);
+                $"{mark}      {shortcut}  工坊测试");
         }
 
         void PlacePosters()
@@ -825,6 +905,7 @@ namespace Freeman
             {
                 StopPreview();
                 boundaryGuide.Hide();
+                workshop?.Suspend();
             }
             else ApplyBackground();
         }
@@ -1053,6 +1134,7 @@ namespace Freeman
 
         public void Dispose()
         {
+            CloseWorkshop();
             StopPreview();
             CloseSettings();
             if (tracking != null) tracking.trackingOriginUpdated -= OnOriginChanged;

@@ -524,5 +524,341 @@ namespace Freeman.Tests
                 if (Directory.Exists(temporary)) Directory.Delete(temporary, true);
             }
         }
+
+        [UnityTest]
+        public IEnumerator LocalAudioCanBeOpenedAndTestedWithoutAHeadset()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var game = CreatePreviewGame();
+            var owner = game.gameObject;
+
+            string folder = Path.Combine(Path.GetTempPath(), "freeman-workshop-smoke-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var project = new WorkshopProject { title = "试听", audio = "audio.wav" };
+                WriteTestAudio(Path.Combine(folder, project.audio));
+
+                const BindingFlags field = BindingFlags.NonPublic | BindingFlags.Instance;
+                var room = (RhythmRoom)typeof(RhythmGame).GetField("room", field).GetValue(game);
+                yield return VerifyFreeWorkshop(game, room, folder, project.audio);
+                foreach (var corner in new[] { Vector3.zero, Vector3.forward * 4, Vector3.right * 4 })
+                {
+                    game.head.position = corner + Vector3.up * 1.65f;
+                    room.Update(true, false, false, Vector2.zero);
+                }
+                game.head.position = new Vector3(1, 1.65f, 1);
+                Assert.That(room.OpenWorkshop(), Is.True);
+                var workshop = (RhythmWorkshop)typeof(RhythmRoom).GetField("workshop", field).GetValue(room);
+                Assert.That(workshop.Area.IsUnbounded, Is.False);
+                var root = GameObject.Find("Workshop controls").transform;
+                Assert.That(root.Find("Welcome/Import/Icon").gameObject.activeInHierarchy, Is.True);
+                Assert.That(root.Find("Editor").gameObject.activeInHierarchy, Is.False);
+                typeof(RhythmWorkshop).GetMethod("LoadAudio", field).Invoke(workshop, new object[] { folder, project, true });
+                var busy = typeof(RhythmWorkshop).GetField("busy", field);
+                double deadline = Time.realtimeSinceStartupAsDouble + 10;
+                while ((bool)busy.GetValue(workshop) && Time.realtimeSinceStartupAsDouble < deadline) yield return null;
+                Assert.That((bool)busy.GetValue(workshop), Is.False);
+                Assert.That(project.end, Is.EqualTo(2).Within(.01));
+                Assert.That(File.Exists(Path.Combine(folder, "chart.json")), Is.True);
+
+                Assert.That(project.SetRange(.2, 1.6, 2), Is.True);
+                room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, false);
+                var panel = root.Find("Editor");
+                Assert.That(panel.gameObject.activeInHierarchy, Is.True);
+                Assert.That(root.Find("Welcome").gameObject.activeInHierarchy, Is.False);
+                var tap = panel.Find("Tap/Icon").GetComponent<Image>();
+                Assert.That(tap.sprite, Is.Not.Null);
+                Assert.That(tap.color.b, Is.GreaterThan(tap.color.r));
+                Assert.That(panel.Find("Tap").GetComponentInChildren<Text>(), Is.Null);
+                Assert.That(panel.Find("Flick/Icon").GetComponent<Image>().sprite, Is.Not.EqualTo(tap.sprite));
+                var left = game.leftController;
+                var right = game.rightController;
+                left.position = game.head.position + new Vector3(-.25f, -.25f, .2f);
+                right.position = game.head.position + new Vector3(.25f, -.25f, .4f);
+                var press = new WorkshopHandInput(true, true, true);
+
+                // The left trigger can scrub and pick a tool without stamping a note.
+                left.LookAt(panel.Find("Timeline").position);
+                room.UpdateWorkshop(press, default, false, false, Vector2.zero, false, false);
+                room.UpdateWorkshop(new WorkshopHandInput(true, false, false), default, false, false, Vector2.zero, false, false);
+                left.LookAt(panel.Find("Flick").position);
+                room.UpdateWorkshop(new WorkshopHandInput(true, false, false), default, false, false, Vector2.zero, false, false);
+                Assert.That(root.Find("Status").GetComponent<Text>().text, Does.Contain("滑击"));
+                room.UpdateWorkshop(press, default, false, false, Vector2.zero, false, false);
+                Assert.That(project.notes, Is.Empty);
+
+                // Point the right controller through a different tool button. It must still stamp
+                // the selected Flick at the grip, without switching tools or creating a UI ray.
+                right.LookAt(panel.Find("Tap").position);
+                var tip = right.TransformPoint(Vector3.forward * .08f);
+                room.UpdateWorkshop(default, press, false, false, Vector2.zero, false, false);
+                Assert.That(project.notes.Count, Is.EqualTo(1));
+                Assert.That(project.notes[0].kind, Is.EqualTo(NoteKind.Flick));
+                var cursor = GameObject.Find("Workshop right placement cursor").GetComponent<LineRenderer>();
+                Assert.That(cursor.positionCount, Is.EqualTo(RhythmNoteVisuals.Outline(true).Length));
+                Assert.That(project.notes[0].time, Is.EqualTo(1).Within(.001));
+                Assert.That(Vector3.Distance(project.notes[0].position, tip), Is.LessThan(.001f));
+                var original = project.notes[0].facing;
+                Assert.That(Vector3.Distance(original * Vector3.forward, (tip - game.head.position).normalized), Is.LessThan(.0001f));
+                Assert.That(Vector3.Distance(cursor.transform.forward, original * Vector3.forward), Is.LessThan(.0001f));
+                Assert.That(Vector3.Distance(project.notes[0].strike, original * Vector3.up), Is.LessThan(.0001f));
+                Assert.That(GameObject.Find("Workshop left pointer").GetComponent<LineRenderer>().enabled, Is.False);
+                left.LookAt(panel.Find("Path").position);
+                room.UpdateWorkshop(press, default, false, false, Vector2.zero, false, false);
+                Assert.That(panel.Find("Draw").gameObject.activeInHierarchy, Is.True);
+                Assert.That(panel.Find("Tap").gameObject.activeInHierarchy, Is.False);
+                left.LookAt(panel.Find("Project").position);
+                room.UpdateWorkshop(press, default, false, false, Vector2.zero, false, false);
+                Assert.That(panel.Find("Save").gameObject.activeInHierarchy, Is.True);
+                Assert.That(panel.Find("Draw").gameObject.activeInHierarchy, Is.False);
+                room.UpdateWorkshop(default, default, false, true, Vector2.zero, false, false);
+                Assert.That(root.gameObject.activeSelf, Is.False);
+                var previous = root.position;
+                game.head.position += Vector3.right * .4f;
+                room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, false, recallPanel: true);
+                Assert.That(root.gameObject.activeSelf, Is.True);
+                Assert.That(root.position.x, Is.EqualTo(previous.x + .4f).Within(.001f));
+
+                left.LookAt(panel.Find("Test").position);
+                room.UpdateWorkshop(press, default, false, false, Vector2.zero, false, false);
+                Assert.That(game.State, Is.EqualTo(SessionState.Playing));
+                Assert.That(game.Map.AudioStart, Is.EqualTo(.2));
+                Assert.That(game.Map.Notes[0].Beat, Is.EqualTo(.8).Within(.001));
+                var stage = (RhythmStage)typeof(RhythmGame).GetField("stage", field).GetValue(game);
+                var glyph = stage.Root.Find("Note 0 L/Flick silhouette");
+                stage.Render(default, default, .75);
+                Assert.That(glyph.gameObject.activeInHierarchy, Is.True);
+                Assert.That(Vector3.Distance(glyph.forward, original * Vector3.forward), Is.LessThan(.0001f));
+                game.head.position += Vector3.right * .5f;
+                stage.Render(default, default, .75);
+                Assert.That(Vector3.Distance(glyph.forward, original * Vector3.forward), Is.LessThan(.0001f));
+                room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, true);
+                Assert.That(game.State, Is.EqualTo(SessionState.Ready));
+                Assert.That(room.WorkshopActive, Is.True);
+                VerifyPlacement(game, room, project, folder, panel);
+                VerifyPlayback(room, workshop, project, panel);
+            }
+            finally
+            {
+                UnityEngine.Object.Destroy(owner);
+                Directory.Delete(folder, true);
+            }
+            yield return new ExitPlayMode();
+        }
+
+        static IEnumerator VerifyFreeWorkshop(RhythmGame game, RhythmRoom room, string folder, string audio)
+        {
+            const BindingFlags field = BindingFlags.Instance | BindingFlags.NonPublic;
+            var head = game.head;
+            head.SetPositionAndRotation(new Vector3(-3, 1.6f, 8), Quaternion.Euler(12, 65, 7));
+            room.Update(false, false, false, Vector2.zero);
+            var guide = head.Find("Boundary guide");
+            Assert.That(guide.gameObject.activeSelf, Is.True);
+            Assert.That(guide.Find("Workshop").GetComponent<Text>().text, Does.Contain("工坊测试"));
+            Assert.That(room.OpenWorkshop(), Is.True);
+            Assert.That(guide.gameObject.activeSelf, Is.False);
+            var workshop = (RhythmWorkshop)typeof(RhythmRoom).GetField("workshop", field).GetValue(room);
+            Assert.That(workshop.Area.IsUnbounded, Is.True);
+            var outline = game.transform.Find("Freeman Room (Runtime)/Measured perimeter").GetComponent<LineRenderer>();
+            Assert.That(outline.enabled, Is.False);
+            var project = new WorkshopProject { title = "自由测试曲", audio = audio };
+            typeof(RhythmWorkshop).GetMethod("LoadAudio", field).Invoke(workshop, new object[] { folder, project, true });
+            var busy = typeof(RhythmWorkshop).GetField("busy", field);
+            double deadline = Time.realtimeSinceStartupAsDouble + 10;
+            while ((bool)busy.GetValue(workshop) && Time.realtimeSinceStartupAsDouble < deadline) yield return null;
+            Assert.That((bool)busy.GetValue(workshop), Is.False);
+            var press = new WorkshopHandInput(true, true, true);
+            var controls = GameObject.Find("Workshop controls").transform;
+            void Click(string path)
+            {
+                game.leftController.position = head.position;
+                game.leftController.LookAt(controls.Find(path).position);
+                room.UpdateWorkshop(press, default, false, false, Vector2.zero, false, false);
+                if (room.WorkshopActive)
+                    room.UpdateWorkshop(new WorkshopHandInput(true, false, false), default, false, false, Vector2.zero, false, false);
+            }
+
+            head.position += new Vector3(-30, 0, 32);
+            room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, false, recallPanel: true);
+            Click("Editor/Timeline");
+            var target = head.position + new Vector3(.2f, -.3f, .6f);
+            game.rightController.position = target - Vector3.forward * .08f;
+            room.UpdateWorkshop(default, press, false, false, Vector2.zero, false, false);
+            var note = WorkshopLibrary.Read(folder).notes.Single();
+            Assert.That(note.time, Is.EqualTo(1).Within(.001));
+            Assert.That(Inside(Room(), note.position), Is.False);
+            Assert.That(Vector3.Distance(workshop.Area.Origin + workshop.Area.Rotation * note.position, target), Is.LessThan(.001f));
+            Click("Editor/Test");
+            Assert.That(game.State, Is.EqualTo(SessionState.Playing));
+            head.position += Vector3.right * 100;
+            room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, false);
+            Assert.That(game.State, Is.EqualTo(SessionState.Playing));
+            Assert.That(outline.enabled, Is.False);
+            var stage = (RhythmStage)typeof(RhythmGame).GetField("stage", field).GetValue(game);
+            stage.Render(default, default, .95);
+            Assert.That(Vector3.Distance(stage.Root.Find("Note 0 L").position, target), Is.LessThan(.001f));
+            Assert.That(stage.Root.Find("Standing position light guide").gameObject.activeSelf, Is.False);
+            room.UpdateWorkshop(default, default, true, false, Vector2.zero, false, false);
+            Assert.That(game.State, Is.EqualTo(SessionState.Paused));
+            room.UpdateWorkshop(default, default, true, false, Vector2.zero, false, false);
+            Assert.That(game.State, Is.EqualTo(SessionState.Playing));
+            room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, true);
+            Assert.That(game.State, Is.EqualTo(SessionState.Ready));
+            room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, false, recallPanel: true);
+            Click("Editor/Project");
+            Click("Editor/Home");
+            Assert.That(room.WorkshopActive, Is.False);
+            yield return null;
+
+            // Entering halfway through calibration hides markers temporarily and preserves the corner count.
+            head.SetPositionAndRotation(Vector3.up * 1.65f, Quaternion.identity);
+            room.Update(false, false, false, Vector2.zero);
+            Assert.That(guide.gameObject.activeSelf, Is.True);
+            room.Update(true, false, false, Vector2.zero);
+            Assert.That(guide.gameObject.activeSelf, Is.False);
+            room.Update(true, false, false, Vector2.zero);
+            var marker = game.transform.Find("Freeman Room (Runtime)/Corner 1").GetComponent<LineRenderer>();
+            Assert.That(marker.enabled, Is.True);
+            Assert.That(room.OpenWorkshop(), Is.True);
+            Assert.That(marker.enabled, Is.False);
+            controls = GameObject.Find("Workshop controls").transform;
+            Click("Welcome/Home");
+            Assert.That(room.WorkshopActive, Is.False);
+            room.Update(false, false, false, Vector2.zero);
+            Assert.That(marker.enabled, Is.True);
+            Assert.That(head.Find("Room instructions/Heading").GetComponent<Text>().text, Does.Contain("2 / 3"));
+            room.Update(false, true, false, Vector2.zero);
+            yield return null;
+        }
+
+        static void VerifyPlayback(RhythmRoom room, RhythmWorkshop workshop, WorkshopProject project, Transform panel)
+        {
+            const BindingFlags field = BindingFlags.NonPublic | BindingFlags.Instance;
+            var clock = panel.Find("Time tag/Current time").GetComponent<Text>();
+            var playhead = (RectTransform)panel.Find("Playhead");
+            var scene = GameObject.Find("Workshop preview");
+            LineRenderer[] Cursors() => scene.GetComponentsInChildren<LineRenderer>()
+                .Where(x => x.name == "Workshop position at time" && x.enabled).ToArray();
+            void Update(bool play = false) => room.UpdateWorkshop(default, default, play, false, Vector2.zero, false, false);
+            void Seek(double seconds)
+            {
+                typeof(RhythmWorkshop).GetMethod("Seek", field).Invoke(workshop, new object[] { seconds });
+                Update();
+            }
+
+            var first = new Note { kind = NoteKind.Hold, time = .2, position = Vector3.one };
+            first.path.Add(new Point { time = .6, position = new Vector3(2, 1, 1) });
+            first.path.Add(new Point { time = .95, position = new Vector3(2, 2, 1) });
+            var second = new Note { kind = NoteKind.Hold, time = .4, position = new Vector3(1, 2, 2) };
+            second.path.Add(new Point { time = .9, position = new Vector3(2, 2, 2) });
+            project.notes.Add(first);
+            project.notes.Add(second);
+            Seek(.5);
+            Assert.That(clock.text, Is.EqualTo("00:00.50"));
+            var rings = Cursors();
+            Assert.That(rings.Length, Is.EqualTo(2));
+            Assert.That(rings[0].transform.localPosition, Is.EqualTo(first.Sample(.5)));
+            Assert.That(rings[1].transform.localPosition, Is.EqualTo(second.Sample(.5)));
+            Update(true);
+            // Simulate elapsed audio time even in a batch editor without an audio output.
+            typeof(RhythmWorkshop).GetField("playDsp", field).SetValue(workshop, AudioSettings.dspTime - .2);
+            Update();
+            var now = (double)typeof(RhythmWorkshop).GetField("time", field).GetValue(workshop);
+            Assert.That(now, Is.InRange(.69, .89));
+            Assert.That(clock.text, Is.EqualTo(WorkshopPanel.Clock(now)));
+            Assert.That(playhead.anchoredPosition.x, Is.EqualTo((now / 2 - .5) * 876).Within(.01));
+            Assert.That(rings[0].transform.localPosition, Is.EqualTo(first.Sample(now)));
+            Assert.That(rings[1].transform.localPosition, Is.EqualTo(second.Sample(now)));
+            Update(true);
+            Assert.That(clock.text, Is.EqualTo(WorkshopPanel.Clock(now)));
+            Seek(1.5);
+            Assert.That(Cursors(), Is.Empty);
+            Seek(.92);
+            Assert.That(Cursors().Single(), Is.SameAs(rings[0]));
+        }
+
+        static void VerifyPlacement(RhythmGame game, RhythmRoom room, WorkshopProject project, string folder, Transform panel)
+        {
+            var press = new WorkshopHandInput(true, true, true);
+            var release = new WorkshopHandInput(true, false, false);
+            var left = game.leftController;
+            var right = game.rightController;
+            void Click(string name)
+            {
+                room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, false);
+                var button = panel.Find(name);
+                Assert.That(button.gameObject.activeInHierarchy, Is.True, name);
+                left.LookAt(button.position);
+                room.UpdateWorkshop(press, default, false, false, Vector2.zero, false, false);
+                room.UpdateWorkshop(release, default, false, false, Vector2.zero, false, false);
+            }
+            void Stamp(Vector3 target, Quaternion rotation)
+            {
+                right.SetPositionAndRotation(target - rotation * Vector3.forward * .08f, rotation);
+                room.UpdateWorkshop(default, press, false, false, Vector2.zero, false, false);
+                room.UpdateWorkshop(default, release, false, false, Vector2.zero, false, false);
+            }
+            void CheckFacing(Note note, Vector3 eye)
+            {
+                var expected = (project.PositionOf(note) - eye).normalized;
+                Assert.That(Vector3.Distance(note.facing * Vector3.forward, expected), Is.LessThan(.0001f));
+            }
+
+            Click("Notes");
+            var eye = game.head.position;
+            var point = eye + new Vector3(.2f, -.3f, .5f);
+            var sideways = Quaternion.Euler(0, 90, 0);
+            Click("Tap");
+            Stamp(point, Quaternion.identity);
+            Stamp(point, sideways);
+            CheckFacing(project.notes[1], eye);
+            CheckFacing(project.notes[2], eye);
+            Click("Flick");
+            Stamp(point, Quaternion.identity);
+            Stamp(point, Quaternion.Euler(0, 0, -90));
+            var flick = project.notes[4];
+            CheckFacing(flick, eye);
+            Assert.That(Vector3.Distance(project.notes[3].strike, flick.strike), Is.LessThan(.0001f));
+            Assert.That(WorkshopLibrary.Read(folder).notes[4].useDefaultStrike, Is.True);
+            Click("Strike");
+            Stamp(point, sideways);
+            CheckFacing(flick, eye);
+            game.head.position += Vector3.left * .5f;
+            Click("Facing");
+            CheckFacing(flick, game.head.position);
+            Click("Move");
+            Stamp(point + Vector3.up * .4f, Quaternion.identity);
+            CheckFacing(flick, game.head.position);
+            var saved = WorkshopLibrary.Read(folder).notes[4];
+            Assert.That(saved.useDefaultStrike, Is.False);
+            Assert.That(Vector3.Distance(saved.strike, Vector3.right), Is.LessThan(.0001f));
+
+            Click("Hold");
+            var firstEye = game.head.position;
+            var start = firstEye + new Vector3(-.3f, .1f, .6f);
+            Stamp(start, sideways);
+            game.head.position += Vector3.right * .2f;
+            Click("Forward");
+            Click("Forward");
+            Stamp(start + Vector3.right, Quaternion.identity);
+            var hold = project.notes[5];
+            CheckFacing(hold, firstEye);
+            Click("Path");
+            Click("AttachFlick");
+            var onPath = start + Vector3.right * .5f;
+            Stamp(onPath + Vector3.up * .15f, sideways);
+            var attached = project.notes[6];
+            Assert.That(attached.parent, Is.EqualTo(hold.id));
+            Assert.That(Vector3.Distance(project.PositionOf(attached), onPath), Is.LessThan(.0001f));
+            CheckFacing(attached, game.head.position);
+            Click("Notes");
+            Click("Select");
+            Stamp(onPath, Quaternion.identity);
+            Click("Strike");
+            Stamp(onPath, sideways);
+            Assert.That(Vector3.Distance(attached.strike, Vector3.right), Is.LessThan(.0001f));
+        }
     }
 }

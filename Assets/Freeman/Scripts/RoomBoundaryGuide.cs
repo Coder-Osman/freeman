@@ -46,6 +46,8 @@ namespace Freeman
             confirmKey = Disc("Confirm key", -398, -131, 40, Mint);
             confirmLabel = Label("Confirm", "A", -418, -131, 40, 24, Dark, true);
             action = Label("Action", "", -362, -131, 563, 25, Ink);
+            Label("Workshop", editor ? "F2  工坊测试" : "按下右摇杆  工坊测试", 166, -131, 252, 22, Muted)
+                .alignment = TextAnchor.MiddleRight;
             Hide();
         }
 

@@ -412,6 +412,15 @@ namespace Freeman.Tests
                 Assert.That(actions.preferredWidth, Is.LessThan(panel.rect.width));
                 Assert.That(body.preferredWidth, Is.LessThan(panel.rect.width));
                 Assert.That(PlayerPrefs.GetInt(RealityBackgroundPreference), Is.EqualTo(preference));
+                game.leftController.position = game.head.position;
+                Assert.That(room.OpenWorkshop(), Is.True);
+                Assert.That(requested, Is.EqualTo(preference == 1));
+                var home = GameObject.Find("Workshop controls").transform.Find("Welcome/Home");
+                game.leftController.LookAt(home.position);
+                room.UpdateWorkshop(new WorkshopHandInput(true, true, true), default,
+                    false, false, Vector2.zero, false, false);
+                Assert.That(room.WorkshopActive, Is.False);
+                Assert.That(requested, Is.True);
                 game.head.position = new Vector3(3, 1.65f, 0);
                 available = false;
                 Tick(confirm: true);
@@ -443,7 +452,10 @@ namespace Freeman.Tests
                 Assert.That(marker.enabled, Is.False);
                 Tick(confirm: true);
                 Assert.That(marker.enabled, Is.True);
+                Assert.That(room.OpenWorkshop(), Is.True);
                 typeof(RhythmRoom).GetField("originChanged", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(room, true);
+                room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, false);
+                Assert.That(room.WorkshopActive, Is.False);
                 Tick();
                 Assert.That(guide.gameObject.activeSelf, Is.True);
                 Assert.That(marker.enabled, Is.False);
