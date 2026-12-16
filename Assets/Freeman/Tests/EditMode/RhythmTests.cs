@@ -215,7 +215,7 @@ namespace Freeman.Tests
             Assert.That(lead, Is.EqualTo(2.4 / speed).Within(1e-9));
             foreach (double fraction in new[] { 0d, .25, .5, .75, 1, 1.25 })
             {
-                var slice = new MovementCorridor.Section(default, .3f, .875f, lead * fraction, lead);
+                var slice = new MovementCorridor.Section(default, .3f, .84f, lead * fraction, lead);
                 Assert.That(slice.Opacity, Is.EqualTo(RhythmNoteVisuals.Opacity(noteLead * fraction, noteLead))
                     .Within(.00001f));
             }
@@ -231,11 +231,11 @@ namespace Freeman.Tests
             const float stride = .52f, reach = .8f;
             var rotation = Quaternion.Euler(0, 73, 0);
             const double beat = 2.4;
-            var slice = new MovementCorridor.Section(map.TrailAt(beat), stride, reach * 1.25f, 0, 2);
+            var slice = new MovementCorridor.Section(map.TrailAt(beat), stride, reach * 1.2f, 0, 2);
             var tangent = rotation * (map.TrailPosition(beat + .01, stride) - map.TrailPosition(beat - .01, stride));
             var width = rotation * (slice.Right - slice.Left);
             Assert.That(Vector3.Distance((slice.Left + slice.Right) / 2, map.TrailPosition(beat, stride)), Is.LessThan(.00001f));
-            Assert.That(width.magnitude, Is.EqualTo(2.5f * reach).Within(.0001f));
+            Assert.That(width.magnitude, Is.EqualTo(2.4f * reach).Within(.0001f));
             Assert.That(Mathf.Abs(Vector3.Dot(tangent.normalized, width.normalized)), Is.LessThan(.0001f));
             Assert.That(width.y, Is.Zero);
         }
@@ -247,11 +247,11 @@ namespace Freeman.Tests
             int cursor = 0;
             map.SampleTrail(1, ref cursor, out double stop);
             Assert.That(stop, Is.EqualTo(1.01));
-            var before = new MovementCorridor.Section(map.SampleTrail(stop, ref cursor, out double start), .5f, .875f, 0, 1);
-            var after = new MovementCorridor.Section(map.SampleTrail(start, ref cursor, out _), .5f, .875f, 0, 1);
+            var before = new MovementCorridor.Section(map.SampleTrail(stop, ref cursor, out double start), .5f, .84f, 0, 1);
+            var after = new MovementCorridor.Section(map.SampleTrail(start, ref cursor, out _), .5f, .84f, 0, 1);
             Assert.That(before.Center, Is.EqualTo(after.Center));
             Assert.That(Vector3.Dot(before.Right - before.Center, after.Right - after.Center), Is.EqualTo(0).Within(.00001f));
-            Assert.That(Vector3.Distance(after.Left, after.Right), Is.EqualTo(1.75f).Within(.00001f));
+            Assert.That(Vector3.Distance(after.Left, after.Right), Is.EqualTo(1.68f).Within(.00001f));
         }
 
         [TestCase(SessionState.Ready, false)]

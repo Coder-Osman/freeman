@@ -13,7 +13,7 @@ namespace Freeman
         const int Intervals = 96;
         const float AboveEyes = .46f;
         const float FloorLift = .012f;
-        const float WidthInReaches = 2.5f;
+        const float WidthInReaches = 2.4f;
         const int RowSize = 8;
         float eyeHeight;
         readonly Beatmap map;

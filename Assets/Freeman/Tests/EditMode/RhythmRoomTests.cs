@@ -1242,7 +1242,7 @@ namespace Freeman.Tests
             Assert.That(fade[fade.Count - 1].w, Is.Zero.Within(.0001f));
             var leftEdge = points[fade.FindLastIndex(uv => uv.y == 1 && uv.x == -1)];
             var rightEdge = points[fade.FindLastIndex(uv => uv.y == 1 && uv.x == 1)];
-            Assert.That(Vector3.Distance(leftEdge, rightEdge), Is.EqualTo(2.5f * game.Judge.Reach).Within(.0001f));
+            Assert.That(Vector3.Distance(leftEdge, rightEdge), Is.EqualTo(2.4f * game.Judge.Reach).Within(.0001f));
             var endPoint = (leftEdge + rightEdge) * .5f;
             var future = game.Map.SecondsToBeat(startTime + 4 * game.NoteApproachSeconds);
             Assert.That(Vector3.Distance(endPoint, game.Map.TrailPosition(future, game.Judge.Stride)), Is.LessThan(.0001f));

@@ -2,7 +2,7 @@ Shader "Freeman/Movement Corridor"
 {
     Properties
     {
-        _HalfWidth ("Half width in metres", Float) = 0.875
+        _HalfWidth ("Half width in metres", Float) = 0.84
         _EyeHeight ("Reference eye height", Float) = 1.65
         _WallHeight ("Wall height", Float) = 2.11
         _WallData ("Wall lengths and chevron intensities", Vector) = (1,1,1,1)
