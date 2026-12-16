@@ -261,5 +261,80 @@ namespace Freeman.Tests
             }
             yield return new ExitPlayMode();
         }
+
+        [Test]
+        public void ScrubAudioResamplesTheTraversedIntervalInBothDirections()
+        {
+            // Encoded sample value is song time, with opposite signs on left/right.
+            const int rate = 8000;
+            var clip = AudioClip.Create("Stereo ramp", rate, 2, rate, false);
+            try
+            {
+                var ramp = new float[rate * 2];
+                for (int i = 0; i < rate; i++)
+                {
+                    ramp[i * 2] = i / (float)rate;
+                    ramp[i * 2 + 1] = -ramp[i * 2];
+                }
+                Assert.That(clip.SetData(ramp, 0), Is.True);
+                var audio = new WorkshopScrubBuffer(rate);
+                audio.Bind(clip);
+                var output = new float[320];
+                void Sweep(double from, double to, double midpoint)
+                {
+                    Assert.That(audio.Write(from, to, .02), Is.True);
+                    audio.Read(output, 2);
+                    Assert.That(output[160], Is.EqualTo(midpoint).Within(.001));
+                    Assert.That(output[161], Is.EqualTo(-midpoint).Within(.001));
+                    Assert.That(Math.Sign(output[240] - output[80]), Is.EqualTo(Math.Sign(to - from)));
+                }
+                Sweep(.25, .27, .26);    // 1x
+                Sweep(.27, .28, .275);   // 0.5x
+                Sweep(.8, .76, .78);     // -2x
+                Sweep(1, .98, .99);      // Reverse at the last sample must not wrap to the start.
+                Sweep(.02, .94, .86);    // A fast sweep follows the destination at bounded pitch.
+                Sweep(.94, .1, .18);
+                Assert.That(audio.Write(.1, .1, .02), Is.False);
+                audio.Read(output, 2);
+                Assert.That(output.Skip(32), Is.All.EqualTo(0f));
+                Assert.That(audio.Write(.1, .11, .02), Is.True);
+                audio.Stop();
+                audio.Read(output, 2);
+                Assert.That(output, Is.All.EqualTo(0f));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(clip); }
+        }
+
+        [Test]
+        public void ScrubMixerResamplesMonoAcrossUpdatesAndDropsOldAudioAfterInterrupts()
+        {
+            var clip = AudioClip.Create("Mono", 8000, 1, 8000, false);
+            try
+            {
+                Assert.That(clip.SetData(Enumerable.Repeat(.4f, 8000).ToArray(), 0), Is.True);
+                var audio = new WorkshopScrubBuffer(48000);
+                audio.Bind(clip);
+                var output = new float[2048];
+                for (int i = 0; i < 48; i++)
+                {
+                    double from = i % 2 == 0 ? .1 : .3;
+                    Assert.That(audio.Write(from, from + .01, 512d / 48000), Is.True);
+                    Assert.That(audio.Write(from + .01, from + .02, 512d / 48000), Is.True);
+                    audio.Read(output, 2);
+                    Assert.That(output[512], Is.EqualTo(.4f).Within(.001));
+                    Assert.That(output[513], Is.EqualTo(output[512]));
+                    Assert.That(output[2047], Is.EqualTo(output[512]));
+                }
+                audio.Stop();
+                audio.Read(output, 2);
+                Assert.That(output, Is.All.EqualTo(0f));
+                audio.Write(.1, .2, .03);
+                audio.Bind(null);
+                Assert.That(audio.Write(.1, .2, .03), Is.False);
+                audio.Read(output, 2);
+                Assert.That(output, Is.All.EqualTo(0f));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(clip); }
+        }
     }
 }
