@@ -1,0 +1,1076 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.Networking;
+using static Freeman.WorkshopProject;
+using Object = UnityEngine.Object;
+using Icon = Freeman.WorkshopIcon;
+
+namespace Freeman
+{
+    internal sealed class RhythmWorkshop : IDisposable
+    {
+        enum Tool { Tap, Flick, Hold, Select, Point, AttachTap, AttachFlick, Move, Strike, Draw }
+
+        sealed class Marker
+        {
+            public LineRenderer ring, arrow, path, direction;
+        }
+
+        [Serializable]
+        sealed class ImportResult
+        {
+            public string status, name, audio;
+        }
+
+        const float TipOffset = .08f;
+        const float SelectionRadius = .22f;
+        const double Frame = .01;
+        internal const float PreviewVolume = .55f;
+        const long MaxFileSize = 128L * 1024 * 1024;
+        readonly RhythmGame game;
+        internal readonly RhythmRoomArea Area;
+        readonly WorkshopLibrary library;
+        readonly WorkshopPanel panel;
+        readonly AudioSource preview, hitPreview;
+        readonly WorkshopScrubAudio scrubAudio;
+        readonly Dictionary<Note, double> scrubHits = new Dictionary<Note, double>();
+        const double FlashDuration = .13;
+        double nextTap, nextFlick, dragFrom, dragElapsed;
+        readonly Transform scene;
+        readonly LineRenderer activeSegment, placementCursor;
+        readonly List<Note> visibleHolds = new List<Note>();
+        readonly List<LineRenderer> holdCursors = new List<LineRenderer>();
+        readonly MaterialPropertyBlock tint = new MaterialPropertyBlock();
+        readonly List<Marker> markers = new List<Marker>();
+        readonly Func<Beatmap, AudioClip, bool> test;
+        readonly List<Vector3> drawing = new List<Vector3>();
+        WorkshopProject project;
+        string folder, importFolder;
+        AudioClip clip;
+        Note selected, pendingHold;
+        Note deleteCandidate;
+        Tool tool;
+        double time, nextRedraw, viewStart, drawFrom, drawTo, nextStroke, playDsp, playFrom;
+        int zoom;
+        bool busy, picking, visible = true, controlsVisible = true, playing, dirty = true, saveFailed;
+        Coroutine load, waveform;
+        UnityWebRequest request;
+        string message = "支持 MP3、WAV 和 OGG，谱面自动保存在头显中";
+        public bool ExitRequested { get; private set; }
+        public bool CanLeave => !busy && !saveFailed;
+
+        public RhythmWorkshop(RhythmGame game, RhythmRoomArea area, Func<Beatmap, AudioClip, bool> test,
+            WorkshopLibrary library = null)
+        {
+            this.game = game;
+            Area = area;
+            this.test = test;
+            this.library = library ?? new WorkshopLibrary(Path.Combine(Application.persistentDataPath, "Workshop"));
+            scene = new GameObject("Workshop preview").transform;
+            scene.SetParent(game.transform, false);
+            scene.SetPositionAndRotation(area.Origin, area.Rotation);
+            preview = scene.gameObject.AddComponent<AudioSource>();
+            preview.playOnAwake = false;
+            preview.spatialBlend = 0;
+            preview.volume = PreviewVolume;
+            hitPreview = scene.gameObject.AddComponent<AudioSource>();
+            hitPreview.playOnAwake = false;
+            hitPreview.spatialBlend = 0;
+            var dragAudio = new GameObject("Workshop drag audio");
+            scrubAudio = dragAudio.AddComponent<WorkshopScrubAudio>();
+            dragAudio.transform.SetParent(scene, false);
+            activeSegment = MakeLine("Workshop selected segment", .029f);
+            activeSegment.positionCount = 2;
+            activeSegment.enabled = false;
+            placementCursor = RhythmNoteVisuals.Shape("Workshop right placement cursor", scene, game.neutralMaterial, false, .004f, .027f);
+            RhythmNoteVisuals.SetOpacity(placementCursor, WorkshopIcons.Blue, .9f, tint);
+            placementCursor.enabled = false;
+            panel = new WorkshopPanel(game.head, game.neutralMaterial, Resources.Load<Font>("FreemanUI/NotoSansSC-Regular"));
+            AddButtons();
+        }
+
+        void AddButtons()
+        {
+            void Exit() => ExitRequested = CanLeave;
+            string homeHint = Area.IsUnbounded ? "返回场地校准" : "返回大厅";
+            panel.AddWelcome(Import, () => OpenProject(1), Exit, homeHint);
+            panel.AddHeader(Icon.Import, "导入新音乐", 0, Import);
+            panel.AddHeader(Icon.Test, "试玩当前谱面", 1, Test);
+            panel.AddTransport(Icon.Back, "后退 0.01 秒", -401, () => Seek(time - Frame));
+            panel.AddTransport(Icon.Play, "试听", -312, TogglePlay, () => playing);
+            panel.AddTransport(Icon.Forward, "前进 0.01 秒", -223, () => Seek(time + Frame));
+            panel.AddTransport(Icon.TrimStart, "把当前时间设为裁剪起点", -119, () => SetTrim(true));
+            panel.AddTransport(Icon.TrimEnd, "把当前时间设为裁剪终点", 201, () => SetTrim(false));
+            panel.AddTransport(Icon.Zoom, "缩放时间轴    全曲 / 30 秒 / 5 秒", 402, Zoom);
+
+            var notes = WorkshopPanel.Section.Notes;
+            AddMode(Icon.Tap, "点击音符  ·  右扳机放置", notes, 0, Tool.Tap);
+            AddMode(Icon.Flick, "滑击音符  ·  右扳机放置", notes, 1, Tool.Flick);
+            AddMode(Icon.Hold, "长条音符  ·  依次放置起点和终点", notes, 2, Tool.Hold);
+            AddMode(Icon.Select, "选中音符", notes, 3, Tool.Select);
+            AddMode(Icon.Move, "移动音符", notes, 4, Tool.Move);
+            panel.AddTool(Icon.Facing, "让选中的音符朝向我", notes, 5, FaceMe);
+            AddMode(Icon.Strike, "设置滑击的打击方向", notes, 6, Tool.Strike);
+            panel.AddTool(Icon.Jump, "跳到选中音符的时间", notes, 7, () => { if (selected != null) Seek(selected.time); });
+            panel.AddTool(Icon.Retime, "将选中的音符移到此时", notes, 8, Retiming);
+            panel.AddTool(Icon.Delete, "删除选中的音符", notes, 9, Remove);
+
+            var path = WorkshopPanel.Section.Path;
+            AddMode(Icon.Point, "编辑轨迹点", path, 0, Tool.Point);
+            panel.AddTool(Icon.Split, "在当前时间插入断点", path, 1, Split);
+            AddMode(Icon.Draw, "手绘轨迹段", path, 2, Tool.Draw);
+            AddMode(Icon.AttachTap, "在长条上附加点击", path, 3, Tool.AttachTap);
+            AddMode(Icon.AttachFlick, "在长条上附加滑击", path, 4, Tool.AttachFlick);
+            panel.AddTool(Icon.HoldEnd, "设置长条终点时间", path, 5, RetimeHoldEnd);
+            panel.AddTool(Icon.DeletePoint, "删除轨迹点", path, 6, RemovePoint);
+            panel.AddTool(Icon.Cancel, "取消当前操作", path, 7, () => { Choose(Tool.Select); message = "已取消当前操作"; });
+
+            var projectTools = WorkshopPanel.Section.Project;
+            panel.AddTool(Icon.Previous, "上个谱面", projectTools, 0, () => OpenProject(-1));
+            panel.AddTool(Icon.Next, "下个谱面", projectTools, 1, () => OpenProject(1));
+            panel.AddTool(Icon.Save, "保存谱面", projectTools, 2, () => Save(true));
+            panel.AddTool(Icon.Home, homeHint, projectTools, 3, Exit);
+        }
+
+        void AddMode(Icon icon, string hint, WorkshopPanel.Section section, int index, Tool mode) =>
+            panel.AddTool(icon, hint, section, index, () => Choose(mode), () => tool == mode);
+
+        public void Update(WorkshopHandInput left, WorkshopHandInput right, bool inArea, bool play, bool toggleControls,
+            Vector2 stick, bool recallPanel, bool back)
+        {
+            PollImport();
+            if (!visible || ExitRequested) return;
+            bool wasAdjustingTime = panel.AdjustingTime;
+            if (toggleControls || recallPanel)
+            {
+                controlsVisible = recallPanel || !controlsVisible;
+                if (recallPanel) panel.Recenter();
+                panel.SetVisible(controlsVisible);
+            }
+            if (!inArea) Pause();
+            if (play && inArea && !wasAdjustingTime) TogglePlay();
+            Advance();
+            double beforeDrag = time;
+
+            var panelHand = game.leftController;
+            var ray = new Ray(panelHand.position, panelHand.forward);
+#if UNITY_EDITOR
+            if (game.RoomPreview && Mouse.current != null)
+            {
+                var mouse = Mouse.current;
+                if (mouse.leftButton.isPressed || mouse.leftButton.wasPressedThisFrame || mouse.leftButton.wasReleasedThisFrame ||
+                    (mouse.delta.ReadValue() != Vector2.zero && !left.Held))
+                {
+                    ray = game.head.GetComponent<Camera>().ScreenPointToRay(mouse.position.ReadValue());
+                    left = new WorkshopHandInput(true, mouse.leftButton.isPressed, mouse.leftButton.wasPressedThisFrame);
+                }
+                if (mouse.rightButton.isPressed || mouse.rightButton.wasPressedThisFrame)
+                    right = new WorkshopHandInput(true, mouse.rightButton.isPressed, mouse.rightButton.wasPressedThisFrame);
+            }
+#endif
+            if (controlsVisible)
+                panel.Input(ray, inArea && !busy ? left : default, stick.y, Scrub, PanTimeline);
+            if (wasAdjustingTime && !panel.AdjustingTime) FinishTimelineDrag();
+            if (!visible || ExitRequested) return;
+
+            bool stickSeek = inArea && !wasAdjustingTime && !panel.Dragging && !recallPanel &&
+                Mathf.Abs(stick.x) > .18f && HasMusic && !busy;
+            if (stickSeek)
+                Seek(time + stick.x * (Mathf.Abs(stick.x) > .8f ? 4 : .5) * Time.unscaledDeltaTime);
+
+            // A press on the ruler and a tap on the waveform are jumps, not sweeps across the song.
+            if (stickSeek || (wasAdjustingTime && panel.AdjustingTime))
+                PreviewDrag(beforeDrag, time, Time.unscaledDeltaTime, stickSeek);
+            else dragElapsed = 0;
+
+            var position = scene.InverseTransformPoint(game.rightController.TransformPoint(Vector3.forward * TipOffset));
+            bool canEdit = right.Tracked && inArea && HasMusic && !busy;
+            placementCursor.enabled = canEdit && Inside(Area, position);
+            if (canEdit)
+            {
+                // Preview and commit the exact same point, including a snap onto a Hold.
+                double? attachment = null;
+                if ((tool is Tool.AttachTap or Tool.AttachFlick) && selected?.kind == NoteKind.Hold)
+                {
+                    double stamp = NearestOnHold(selected, position, out float distance);
+                    if (distance <= SelectionRadius * SelectionRadius)
+                    {
+                        attachment = stamp;
+                        position = selected.Sample(stamp);
+                    }
+                }
+                var facing = FacingFrom(scene.InverseTransformPoint(game.head.position), position);
+                if (placementCursor.enabled) placementCursor.transform.SetLocalPositionAndRotation(position, facing);
+                if (right.Pressed)
+                {
+                    if (tool == Tool.Draw) StartDrawing(position);
+                    else Place(position, facing, attachment);
+                }
+            }
+            if (drawing.Count > 0)
+            {
+                if (!right.Tracked || !inArea)
+                {
+                    drawing.Clear();
+                    message = "离开可编辑范围，手绘已取消";
+                }
+                else if (!right.Held) FinishDrawing();
+                else if (Inside(Area, position) && drawing.Count < MaximumPoints && Time.unscaledTimeAsDouble >= nextStroke)
+                {
+                    nextStroke = Time.unscaledTimeAsDouble + 1d / 24;
+                    if ((position - drawing[drawing.Count - 1]).sqrMagnitude > .0001f) drawing.Add(position);
+                }
+            }
+
+            if (dirty || Time.unscaledTimeAsDouble >= nextRedraw)
+            {
+                nextRedraw = Time.unscaledTimeAsDouble + 1d / 25;
+                dirty = false;
+                Refresh(inArea);
+            }
+            if (controlsVisible) panel.SetPlayhead(time);
+            UpdateHoldCursors();
+        }
+
+        bool HasMusic => clip != null && project != null;
+        double Duration => clip ? clip.length : 0;
+        double ViewLength => Math.Min(Duration, zoom == 0 ? Duration : zoom == 1 ? 30 : 5);
+
+        void Refresh(bool inArea)
+        {
+            var heading = HasMusic ? project.title : "创意工坊";
+            if (Area.IsUnbounded) heading += "  ·  自由测试";
+            string detail = selected == null ? "" : $"    选中 {KindName(selected.kind)} {WorkshopPanel.Clock(selected.time)}" +
+                (selected.kind == NoteKind.Hold ? $" — {WorkshopPanel.Clock(selected.End)}" : "");
+            string selection = HasMusic ? $"{project.notes.Count} 个音符{detail}" : "";
+            string unavailable = Area.IsUnbounded ? "正在等待位置追踪" : "请回到校准区域内继续编辑";
+            panel.Display(heading, inArea ? message : unavailable, selection,
+                project?.start ?? 0, project?.end ?? 0, viewStart, viewStart + ViewLength, Duration, zoom);
+            DrawScene();
+        }
+
+        static string KindName(NoteKind kind) => kind == NoteKind.Hold ? "长条" : kind == NoteKind.Flick ? "滑击" : "点击";
+
+        void Scrub(float fraction) => Seek(viewStart + fraction * ViewLength);
+
+        internal static bool Crossed(double from, double to, double stamp) =>
+            from < to ? from < stamp && stamp <= to : to <= stamp && stamp < from;
+
+        void PreviewDrag(double from, double to, double elapsed, bool stick)
+        {
+            if (!HasMusic || elapsed <= 0) return;
+            // Accumulate tiny movements so hand tremor is quiet and a slow sweep keeps its speed.
+            if (dragElapsed == 0) dragFrom = from;
+            if (to == from) { dragElapsed = 0; return; }
+            dragElapsed += elapsed;
+            if (!stick && Math.Abs(to - dragFrom) < Math.Min(.01, ViewLength * .00035)
+                && to > 0 && to < Duration) return;
+            from = dragFrom;
+            scrubAudio.Move(from, to, dragElapsed);
+            dragElapsed = 0;
+            double now = Time.unscaledTimeAsDouble;
+            bool tap = false, flick = false;
+            foreach (var note in project.notes)
+            {
+                // Check the whole interval, even if a fast sweep skips the note's visual window.
+                if (!Crossed(from, to, note.time)) continue;
+                if (note.kind == NoteKind.Flick) flick = true;
+                else tap = true; // Holds use the Tap sound at their head, just like gameplay.
+                if (scrubHits.Count < 16 || scrubHits.ContainsKey(note)) scrubHits[note] = now;
+            }
+            // Merge simultaneous attacks and limit repeated hits during controller jitter.
+            if (tap && now >= nextTap && game.tapHitSound)
+            {
+                hitPreview.PlayOneShot(game.tapHitSound, game.hitSoundVolume);
+                nextTap = now + .035;
+            }
+            if (flick && now >= nextFlick && game.flickHitSound)
+            {
+                hitPreview.PlayOneShot(game.flickHitSound, game.hitSoundVolume);
+                nextFlick = now + .035;
+            }
+        }
+
+        void StopDragAudio()
+        {
+            dragElapsed = 0;
+            scrubAudio.Stop();
+            hitPreview.Stop();
+            nextTap = nextFlick = 0;
+        }
+
+        void PanTimeline(float fraction)
+        {
+            if (!HasMusic || busy) return;
+            Pause();
+            double length = ViewLength;
+            double next = Math.Clamp(time + fraction * length, 0, Duration);
+            if (next == time) return;
+            // Move the song under the needle, allowing temporary blank space at either end.
+            // Limit it to half the view so the waveform never disappears during a long drag.
+            viewStart = Math.Clamp(viewStart + (next - time), -length / 2, Duration - length / 2);
+            time = next;
+            dirty = true;
+        }
+
+        void FinishTimelineDrag()
+        {
+            double start = Math.Clamp(viewStart, 0, Duration - ViewLength);
+            if (start == viewStart) return;
+            viewStart = start;
+            dirty = true;
+        }
+
+        public void Suspend()
+        {
+            Pause();
+            StopDragAudio();
+            scrubHits.Clear();
+            panel.ClearPointer();
+            FinishTimelineDrag();
+        }
+
+        void Seek(double where)
+        {
+            if (!HasMusic || busy) return;
+            Pause();
+            time = Math.Max(0, Math.Min(Duration, where));
+            if (time < viewStart || time > viewStart + ViewLength) CenterView();
+            dirty = true;
+        }
+
+        int SampleIndex(double seconds) => Mathf.Clamp((int)Math.Round(seconds * clip.frequency), 0, clip.samples - 1);
+
+        void Zoom()
+        {
+            if (!HasMusic) return;
+            zoom = (zoom + 1) % 3;
+            CenterView();
+        }
+
+        void CenterView()
+        {
+            viewStart = Math.Max(0, Math.Min(Duration - ViewLength, time - ViewLength / 2));
+            dirty = true;
+        }
+
+        void Advance()
+        {
+            if (!playing) return;
+            time = playFrom + Math.Max(0, AudioSettings.dspTime - playDsp);
+            if (time >= project.end) { time = project.end; Pause(); }
+            if (time > viewStart + ViewLength) CenterView();
+        }
+
+        void TogglePlay()
+        {
+            if (!HasMusic || busy) return;
+            StopDragAudio();
+            if (playing) { Pause(); return; }
+            if (time < project.start || time >= project.end) Seek(project.start);
+            playFrom = time;
+            playDsp = AudioSettings.dspTime + .025;
+            preview.timeSamples = SampleIndex(time);
+            preview.PlayScheduled(playDsp);
+            preview.SetScheduledEndTime(playDsp + project.end - time);
+            playing = true;
+            dirty = true;
+        }
+
+        public void Pause()
+        {
+            if (!playing) return;
+            playing = false;
+            preview.Stop();
+            dirty = true;
+        }
+
+        void SetTrim(bool first)
+        {
+            if (!HasMusic || busy) return;
+            Pause();
+            if (!project.SetRange(first ? time : project.start, first ? project.end : time, Duration))
+            { message = "裁剪起止至少相隔 0.10 秒"; return; }
+            message = "裁剪范围已更新，范围外的音符保留在草稿中";
+            Save();
+        }
+
+        void Save(bool explicitSave = false)
+        {
+            if (!HasMusic || busy) return;
+            try
+            {
+                WorkshopLibrary.Save(folder, project);
+                saveFailed = false;
+                if (explicitSave) message = "谱面已保存到头显";
+            }
+            catch (Exception error)
+            {
+                saveFailed = true;
+                message = "保存失败，请检查存储空间后重试";
+                Debug.LogWarning(error.Message);
+            }
+            dirty = true;
+        }
+
+        void ReleaseClip()
+        {
+            StopDragAudio();
+            scrubHits.Clear();
+            scrubAudio.Bind(null);
+            if (waveform != null) game.StopCoroutine(waveform);
+            waveform = null;
+            preview.clip = null;
+            if (clip) Object.Destroy(clip);
+            clip = null;
+        }
+
+        void Import()
+        {
+            if (busy || saveFailed) return;
+            Pause();
+            try
+            {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                importFolder = library.NewFolder();
+                using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                using var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
+                using var picker = new AndroidJavaClass("com.freeman.rhythmroom.WorkshopAudioPicker");
+                picker.CallStatic("open", activity, importFolder);
+                busy = picking = true;
+                message = "等待系统文件选择器";
+#elif UNITY_EDITOR
+                string source = UnityEditor.EditorUtility.OpenFilePanelWithFilters("导入音乐", "", new[] { "支持的音频", "mp3,wav,ogg" });
+                if (string.IsNullOrEmpty(source)) return;
+                if (new FileInfo(source).Length > MaxFileSize) { message = "音频不能超过 128 MB"; return; }
+                importFolder = library.NewFolder();
+                string name = "audio" + Path.GetExtension(source).ToLowerInvariant();
+                File.Copy(source, Path.Combine(importFolder, name));
+                LoadAudio(importFolder, new WorkshopProject { title = SafeTitle(Path.GetFileNameWithoutExtension(source)), audio = name }, true);
+#else
+                message = "请在 PICO 或 Unity 编辑器里导入本地音乐";
+#endif
+            }
+            catch (Exception error)
+            {
+                busy = picking = false;
+                message = "无法打开音频文件";
+                Debug.LogWarning(error.Message);
+            }
+        }
+
+        void PollImport()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (!picking) return;
+            string json;
+            using (var picker = new AndroidJavaClass("com.freeman.rhythmroom.WorkshopAudioPicker"))
+                json = picker.CallStatic<string>("consume");
+            if (string.IsNullOrEmpty(json)) return;
+            busy = picking = false;
+            var result = JsonUtility.FromJson<ImportResult>(json);
+            if (result.status == "ok")
+                LoadAudio(importFolder, new WorkshopProject { title = SafeTitle(Path.GetFileNameWithoutExtension(result.name)), audio = result.audio }, true);
+            else
+            {
+                message = result.status switch
+                {
+                    "cancel" => "已取消导入",
+                    "picker" => "头显没有可用的文件选择器",
+                    "format" => "请选择 MP3、WAV 或 OGG",
+                    "size" => "音频不能超过 128 MB",
+                    _ => "无法读取所选音频"
+                };
+            }
+#endif
+        }
+
+        void OpenProject(int direction)
+        {
+            if (busy || saveFailed) return;
+            try
+            {
+                var projects = library.Projects();
+                if (projects.Length == 0) { message = "还没有保存的谱面"; return; }
+                int current = Array.IndexOf(projects, folder);
+                int next = current < 0 ? (direction > 0 ? 0 : projects.Length - 1) : (current + direction + projects.Length) % projects.Length;
+                var item = WorkshopLibrary.Read(projects[next]);
+                if (item == null) { message = "无法读取谱面"; return; }
+                LoadAudio(projects[next], item, false);
+            }
+            catch (Exception error)
+            {
+                message = "无法打开本地谱面";
+                Debug.LogWarning(error.Message);
+            }
+        }
+
+        static string SafeTitle(string raw)
+        {
+            var name = new string((raw ?? "").Where(c => !char.IsControl(c) && c != '<' && c != '>').Take(32).ToArray()).Trim();
+            return name.Length == 0 ? "本地音乐" : name;
+        }
+
+        void LoadAudio(string directory, WorkshopProject item, bool fresh)
+        {
+            AudioType type = item.audio switch
+            {
+                "audio.mp3" => AudioType.MPEG,
+                "audio.wav" => AudioType.WAV,
+                "audio.ogg" => AudioType.OGGVORBIS,
+                _ => AudioType.UNKNOWN
+            };
+            if (type == AudioType.UNKNOWN) { message = "请选择 MP3、WAV 或 OGG"; return; }
+            Pause();
+            busy = true;
+            message = "正在读取音频";
+            load = game.StartCoroutine(Decode(directory, item, type, fresh));
+        }
+
+        IEnumerator Decode(string directory, WorkshopProject item, AudioType type, bool fresh)
+        {
+            using (var decoding = UnityWebRequestMultimedia.GetAudioClip(new Uri(Path.Combine(directory, item.audio)).AbsoluteUri, type))
+            {
+                request = decoding;
+                try
+                {
+                    yield return decoding.SendWebRequest();
+                    if (decoding.result != UnityWebRequest.Result.Success)
+                    {
+                        message = "音频无法解码，请换一个文件";
+                        yield break;
+                    }
+                    var decoded = DownloadHandlerAudioClip.GetContent(decoding);
+                    if (!decoded || decoded.length < .1f || decoded.length > 600f)
+                    {
+                        if (decoded) Object.Destroy(decoded);
+                        message = "请选择 0.1 秒至 10 分钟的音乐";
+                        yield break;
+                    }
+                    if (fresh) item.SetRange(0, decoded.length, decoded.length);
+                    if (!item.Validate(decoded.length))
+                    {
+                        Object.Destroy(decoded);
+                        message = "谱面数据无效或音频已损坏";
+                        yield break;
+                    }
+                    ReleaseClip();
+                    clip = decoded;
+                    preview.clip = clip;
+                    scrubAudio.Bind(clip);
+                    project = item;
+                    folder = directory;
+                    item.title = SafeTitle(item.title);
+                    time = item.start;
+                    zoom = 0;
+                    CenterView();
+                    selected = pendingHold = null;
+                    saveFailed = false;
+                    Choose(Tool.Tap);
+                    if (fresh) panel.SetSection(WorkshopPanel.Section.Notes);
+                    message = fresh ? "已导入。左手拖时间轴，右手放置音符" : "已打开本地谱面";
+                    panel.SetWaveform(null);
+                    waveform = game.StartCoroutine(ReadWaveform(clip));
+                }
+                finally
+                {
+                    busy = false;
+                    request = null;
+                    load = null;
+                }
+                if (fresh) Save();
+            }
+        }
+
+        IEnumerator ReadWaveform(AudioClip source)
+        {
+            int barCount = Mathf.Clamp(source.samples / 32, 100, 8192);
+            // Average sample power preserves quiet passages even when a mix repeatedly hits its peak.
+            var power = new float[barCount];
+            var counts = new int[barCount];
+            const int frames = 4096;
+            var block = new float[frames * source.channels];
+            for (int offset = 0; offset < source.samples; offset += frames)
+            {
+                if (!source.GetData(block, offset)) yield break;
+                int count = Math.Min(frames, source.samples - offset);
+                for (int frame = 0; frame < count; frame += 4)
+                {
+                    int bar = (int)((long)(offset + frame) * barCount / source.samples);
+                    for (int channel = 0; channel < source.channels; channel++)
+                    {
+                        var sample = block[frame * source.channels + channel];
+                        power[bar] += sample * sample;
+                    }
+                    counts[bar] += source.channels;
+                }
+                if (offset % (8 * frames) == 0) yield return null;
+            }
+            for (int i = 0; i < barCount; i++) power[i] /= Mathf.Max(1, counts[i]);
+            panel.SetWaveform(power);
+            waveform = null;
+        }
+
+        void Test()
+        {
+            if (!HasMusic || busy || saveFailed) return;
+            if (pendingHold != null) { message = "请先放置长条终点或取消操作"; return; }
+            Pause();
+            try
+            {
+                if (test(project.ToBeatmap(Area, Duration), clip)) SetVisible(false);
+                else message = "音频仍在加载，请稍后再试";
+            }
+            catch (InvalidOperationException error) { message = error.Message; }
+        }
+
+        public void SetVisible(bool enabled)
+        {
+            Pause();
+            StopDragAudio();
+            scrubHits.Clear();
+            panel.SetVisible(enabled);
+            scene.gameObject.SetActive(enabled);
+            controlsVisible = enabled;
+            visible = enabled;
+        }
+
+        void Choose(Tool next)
+        {
+            pendingHold = deleteCandidate = null;
+            drawing.Clear();
+            tool = next;
+            var cursor = next switch
+            {
+                Tool.Tap or Tool.AttachTap => WorkshopIcons.Blue,
+                Tool.Flick or Tool.AttachFlick => WorkshopIcons.Coral,
+                Tool.Hold or Tool.Point or Tool.Draw => WorkshopIcons.Mint,
+                _ => Color.white
+            };
+            RhythmNoteVisuals.SetOutline(placementCursor, next is Tool.Flick or Tool.AttachFlick, .027f);
+            RhythmNoteVisuals.SetOpacity(placementCursor, cursor, .9f, tint);
+            message = tool switch
+            {
+                Tool.Tap => "按右扳机放置，音符自动朝向当前站位",
+                Tool.Flick => "滑击默认向上，放置后可单独设置打击方向",
+                Tool.Hold => "起点朝向当前站位，拖到稍后的时间再放终点",
+                Tool.Select => "把手柄尖端靠近音符或长条，按扳机选中",
+                Tool.Point => "选中长条并拖到目标时间，按扳机移动或添加轨迹点",
+                Tool.AttachTap or Tool.AttachFlick => "选中长条，将手柄尖端靠近轨迹，再按扳机吸附音符",
+                Tool.Move => "按右扳机移动音符并朝向当前站位",
+                Tool.Strike => "将手柄指向想要的打击方向，按扳机应用",
+                Tool.Draw => "选中长条并定位一段，按住扳机画线，松开结束",
+                _ => ""
+            };
+        }
+
+        void FaceMe()
+        {
+            if (selected == null) { message = "请先选中音符"; return; }
+            selected.SetFacing(FacingFrom(scene.InverseTransformPoint(game.head.position), project.PositionOf(selected)));
+            message = "音符已朝向当前站位";
+            Save();
+        }
+
+        void Place(Vector3 position, Quaternion facing, double? attachment)
+        {
+            deleteCandidate = null;
+            if (tool == Tool.Select) { Select(position); return; }
+
+            if (tool == Tool.Strike)
+            {
+                if (selected?.kind != NoteKind.Flick) { message = "请先选中一个滑击音符"; return; }
+                selected.strike = scene.InverseTransformDirection(game.rightController.forward);
+                selected.useDefaultStrike = false;
+                message = "已设置滑击的打击方向";
+                Save();
+                return;
+            }
+            if (tool is Tool.AttachTap or Tool.AttachFlick)
+            {
+                Attach(attachment, position, facing);
+                return;
+            }
+
+            if (!Inside(Area, position))
+            {
+                message = Area.IsUnbounded ? "请把手柄尖端移到地面上方" : "请把手柄尖端移回校准区域内";
+                return;
+            }
+            if (tool == Tool.Move)
+            {
+                if (selected == null || !string.IsNullOrEmpty(selected.parent))
+                { message = "请选中一个独立音符，附加音符会跟随长条"; return; }
+                selected.position = position;
+                selected.SetFacing(facing);
+                Save();
+                return;
+            }
+            if (tool == Tool.Point)
+            {
+                if (selected?.SetPoint(time, position) != true)
+                { message = "请选择长条时间范围内的时刻"; return; }
+                if (Math.Abs(time - selected.time) <= MinimumGap) selected.SetFacing(facing);
+                Save();
+                return;
+            }
+            if (time < project.start || time > project.end)
+            { message = "请将时间移到裁剪范围内"; return; }
+
+            switch (tool)
+            {
+                case Tool.Tap: Add(NoteKind.Tap, time, position, facing); break;
+                case Tool.Flick: Add(NoteKind.Flick, time, position, facing); break;
+                case Tool.Hold:
+                    if (pendingHold == null)
+                    {
+                        if (project.notes.Count >= MaximumNotes) { message = "已达到音符数量上限"; return; }
+                        pendingHold = MakeNote(NoteKind.Hold, time, position, facing);
+                        message = "已放长条起点，请拖到稍后的时间并放终点";
+                    }
+                    else if (time <= pendingHold.time + .01) message = "终点必须晚于起点";
+                    else
+                    {
+                        pendingHold.path.Add(new Point { position = position, time = time });
+                        project.notes.Add(selected = pendingHold);
+                        pendingHold = null;
+                        message = "已完成直线长条，可插断点或手绘其中一段";
+                        Save();
+                    }
+                    break;
+            }
+        }
+
+        static Note MakeNote(NoteKind kind, double stamp, Vector3 position, Quaternion facing)
+        {
+            var note = new Note { kind = kind, time = stamp, position = position, useDefaultStrike = kind == NoteKind.Flick };
+            note.SetFacing(facing);
+            return note;
+        }
+
+        void Add(NoteKind kind, double stamp, Vector3 position, Quaternion facing, string parent = null)
+        {
+            if (project.notes.Count >= MaximumNotes) { message = "已达到音符数量上限"; return; }
+            selected = MakeNote(kind, stamp, position, facing);
+            selected.parent = parent;
+            project.notes.Add(selected);
+            message = "已添加" + KindName(kind);
+            Save();
+        }
+
+        void Attach(double? attachment, Vector3 position, Quaternion facing)
+        {
+            if (selected?.kind != NoteKind.Hold) { message = "请先选中长条"; return; }
+            if (attachment is not double stamp) { message = "请把手柄尖端靠近选中的长条"; return; }
+            var hold = selected;
+            if (stamp < project.start || stamp > project.end) { message = "此处超出裁剪范围"; return; }
+            Add(tool == Tool.AttachTap ? NoteKind.Tap : NoteKind.Flick, stamp, position, facing, hold.id);
+            if (selected?.parent == hold.id)
+            {
+                selected = hold;
+                if (!saveFailed) message = "音符已附加，沿长条移动后可继续添加";
+            }
+        }
+
+        double NearestOnHold(Note hold, Vector3 position, out float distance)
+        {
+            double best = hold.time, from = hold.time;
+            var start = hold.position;
+            distance = float.PositiveInfinity;
+            foreach (var point in hold.path)
+            {
+                var offset = point.position - start;
+                float along = offset.sqrMagnitude > .000001f ? Mathf.Clamp01(Vector3.Dot(position - start, offset) / offset.sqrMagnitude)
+                    : Mathf.Clamp01((float)((time - from) / (point.time - from)));
+                float error = (start + offset * along - position).sqrMagnitude;
+                double stamp = from + (point.time - from) * along;
+                if (error < distance - .00001f || (Mathf.Abs(error - distance) <= .00001f && Math.Abs(stamp - time) < Math.Abs(best - time)))
+                {
+                    distance = error;
+                    best = stamp;
+                }
+                start = point.position;
+                from = point.time;
+            }
+            return best;
+        }
+
+        void Select(Vector3 position)
+        {
+            Note nearest = null;
+            double stamp = 0, best = double.PositiveInfinity;
+            float radius = RhythmRoom.NoteRadius;
+            foreach (var note in project.notes)
+            {
+                double t = note.time;
+                float distance;
+                if (note.kind == NoteKind.Hold) t = NearestOnHold(note, position, out distance);
+                else distance = (project.PositionOf(note) - position).sqrMagnitude;
+                if (distance > SelectionRadius * SelectionRadius) continue;
+                double score = distance + Math.Min(5, Math.Abs(t - time)) * .001;
+                // At the same point on a Hold, let the attached note win so its strike can be edited.
+                if (!string.IsNullOrEmpty(note.parent) && distance < radius * radius) score -= radius * radius;
+                if (score >= best) continue;
+                best = score;
+                stamp = t;
+                nearest = note;
+            }
+            if (nearest == null) { message = "附近没有可选音符"; return; }
+            selected = nearest;
+            Seek(stamp);
+            message = "已选中" + KindName(nearest.kind);
+        }
+
+        void Split()
+        {
+            if (!HasMusic || busy || selected?.kind != NoteKind.Hold ||
+                time <= selected.time + MinimumGap || time >= selected.End - MinimumGap)
+            { message = "先选中长条，再把时间移到要切分的位置"; return; }
+            if (!selected.SetPoint(time, selected.Sample(time))) { message = "轨迹点已达到上限"; return; }
+            message = "已插入断点，两侧可以分段编辑";
+            Save();
+        }
+
+        void StartDrawing(Vector3 grip)
+        {
+            if (selected?.kind != NoteKind.Hold || !Inside(Area, grip)) { message = "先选中长条并定位要手绘的区段"; return; }
+            double previous = selected.time;
+            foreach (var point in selected.path)
+            {
+                if (time >= previous && time < point.time)
+                {
+                    drawFrom = previous;
+                    drawTo = point.time;
+                    drawing.Add(grip);
+                    nextStroke = Time.unscaledTimeAsDouble;
+                    message = "正在手绘，松开扳机保存这一段";
+                    return;
+                }
+                previous = point.time;
+            }
+            message = "请把时间放到长条某一段的内部";
+        }
+
+        void FinishDrawing()
+        {
+            int room = MaximumPoints - selected.path.Count;
+            int count = Math.Min(room, drawing.Count);
+            if (count < 2 || drawTo - drawFrom <= .01)
+            { drawing.Clear(); message = "轨迹太短或轨迹点已达到上限"; return; }
+            for (int i = 0; i < count; i++)
+            {
+                int sample = (int)((long)i * (drawing.Count - 1) / (count - 1));
+                double stamp = drawFrom + (drawTo - drawFrom) * (i + 1d) / (count + 1d);
+                if (stamp - drawFrom > MinimumGap && drawTo - stamp > MinimumGap)
+                    selected.SetPoint(stamp, drawing[sample]);
+            }
+            drawing.Clear();
+            message = "已保存手绘段，两端断点和其他段保留";
+            Save();
+        }
+
+        void Retiming()
+        {
+            if (!HasMusic || busy || selected == null) return;
+            if (!project.MoveTime(selected, time)) { message = "移动后会超出裁剪范围或附加长条"; return; }
+            message = "已移到当前时间";
+            Save();
+        }
+
+        void RetimeHoldEnd()
+        {
+            if (!HasMusic || busy || selected == null) return;
+            if (!project.SetHoldEnd(selected, time)) { message = "终点须晚于最后一个断点及附加音符"; return; }
+            message = "已更新长条终点时间";
+            Save();
+        }
+
+        void RemovePoint()
+        {
+            if (!HasMusic || busy || selected?.kind != NoteKind.Hold || selected.path.Count < 2) return;
+            int closest = -1;
+            double gap = .05;
+            for (int i = 0; i < selected.path.Count - 1; i++)
+            {
+                double distance = Math.Abs(selected.path[i].time - time);
+                if (distance >= gap) continue;
+                closest = i;
+                gap = distance;
+            }
+            if (closest < 0) { message = "请先把时间移到要删除的内部轨迹点"; return; }
+            selected.path.RemoveAt(closest);
+            message = "已删除轨迹点";
+            Save();
+        }
+
+        void Remove()
+        {
+            if (!HasMusic || busy || selected == null) return;
+            if (selected.kind == NoteKind.Hold && deleteCandidate != selected && project.notes.Any(note => note.parent == selected.id))
+            {
+                deleteCandidate = selected;
+                message = "再按一次删除，会同时删除该长条上的附加音符";
+                return;
+            }
+            project.Remove(selected);
+            scrubHits.Clear();
+            selected = deleteCandidate = null;
+            message = "已删除音符";
+            Save();
+        }
+
+        Marker GetMarker(int index)
+        {
+            if (index == markers.Count)
+            {
+                markers.Add(new Marker
+                {
+                    ring = RhythmNoteVisuals.Shape("Workshop tap", scene, game.neutralMaterial, false, .006f),
+                    arrow = RhythmNoteVisuals.Shape("Workshop flick", scene, game.neutralMaterial, true, .006f),
+                    path = MakeLine("Workshop hold", .018f),
+                    direction = MakeLine("Workshop orientation", .008f)
+                });
+            }
+            return markers[index];
+        }
+
+        LineRenderer MakeLine(string name, float width)
+        {
+            var item = new GameObject(name, typeof(LineRenderer));
+            item.transform.SetParent(scene, false);
+            var line = item.GetComponent<LineRenderer>();
+            line.sharedMaterial = game.neutralMaterial;
+            line.useWorldSpace = false;
+            line.widthMultiplier = width;
+            return line;
+        }
+
+        void DrawScene()
+        {
+            int count = 0;
+            visibleHolds.Clear();
+            if (project != null)
+            {
+                double now = Time.unscaledTimeAsDouble;
+                foreach (var note in project.notes)
+                {
+                    float flash = 0;
+                    if (scrubHits.TryGetValue(note, out double crossed))
+                    {
+                        flash = Mathf.Clamp01(1 - (float)((now - crossed) / FlashDuration));
+                        if (flash <= 0) scrubHits.Remove(note);
+                    }
+                    if (flash > 0 || note == selected || note.time <= time + .65 && note.End >= time - .65)
+                    {
+                        if (note.kind == NoteKind.Hold) visibleHolds.Add(note);
+                        DrawNote(note, GetMarker(count++), flash);
+                    }
+                }
+            }
+            if (pendingHold != null) DrawNote(pendingHold, GetMarker(count++));
+            if (drawing.Count > 0)
+            {
+                var stroke = GetMarker(count++);
+                Hide(stroke);
+                stroke.path.enabled = true;
+                stroke.path.positionCount = drawing.Count;
+                for (int i = 0; i < drawing.Count; i++) stroke.path.SetPosition(i, drawing[i]);
+            }
+            for (int i = count; i < markers.Count; i++) Hide(markers[i]);
+            DrawSelectedSegment();
+        }
+
+        void UpdateHoldCursors()
+        {
+            // Only pool rings for simultaneous active Holds, independent of the selection.
+            int count = 0;
+            var eye = scene.InverseTransformPoint(game.head.position);
+            foreach (var hold in visibleHolds)
+            {
+                if (time < hold.time || time > hold.End) continue;
+                if (count == holdCursors.Count)
+                {
+                    var ring = RhythmNoteVisuals.Shape("Workshop position at time", scene, game.neutralMaterial, false, .008f, .045f);
+                    RhythmNoteVisuals.SetOpacity(ring, Color.white, 1, tint);
+                    holdCursors.Add(ring);
+                }
+                var cursor = holdCursors[count++];
+                var position = hold.Sample(time);
+                cursor.transform.SetLocalPositionAndRotation(position, FacingFrom(eye, position));
+                cursor.enabled = true;
+            }
+            for (int i = count; i < holdCursors.Count; i++) holdCursors[i].enabled = false;
+        }
+
+        void DrawSelectedSegment()
+        {
+            activeSegment.enabled = selected?.kind == NoteKind.Hold && time >= selected.time && time <= selected.End;
+            if (!activeSegment.enabled) return;
+            var origin = selected.position;
+            foreach (var point in selected.path)
+            {
+                if (time <= point.time)
+                {
+                    RhythmNoteVisuals.SetOpacity(activeSegment, new Color(1, .65f, .22f), 1, tint);
+                    activeSegment.SetPosition(0, origin);
+                    activeSegment.SetPosition(1, point.position);
+                    break;
+                }
+                origin = point.position;
+            }
+        }
+
+        void DrawNote(Note note, Marker marker, float flash = 0)
+        {
+            bool flick = note.kind == NoteKind.Flick;
+            var position = project.PositionOf(note);
+            var facing = note.facing;
+            if (flick)
+            {
+                var local = Quaternion.Inverse(facing) * note.strike;
+                facing *= Quaternion.AngleAxis(-Mathf.Atan2(local.x, local.y) * Mathf.Rad2Deg, Vector3.forward);
+            }
+            marker.ring.enabled = !flick;
+            marker.arrow.enabled = flick;
+            var glyph = flick ? marker.arrow : marker.ring;
+            glyph.transform.SetLocalPositionAndRotation(position, facing);
+            var color = note.kind == NoteKind.Hold ? WorkshopIcons.Mint : flick ? WorkshopIcons.Coral : WorkshopIcons.Blue;
+            glyph.transform.localScale = Vector3.one * (1 + .25f * flash);
+            glyph.widthMultiplier = (note == selected ? .009f : .006f) + .009f * flash;
+            RhythmNoteVisuals.SetOpacity(glyph, Color.Lerp(color, Color.white, flash), 1, tint);
+            marker.path.enabled = note.path.Count > 0;
+            if (marker.path.enabled)
+            {
+                RhythmNoteVisuals.SetOpacity(marker.path, color, 1, tint);
+                marker.path.positionCount = note.path.Count + 1;
+                marker.path.SetPosition(0, position);
+                for (int i = 0; i < note.path.Count; i++) marker.path.SetPosition(i + 1, note.path[i].position);
+            }
+            marker.direction.enabled = flick;
+            if (marker.direction.enabled)
+            {
+                RhythmNoteVisuals.SetOpacity(marker.direction, note == selected ? Color.white : color, 1, tint);
+                marker.direction.positionCount = 2;
+                marker.direction.SetPosition(0, position);
+                marker.direction.SetPosition(1, position + note.strike * .19f);
+            }
+        }
+
+        static void Hide(Marker marker) => marker.ring.enabled = marker.arrow.enabled = marker.path.enabled = marker.direction.enabled = false;
+
+        public void Dispose()
+        {
+            Pause();
+            request?.Abort();
+            if (load != null) game.StopCoroutine(load);
+            ReleaseClip();
+            panel.Dispose();
+            Object.Destroy(scene.gameObject);
+        }
+    }
+}

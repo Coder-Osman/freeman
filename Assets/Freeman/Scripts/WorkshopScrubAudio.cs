@@ -188,7 +188,7 @@ namespace Freeman
         }
 
         // Replacing the carrier samples also replaces the source's volume adjustment.
-        void OnAudioFilterRead(float[] data, int channels) => buffer?.Read(data, channels, .55f);
+        void OnAudioFilterRead(float[] data, int channels) => buffer?.Read(data, channels, RhythmWorkshop.PreviewVolume);
         void OnDestroy() { if (carrier) Destroy(carrier); }
     }
 }

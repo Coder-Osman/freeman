@@ -262,6 +262,42 @@ namespace Freeman.Tests
             yield return new ExitPlayMode();
         }
 
+        static RhythmGame CreatePreviewGame()
+        {
+            var owner = new GameObject("Workshop offline test");
+            owner.SetActive(false);
+            var game = owner.AddComponent<RhythmGame>();
+            game.previewRoom = true;
+            game.head = new GameObject("Head", typeof(Camera), typeof(AudioListener)).transform;
+            game.head.SetParent(owner.transform);
+            game.leftController = new GameObject("Left").transform;
+            game.leftController.SetParent(owner.transform);
+            game.rightController = new GameObject("Right").transform;
+            game.rightController.SetParent(owner.transform);
+            const string materials = "Assets/Freeman/Materials/";
+            game.leftMaterial = AssetDatabase.LoadAssetAtPath<Material>(materials + "Left Cyan.mat");
+            game.rightMaterial = AssetDatabase.LoadAssetAtPath<Material>(materials + "Right Coral.mat");
+            game.neutralMaterial = AssetDatabase.LoadAssetAtPath<Material>(materials + "Guide.mat");
+            game.floorMaterial = AssetDatabase.LoadAssetAtPath<Material>(materials + "Stage.mat");
+            game.hitParticleMaterial = AssetDatabase.LoadAssetAtPath<Material>(materials + "Hit Geometry.mat");
+            game.handDotShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Freeman/Shaders/HandDot.shader");
+            owner.SetActive(true);
+            return game;
+        }
+
+        static void WriteTestAudio(string path, int seconds = 2)
+        {
+            const int rate = 8000;
+            int frames = rate * seconds;
+            using var output = new BinaryWriter(File.Create(path));
+            output.Write(new[] { 'R', 'I', 'F', 'F' }); output.Write(36 + frames * 2);
+            output.Write(new[] { 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ' }); output.Write(16);
+            output.Write((short)1); output.Write((short)1); output.Write(rate); output.Write(rate * 2);
+            output.Write((short)2); output.Write((short)16);
+            output.Write(new[] { 'd', 'a', 't', 'a' }); output.Write(frames * 2);
+            for (int i = 0; i < frames; i++) output.Write((short)(Math.Sin(i * .35) * 5000));
+        }
+
         [Test]
         public void ScrubAudioResamplesTheTraversedIntervalInBothDirections()
         {
@@ -335,6 +371,158 @@ namespace Freeman.Tests
                 Assert.That(output, Is.All.EqualTo(0f));
             }
             finally { UnityEngine.Object.DestroyImmediate(clip); }
+        }
+
+        [Test]
+        public void DragCrossingsIncludeArrivalOnlyOnceAndIgnoreStationaryPointers()
+        {
+            Assert.That(RhythmWorkshop.Crossed(2, 5, 5), Is.True);
+            Assert.That(RhythmWorkshop.Crossed(5, 7, 5), Is.False);
+            Assert.That(RhythmWorkshop.Crossed(7, 3, 5), Is.True);
+            Assert.That(RhythmWorkshop.Crossed(3, 2, 3), Is.False);
+            Assert.That(RhythmWorkshop.Crossed(2, 2, 2), Is.False);
+            Assert.That(RhythmWorkshop.Crossed(2, 0, 0), Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator TimelineDragMovesWaveformAndPreservesTheNewTimeAtEveryZoom()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            yield return VerifyTimelineDrag();
+            yield return new ExitPlayMode();
+        }
+
+        static IEnumerator VerifyTimelineDrag()
+        {
+            var temporary = Path.Combine(Path.GetTempPath(), "freeman-timeline-" + Guid.NewGuid().ToString("N"));
+            var library = new WorkshopLibrary(temporary);
+            var game = CreatePreviewGame();
+            game.tapHitSound = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Freeman/Content/HitSounds/Tap.wav");
+            game.flickHitSound = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Freeman/Content/HitSounds/Flick.wav");
+            game.head.position = game.leftController.position = new Vector3(1, 1.6f, 1);
+            var workshop = new RhythmWorkshop(game, Room(), null, library);
+            try
+            {
+                var folder = library.NewFolder();
+                var data = new WorkshopProject { title = "时间轴", audio = "audio.wav", end = 120 };
+                data.notes.Add(new Note { time = 20, position = Vector3.one });
+                data.notes.Add(new Note { time = 73, position = Vector3.right });
+                data.notes.Add(new Note { time = 79, kind = NoteKind.Flick, position = Vector3.left });
+                var longNote = new Note { time = 85, kind = NoteKind.Hold, position = Vector3.one };
+                longNote.path.Add(new Point { time = 95, position = Vector3.one * 2 });
+                data.notes.Add(longNote);
+                data.notes.Add(new Note { time = 88, kind = NoteKind.Flick, parent = longNote.id });
+                data.notes.Add(new Note { time = 96.5, position = Vector3.up });
+                WriteTestAudio(Path.Combine(folder, data.audio), 120);
+                WorkshopLibrary.Save(folder, data);
+                var scene = GameObject.Find("Workshop preview");
+                var dragAudio = GameObject.Find("Workshop drag audio").GetComponent<AudioSource>();
+                var hits = scene.GetComponents<AudioSource>()[1];
+                LineRenderer[] Flashes() => scene.GetComponentsInChildren<LineRenderer>()
+                    .Where(line => line.enabled && line.transform.localScale.x > 1 &&
+                        (line.name == "Workshop tap" || line.name == "Workshop flick")).ToArray();
+                var root = GameObject.Find("Workshop controls").transform;
+                var cursor = (RectTransform)root.Find("Editor/Playhead");
+                var clock = root.Find("Editor/Time tag/Current time").GetComponent<Text>();
+                var start = root.Find("Editor/Visible start").GetComponent<Text>();
+                var press = new WorkshopHandInput(true, true, true);
+                var hold = new WorkshopHandInput(true, true, false);
+                var release = new WorkshopHandInput(true, false, false);
+                void Aim(Vector3 target, WorkshopHandInput left)
+                {
+                    game.leftController.LookAt(target);
+                    workshop.Update(left, default, true, false, false, Vector2.zero, false, false);
+                }
+                void Wave(float x, WorkshopHandInput input) => Aim(root.TransformPoint(new Vector3(x, 77, 0)), input);
+                void Click(string path)
+                {
+                    var target = root.Find(path).position;
+                    Aim(target, press);
+                    Aim(target, release);
+                }
+                Click("Welcome/Library");
+                double deadline = Time.realtimeSinceStartupAsDouble + 10;
+                while (!workshop.CanLeave && Time.realtimeSinceStartupAsDouble < deadline) yield return null;
+                Wave(0, release);
+                Assert.That(clock.text, Is.EqualTo("00:00.00"));
+                Wave(0, press);
+                Assert.That(clock.text, Is.EqualTo("00:00.00"));
+                Wave(0, release);
+                Assert.That(clock.text, Is.EqualTo("01:00.00"));
+                Assert.That(Flashes(), Is.Empty);
+                Assert.That(dragAudio.isPlaying || hits.isPlaying, Is.False);
+                Wave(219, press);
+                Wave(0, hold);
+                Assert.That(clock.text, Is.EqualTo("01:30.00"));
+                Assert.That(Flashes().Length, Is.EqualTo(4));
+                Assert.That(Flashes().Count(line => line.name == "Workshop flick"), Is.EqualTo(2));
+                Assert.That(Flashes().Any(line => Vector3.Distance(line.transform.localPosition, longNote.Sample(88)) < .001f), Is.True);
+                Assert.That(GameObject.Find("Workshop position at time").transform.localPosition, Is.EqualTo(longNote.Sample(90)));
+                Assert.That(dragAudio.isPlaying, Is.True);
+                Assert.That(hits.isPlaying, Is.True);
+                Assert.That(cursor.anchoredPosition.x, Is.EqualTo(0).Within(.01));
+                Wave(0, release);
+                Assert.That(cursor.anchoredPosition.x, Is.EqualTo(219).Within(.01));
+                Assert.That(start.text, Is.EqualTo("00:00.00"));
+                Click("Editor/Zoom");
+                Wave(219, press);
+                Wave(0, hold);
+                Wave(0, release);
+                Assert.That(clock.text, Is.EqualTo("01:37.50"));
+                Assert.That(start.text, Is.EqualTo("01:22.50"));
+                Assert.That(cursor.anchoredPosition.x, Is.EqualTo(0).Within(.01));
+                Click("Editor/Zoom");
+                double still = Time.unscaledTimeAsDouble + .22;
+                while (Time.unscaledTimeAsDouble < still) yield return null;
+                Assert.That(dragAudio.isPlaying, Is.False);
+                Wave(-219, press);
+                Wave(0, hold);
+                Assert.That(Flashes().Single().transform.localPosition, Is.EqualTo(Vector3.up));
+                Assert.That(dragAudio.isPlaying, Is.True);
+                Wave(0, release);
+                Assert.That(clock.text, Is.EqualTo("01:36.25"));
+                Assert.That(start.text, Is.EqualTo("01:33.75"));
+                Click("Editor/Zoom");
+                Wave(219, press);
+                Wave(-720, hold);
+                Assert.That(clock.text, Is.EqualTo("02:00.00"));
+                Wave(-720, default); // A lost controller releases the temporary overscroll.
+                Assert.That(start.text, Is.EqualTo("00:00.00"));
+                Wave(-300, press);
+                Wave(710, hold);
+                Wave(710, release);
+                Assert.That(clock.text, Is.EqualTo("00:00.00"));
+                Assert.That(WorkshopLibrary.Read(folder).end, Is.EqualTo(120));
+                Assert.That(WorkshopLibrary.Read(folder).notes.Count, Is.EqualTo(data.notes.Count));
+                workshop.Suspend();
+                Assert.That(dragAudio.isPlaying || hits.isPlaying, Is.False);
+                Aim(root.TransformPoint(new Vector3(0, 141, 0)), press);
+                Assert.That(dragAudio.isPlaying || hits.isPlaying, Is.False, "Pressing the ruler jumps silently.");
+                Aim(root.TransformPoint(new Vector3(219, 141, 0)), hold);
+                Assert.That(dragAudio.isPlaying && hits.isPlaying, Is.True);
+                still = Time.unscaledTimeAsDouble + .22;
+                while (Time.unscaledTimeAsDouble < still)
+                {
+                    yield return null;
+                    Aim(root.TransformPoint(new Vector3(219, 141, 0)), hold);
+                }
+                Assert.That(dragAudio.isPlaying, Is.False, "Holding the trigger still should go quiet.");
+                Assert.That(Flashes(), Is.Empty);
+                Aim(root.TransformPoint(new Vector3(0, 141, 0)), hold);
+                Assert.That(dragAudio.isPlaying && hits.isPlaying, Is.True);
+                Aim(root.TransformPoint(new Vector3(0, 141, 0)), release);
+                workshop.Update(release, default, true, true, false, Vector2.zero, false, false);
+                Assert.That(dragAudio.isPlaying || hits.isPlaying, Is.False, "Normal play cancels pending drag audio.");
+                Assert.That(scene.GetComponent<AudioSource>().isPlaying, Is.True);
+                workshop.Suspend();
+            }
+            finally
+            {
+                workshop.Dispose();
+                UnityEngine.Object.Destroy(game.gameObject);
+                if (Directory.Exists(temporary)) Directory.Delete(temporary, true);
+            }
         }
     }
 }
