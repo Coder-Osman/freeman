@@ -32,6 +32,7 @@ namespace Freeman
         readonly Material handMaterial;
         Vector3 viewingPosition;
         float viewingYaw;
+        Quaternion initialRotation;
         readonly Material tap, flick, holdMaterial;
         readonly float noteRadius, noteHeightOffset;
         readonly Color holdColor = new Color(.78f,.84f,.92f,1);
@@ -213,15 +214,20 @@ namespace Freeman
             viewingPosition = game.head.position;
             viewingYaw = game.head.eulerAngles.y;
             var pose = PlayfieldPose(game.Map, viewingPosition, viewingYaw, -game.countdownSeconds, game.Stride);
+            initialRotation = pose.rotation;
             PlacePlayfield(pose, game.AutoPlaying ? viewingPosition.y - 1.65f : game.transform.position.y, null);
         }
 
-        void RenderAutoPlay(double seconds, double beat, bool active)
+        void RenderAutoPlay(double beat, bool active)
         {
             // Apply the inverse of the authored player pose to the whole stage. The
             // headset keeps its own tracked pose and can look around independently.
-            var pose = PlayfieldPose(game.Map, viewingPosition, viewingYaw, seconds, game.Stride);
-            Root.SetPositionAndRotation(pose.position + Vector3.up * noteHeightOffset, pose.rotation);
+            var pose = game.Map.TrailAt(beat);
+            var rotation = game.FreeView ? initialRotation : Quaternion.Euler(0, viewingYaw - (float)pose.Heading, 0);
+            // Translation and heading are independent. Free view moves the chart under
+            // the spectator at the initial yaw, leaving all turns to physical head tracking.
+            var stagePosition = viewingPosition + Vector3.up * (noteHeightOffset - .05f) - rotation * pose.Position(game.Stride);
+            Root.SetPositionAndRotation(stagePosition, rotation);
             for (int i = 0; i < autoHands.Length; i++)
             {
                 bool visible = autoPaths[i].TryPosition(beat, 1, out var position);
@@ -279,7 +285,7 @@ namespace Freeman
             double seconds = songSeconds ?? game.SongSeconds;
             double beat = game.Map.SecondsToBeat(seconds);
             RenderSeconds = seconds;
-            if (game.AutoPlaying) RenderAutoPlay(seconds, beat, active);
+            if (game.AutoPlaying) RenderAutoPlay(beat, active);
             corridor?.Render(seconds, game.State, unbounded);
             bool playing = game.State == SessionState.Playing && seconds >= 0;
             walls.Render(game.State, game.Judge, playing && !game.AutomaticHits && game.Feedback != "GET READY"

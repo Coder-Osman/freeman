@@ -41,6 +41,49 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
+        public IEnumerator FreeViewMovesAndHitsWithoutTurningTheStage()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var game = RhythmRoomTests.CreateRoomGame();
+            var room = (RhythmRoom)typeof(RhythmGame).GetField("room", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(game);
+            var entry = game.transform.Find("Freeman Room (Runtime)/Entry space");
+            var head = game.head;
+            head.SetPositionAndRotation(new Vector3(-3, 1.65f, 2), Quaternion.Euler(8, -20, 0));
+            room.Update(false, false, false, Vector2.zero);
+            void Click(string name, bool left)
+            {
+                var ray = new MenuRay(new Ray(head.position, entry.Find(name).position - head.position), true);
+                room.UpdateWithRays(false, false, false, Vector2.zero, left ? ray : default, left ? default : ray);
+            }
+            Click("Start menu/Auto Play", false);
+            Click("Auto play selection/Free", true);
+            Click("Auto play selection/Play", false);
+            Assert.IsTrue(game.FreeView && game.AutoPlaying);
+            Assert.IsFalse(entry.gameObject.activeInHierarchy);
+            var field = game.transform.Find("Freeman Playfield (Runtime)");
+            var facing = field.rotation;
+            var start = field.position;
+            foreach (double beat in new[] { 0d, 16, 17, 34, 41 })
+            {
+                head.rotation = Quaternion.Euler(0, (float)beat * 2, 0);
+                var turn = head.rotation;
+                game.RecordingFrameSeconds = game.Map.BeatToSeconds(beat);
+                game.SendMessage("LateUpdate");
+                Assert.That(Quaternion.Angle(facing, field.rotation), Is.LessThan(.01f));
+                Assert.That(head.rotation, Is.EqualTo(turn));
+                var pos = field.TransformPoint(game.Map.TrailPosition(beat, game.Stride));
+                Assert.That(Vector2.Distance(RhythmRoomArea.Horizontal(head.position), RhythmRoomArea.Horizontal(pos)), Is.LessThan(.0001));
+                if (beat == 16) Assert.That(Vector3.Distance(start, field.position), Is.GreaterThan(.1f));
+            }
+            Assert.That(game.Judge.Perfect, Is.GreaterThan(0));
+            Assert.That(game.Judge.Misses, Is.Zero);
+            room.Update(false, true, false, Vector2.zero);
+            Assert.IsFalse(game.FreeView);
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
         public IEnumerator SpectateWithoutMeasuringOrMovingThenReturnToStartMenu()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);

@@ -5,18 +5,19 @@ namespace Freeman
 {
     internal sealed class AutoPlayMenu : FloatingMenu
     {
-        internal enum Action { Previous, Next, Easier, Harder, Back, Play }
+        internal enum Action { Previous, Next, Easier, Harder, Follow, Free, Back, Play }
         readonly RawImage cover;
         readonly Text track, title, metadata, difficulty, play, motion;
-        readonly Text[] captions = new Text[6];
+        readonly Text[] captions = new Text[8];
         readonly Image[] arrows = new Image[4];
         readonly bool editor;
-        bool multiple;
+        bool multiple, free;
 
-        public AutoPlayMenu(RectTransform root, Font font, Material material, bool editor)
+        public AutoPlayMenu(RectTransform root, Font font, Material material, bool editor, bool free)
             : base(root, font, material)
         {
             this.editor = editor;
+            this.free = free;
             Tile("Surface", 0, 0, 976, 640, Dark);
             Icon("Mode", WorkshopIcon.Play, -412, 256, 42, Mint);
             Label("Heading", "Auto Play", -372, 256, 300, 40, Mint).fontStyle = FontStyle.Bold;
@@ -37,6 +38,8 @@ namespace Freeman
                 Button(((Action)i).ToString(), x, y, 80, 76);
                 arrows[i] = Icon("Direction", prev ? WorkshopIcon.Previous : WorkshopIcon.Next, x, y, 42, Ink);
             }
+            Choice(Action.Follow, "跟随视角", 43, -83, 250);
+            Choice(Action.Free, "自由视角", 307, -83, 250);
             motion = Label("Motion notice", "", -440, -163, 880, 24, Amber, true);
             Choice(Action.Back, editor ? "F5   返回" : "B   返回", -306, -245, 250);
             play = Choice(Action.Play, "", 138, -245, 588);
@@ -75,24 +78,33 @@ namespace Freeman
             };
         }
 
+        public void SetView(bool free)
+        {
+            this.free = free;
+            Highlight();
+        }
+
         protected override int Navigate(Vector2Int step)
         {
             if (step.x != 0) return focus ^ 1;
-            int row = (focus / 2 - step.y + 3) % 3;
+            int row = (focus / 2 - step.y + 4) % 4;
             if (!multiple && row == 1) row -= step.y;
             return row * 2 + focus % 2;
         }
 
         protected override void Highlight()
         {
+            int view = (int)(free ? Action.Free : Action.Follow);
             for (int i = 0; i < buttons.Count; i++)
             {
-                buttons[i].color = i == focus ? Mint : Surface;
-                var color = i == focus ? Dark : Ink;
+                buttons[i].color = i == focus ? Mint : i == view ? new Color(.09f,.27f,.27f) : Surface;
+                var color = i == focus ? Dark : i == view ? Mint : Ink;
                 if (i < 4) arrows[i].color = color;
                 else captions[i].color = color;
             }
-            motion.text = "请留在原地，自动移动、转向和打击";
+            captions[4].text = free ? "跟随视角" : "●  跟随视角";
+            captions[5].text = free ? "●  自由视角" : "自由视角";
+            motion.text = free ? "请留在原地，自动移动和打击，转头控制朝向" : "请留在原地，自动移动、转向和打击";
         }
     }
 }

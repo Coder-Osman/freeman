@@ -45,6 +45,7 @@ namespace Freeman
         public bool PlayThroughAudio { get; set; }
         public bool RecordingAutoplay => recordingTrack != null;
         internal bool AutoPlaying { get; private set; }
+        internal bool FreeView { get; private set; }
         internal bool AutomaticHits => AutoPlaying || RecordingAutoplay;
         public double? RecordingFrameSeconds { get; set; }
         public double SongSeconds => State == SessionState.Playing ? (RecordingFrameSeconds ?? (AudioSettings.dspTime - dspStart)) : frozenSeconds;
@@ -252,9 +253,10 @@ namespace Freeman
             return true;
         }
 
-        internal void StartAutoPlay(Beatmap map, AudioClip clip, string title, float stepMetres, float armLength)
+        internal void StartAutoPlay(Beatmap map, AudioClip clip, string title, float stepMetres, float armLength, bool freeView = false)
         {
             AutoPlaying = true;
+            FreeView = freeView;
             stride = stepMetres;
             reach = armLength;
             DisplayTitle = title;
@@ -276,7 +278,7 @@ namespace Freeman
             Judge = null;
             HitFeedback?.Dispose(); HitFeedback = null;
             stage?.Dispose(); stage = null;
-            AutoPlaying = false;
+            AutoPlaying = FreeView = false;
             Map = null;
         }
 

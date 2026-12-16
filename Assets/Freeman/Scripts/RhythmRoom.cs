@@ -148,7 +148,7 @@ namespace Freeman
         readonly SpaceGrid grid;
         readonly StartMenu home;
         readonly RectTransform startPanel;
-        bool atHome = true, anchored, headTracked;
+        bool atHome = true, anchored, headTracked, freeView;
         internal bool MenuVisible => atHome || (AutoPlayActive && !game.AutoPlaying);
         bool boundaryConfirmed;
         readonly Image backdrop;
@@ -538,7 +538,7 @@ namespace Freeman
             HideHome();
             var menu = MenuCanvas("Auto play selection", 976, 640);
             menu.localPosition = startPanel.localPosition;
-            autoMenu = new AutoPlayMenu(menu, title.font, game.neutralMaterial, game.RoomPreview);
+            autoMenu = new AutoPlayMenu(menu, title.font, game.neutralMaterial, game.RoomPreview, freeView);
             ShowAutoSong();
             return true;
         }
@@ -595,12 +595,17 @@ namespace Freeman
                     autoChart = (autoChart + (action == AutoPlayMenu.Action.Harder ? 1 : -1) + count) % count;
                     ShowAutoSong();
                     break;
+                case AutoPlayMenu.Action.Follow:
+                case AutoPlayMenu.Action.Free:
+                    freeView = action == AutoPlayMenu.Action.Free;
+                    autoMenu.SetView(freeView);
+                    break;
                 case AutoPlayMenu.Action.Play when song.Music.loadState == AudioDataLoadState.Loaded:
                     var chart = song.Charts[autoChart];
                     autoMenu.Hide();
                     entry.gameObject.SetActive(false);
                     game.StartAutoPlay(chart.Map, song.Music, chart.Map.Title,
-                        Metres(stepValue == 0 ? DefaultStep : stepValue), Metres(reachStep));
+                        Metres(stepValue == 0 ? DefaultStep : stepValue), Metres(reachStep), freeView);
                     return true;
             }
             return false;
