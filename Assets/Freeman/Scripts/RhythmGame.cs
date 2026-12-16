@@ -44,6 +44,8 @@ namespace Freeman
         public RhythmHitFeedback HitFeedback { get; private set; }
         public bool PlayThroughAudio { get; set; }
         public bool RecordingAutoplay => recordingTrack != null;
+        internal bool AutoPlaying { get; private set; }
+        internal bool AutomaticHits => AutoPlaying || RecordingAutoplay;
         public double? RecordingFrameSeconds { get; set; }
         public double SongSeconds => State == SessionState.Playing ? (RecordingFrameSeconds ?? (AudioSettings.dspTime - dspStart)) : frozenSeconds;
         public double VisualSongSeconds => stage != null ? stage.RenderSeconds : SongSeconds;
@@ -63,7 +65,7 @@ namespace Freeman
         float stride;
         InputActionMap actions;
         InputAction start, pause, restart, menuStick;
-        InputAction openWorkshop, workshopStick, workshopPanel, workshopRecall;
+        InputAction openAutoPlay, openWorkshop, workshopStick, workshopPanel, workshopRecall;
         readonly InputAction[] tracked = new InputAction[2], trackingState = new InputAction[2], trigger = new InputAction[2];
         readonly Vector3[] previous = new Vector3[2];
         readonly bool[] hadTracking = new bool[2];
@@ -101,6 +103,8 @@ namespace Freeman
                 restart.AddBinding("<XRController>{RightHand}/secondaryButton");
                 pause = actions.AddAction("Pause", InputActionType.Button, "<Keyboard>/p");
                 pause.AddBinding("<XRController>{LeftHand}/primaryButton");
+                openAutoPlay = actions.AddAction("Auto play", InputActionType.Button, "<Keyboard>/f3");
+                openAutoPlay.AddBinding("<XRController>{LeftHand}/secondaryButton");
                 menuStick = actions.AddAction("Menu stick", InputActionType.Value, "<XRController>{RightHand}/primary2DAxis");
                 menuStick.AddCompositeBinding("2DVector").With("Up", "<Keyboard>/upArrow")
                     .With("Down", "<Keyboard>/downArrow").With("Left", "<Keyboard>/leftArrow").With("Right", "<Keyboard>/rightArrow");
@@ -225,7 +229,8 @@ namespace Freeman
             stage = new RhythmStage(this);
             HitFeedback = new RhythmHitFeedback(Map, reach, stage.Root, transform, hitParticleMaterial,
                 leftMaterial.GetColor("_BaseColor"), rightMaterial.GetColor("_BaseColor"), hitFeedbackSettings,
-                new XriRhythmHapticOutput(leftController.GetComponent<HapticImpulsePlayer>(), rightController.GetComponent<HapticImpulsePlayer>()), Stride);
+                AutoPlaying ? null : new XriRhythmHapticOutput(leftController.GetComponent<HapticImpulsePlayer>(),
+                    rightController.GetComponent<HapticImpulsePlayer>()), Stride, stageLocal: AutoPlaying);
             ResetJudge();
             frozenSeconds = -countdownSeconds;
         }
@@ -245,6 +250,16 @@ namespace Freeman
             return true;
         }
 
+        internal void StartAutoPlay(Beatmap map, AudioClip clip, string title, float stepMetres, float armLength)
+        {
+            AutoPlaying = true;
+            stride = stepMetres;
+            reach = armLength;
+            DisplayTitle = title;
+            LoadChart(map, clip);
+            ScheduleSong();
+        }
+
         internal void LeaveRoomChart()
         {
             audioSource.Stop(); audioSource.clip = null;
@@ -259,6 +274,7 @@ namespace Freeman
             Judge = null;
             HitFeedback?.Dispose(); HitFeedback = null;
             stage?.Dispose(); stage = null;
+            AutoPlaying = false;
             Map = null;
         }
 
@@ -266,6 +282,7 @@ namespace Freeman
         {
             hitAudioSource.Stop();
             audioSource.Stop();
+            if (AutoPlaying) stage.Recenter();
             ResetJudge();
             dspStart = AudioSettings.dspTime + countdownSeconds;
             ScheduleAudio(0, dspStart);
@@ -316,8 +333,10 @@ namespace Freeman
             if (State == SessionState.Error) return;
             if (UsesRoom)
             {
-                bool rightInputReady = RoomPreview || ControllerTracked(1, rightController);
-                bool leftInputReady = RoomPreview || ControllerTracked(0, leftController);
+                // Spectator controls are buttons only. Resting controllers need no position lock.
+                if (openAutoPlay.WasPressedThisFrame() && room.OpenAutoPlay()) return;
+                bool rightInputReady = RoomPreview || room.AutoPlayActive || ControllerTracked(1, rightController);
+                bool leftInputReady = RoomPreview || room.AutoPlayActive || ControllerTracked(0, leftController);
                 if (room.WorkshopActive || (rightInputReady && openWorkshop.WasPressedThisFrame() && room.OpenWorkshop()))
                 {
                     if (!room.UpdateWorkshop(WorkshopHand(0, leftInputReady), WorkshopHand(1, rightInputReady),
@@ -338,6 +357,13 @@ namespace Freeman
             else if (!RecordingAutoplay && pause.WasPressedThisFrame()) TogglePause();
 
             if (stage == null) return;
+            if (AutoPlaying)
+            {
+                // Controller buttons still control playback. Neither real hand supplies hits.
+                LeftTracked = RightTracked = false;
+                AdvanceStage(default, default, SongSeconds);
+                return;
+            }
             // DSP time can advance in audio-buffer steps. Pose velocity uses frame time,
             // while all song timing and judgement windows stay on the DSP clock.
             float dt = Time.unscaledDeltaTime;
@@ -346,12 +372,16 @@ namespace Freeman
             LeftTracked = left.Tracked; RightTracked = right.Tracked;
             if (State == SessionState.Ready)
                 stage.Recenter();
-            double time = SongSeconds;
-            if (State == SessionState.Playing && RecordingAutoplay) Judge.StepAutoplay(time);
+            AdvanceStage(left, right, SongSeconds);
+        }
+
+        void AdvanceStage(HandSample left, HandSample right, double time)
+        {
+            if (State == SessionState.Playing && AutomaticHits) Judge.StepAutoplay(time);
             HitFeedback.Advance(time);
             if (State == SessionState.Playing)
             {
-                if (!RecordingAutoplay)
+                if (!AutomaticHits)
                 {
                     judgingSeconds = time; judging = true;
                     try { Judge.Step(time, left, right); }
@@ -412,7 +442,7 @@ namespace Freeman
                 hitAudioSource.PlayOneShot(clip, hitSoundVolume);
             Feedback = judgement == Judgement.HoldComplete ? "HOLD COMPLETE" : judgement == Judgement.HoldBreak ? "HOLD BREAK" : judgement.ToString().ToUpperInvariant();
             feedbackUntil = Time.unscaledTime + .4f;
-            double time = RecordingAutoplay ? Judge.JudgementSeconds : judging ? judgingSeconds : SongSeconds;
+            double time = AutomaticHits ? Judge.JudgementSeconds : judging ? judgingSeconds : SongSeconds;
             stage.OnJudged(index, judgement, time);
             HitFeedback.OnJudged(index, judgement, time, Judge.LastContactWasRight(index));
         }

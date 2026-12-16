@@ -137,15 +137,19 @@ namespace Freeman
         public double SongSeconds => lastSeconds;
 
         public RhythmHitFeedback(Beatmap map, float reach, Transform stageRoot, Transform owner,
-            Material material, Color tapColor, Color flickColor, Settings settings, IRhythmHapticOutput haptics, float? stride = null)
+            Material material, Color tapColor, Color flickColor, Settings settings, IRhythmHapticOutput haptics,
+            float? stride = null, bool stageLocal = false)
         {
             if (material == null) throw new ArgumentNullException(nameof(material), "Assign the persistent hit-particle material.");
-            this.map = map; this.reach = reach; this.stride = stride ?? reach; this.stageRoot = stageRoot;
+            this.map = map; this.reach = reach; this.stride = stride ?? reach;
+            // In spectator mode the playfield moves. Emit directly in its coordinate
+            // space so the burst stays on the note through a turn.
+            this.stageRoot = stageLocal ? null : stageRoot;
             this.tapColor = tapColor; this.flickColor = flickColor;
             this.settings = settings ?? throw new ArgumentNullException(nameof(settings)); this.haptics = haptics;
             events = new byte[map.Notes.Length];
             root = new GameObject("Freeman Hit Feedback (Runtime)");
-            root.transform.SetParent(owner, false);
+            root.transform.SetParent(stageLocal ? stageRoot : owner, false);
             for (int i = 0; i < slots.Length; i++)
             {
                 var obj = new GameObject("Hit burst " + i);
@@ -154,7 +158,7 @@ namespace Freeman
                 system.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
                 var main = system.main;
                 main.playOnAwake = false; main.loop = false; main.maxParticles = ParticlesPerSlot;
-                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.simulationSpace = stageLocal ? ParticleSystemSimulationSpace.Local : ParticleSystemSimulationSpace.World;
                 main.scalingMode = ParticleSystemScalingMode.Shape;
                 main.startSize3D = true; main.startRotation3D = false;
                 main.gravityModifier = 0; main.startSpeed = 0;
@@ -187,9 +191,11 @@ namespace Freeman
             double beat = complete ? completionBeat ?? note.EndBeat : note.Beat;
             float yaw = complete && note.Hold.Length > 1 ? note.Hold[note.Hold.Length - 1].Yaw : note.Yaw;
             float pitch = complete && note.Hold.Length > 1 ? note.Hold[note.Hold.Length - 1].Pitch : note.Pitch;
-            var plane = stageRoot.rotation * Quaternion.Euler(pitch, (float)map.TrailAt(beat).Heading + yaw, 0);
-            return new Request(index, note, judgement, seconds, stageRoot.TransformPoint(map.WorldPosition(note, beat, reach, stride)),
-                plane, stageRoot.TransformDirection(map.WorldSwingDirection(note)), note.Swing.HasValue ? flickColor : tapColor, rightHand ?? note.RightHand);
+            var rotation = stageRoot ? stageRoot.rotation : Quaternion.identity;
+            var plane = rotation * Quaternion.Euler(pitch, (float)map.TrailAt(beat).Heading + yaw, 0);
+            var position = map.WorldPosition(note, beat, reach, stride);
+            return new Request(index, note, judgement, seconds, stageRoot ? stageRoot.TransformPoint(position) : position,
+                plane, rotation * map.WorldSwingDirection(note), note.Swing.HasValue ? flickColor : tapColor, rightHand ?? note.RightHand);
         }
 
         // Called before Judge.Step; also safe for a direct event during controlled inspection.

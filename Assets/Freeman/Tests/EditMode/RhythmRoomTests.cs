@@ -817,7 +817,7 @@ namespace Freeman.Tests
             yield return new ExitPlayMode();
         }
 
-        static void VerifyRoomFlow()
+        internal static RhythmGame CreateRoomGame()
         {
             var owner = new GameObject("Room test");
             owner.SetActive(false);
@@ -839,6 +839,13 @@ namespace Freeman.Tests
             owner.SetActive(true);
             Assert.That(game.State, Is.EqualTo(SessionState.Ready), game.Feedback);
 
+            return game;
+        }
+
+        static void VerifyRoomFlow()
+        {
+            var game = CreateRoomGame();
+            var owner = game.gameObject;
             const BindingFlags privateField = BindingFlags.Instance | BindingFlags.NonPublic;
             var room = typeof(RhythmGame).GetField("room", privateField).GetValue(game);
             var update = room.GetType().GetMethod("Update");

@@ -26,6 +26,11 @@ namespace Freeman
         readonly Text[,] resultCells = new Text[3, 4];
         readonly Transform hudRoot;
         readonly MovementCorridor corridor;
+        readonly ChartHandPath[] autoPaths;
+        readonly Transform[] autoHands;
+        readonly Material handMaterial;
+        Vector3 viewingPosition;
+        float viewingYaw;
         readonly Material tap, flick, holdMaterial;
         readonly float noteRadius, noteHeightOffset;
         readonly Color holdColor = new Color(.78f,.84f,.92f,1);
@@ -47,6 +52,22 @@ namespace Freeman
             // Workshop charts store note positions directly and have no authored walking trail.
             if (!game.Map.AudioEnd.HasValue)
                 corridor = new MovementCorridor(Root, game.Map, game.Stride, game.reach, game.NoteApproachSeconds);
+            if (game.AutoPlaying)
+            {
+                autoPaths = new ChartHandPath[2];
+                autoHands = new Transform[2];
+                handMaterial = new Material(game.handDotShader);
+                for (int i = 0; i < 2; i++)
+                {
+                    autoPaths[i] = new ChartHandPath(game.Map, i == 1, game.reach, game.Stride);
+                    var dot = MakePrimitive(i == 0 ? "Auto left hand" : "Auto right hand", PrimitiveType.Quad, handMaterial, Root);
+                    var tint = new MaterialPropertyBlock();
+                    tint.SetVector("_Tint", i == 0 ? new Vector4(.25f, 1, .60f, 1) : new Vector4(1, .60f, .25f, 1));
+                    dot.GetComponent<Renderer>().SetPropertyBlock(tint);
+                    dot.gameObject.SetActive(false);
+                    autoHands[i] = dot;
+                }
+            }
             Recenter();
             tap = RhythmNoteVisuals.TransparentMaterial(game.leftMaterial);
             flick = RhythmNoteVisuals.TransparentMaterial(game.rightMaterial);
@@ -113,14 +134,15 @@ namespace Freeman
             var backgroundImage = background.GetComponent<Image>();
             backgroundImage.color = new Color(.025f, .045f, .075f, .94f);
             backgroundImage.raycastTarget = false;
-            MakeResultText("Result heading", resultsRect, 0, 296, 900, 44, new Color(.46f,.95f,.81f)).text = "CHART COMPLETE";
+            var heading = MakeResultText("Result heading", resultsRect, 0, 296, 900, 44, new Color(.46f,.95f,.81f));
+            heading.text = "CHART COMPLETE";
             resultSong = MakeResultText("Song and difficulty", resultsRect, 0, 240, 900, 26, Color.white);
             resultScore = MakeResultText("Final score", resultsRect, 0, 170, 900, 50, Color.white);
             resultMeta = MakeResultText("Run summary", resultsRect, 0, 112, 900, 24, new Color(.75f,.82f,.9f));
-            MakeResultText("Type heading", resultsRect, -335, 32, 250, 22, new Color(.7f,.78f,.86f), TextAnchor.MiddleLeft).text = "NOTE TYPE";
-            MakeResultText("Perfect heading", resultsRect, -90, 32, 210, 22, new Color(.46f,.95f,.81f)).text = "PERFECT";
-            MakeResultText("Good heading", resultsRect, 150, 32, 210, 22, new Color(1,.78f,.38f)).text = "GOOD";
-            MakeResultText("Miss heading", resultsRect, 370, 32, 180, 22, new Color(1,.43f,.47f)).text = "MISS";
+            MakeResultText("Type heading", resultsRect, -335, 32, 250, 22, new Color(.7f,.78f,.86f), TextAnchor.MiddleLeft).text = game.AutoPlaying ? "音符类型" : "NOTE TYPE";
+            MakeResultText("Perfect heading", resultsRect, -90, 32, 210, 22, new Color(.46f,.95f,.81f)).text = game.AutoPlaying ? "完美" : "PERFECT";
+            MakeResultText("Good heading", resultsRect, 150, 32, 210, 22, new Color(1,.78f,.38f)).text = game.AutoPlaying ? "良好" : "GOOD";
+            MakeResultText("Miss heading", resultsRect, 370, 32, 180, 22, new Color(1,.43f,.47f)).text = game.AutoPlaying ? "漏击" : "MISS";
             string[] rowLabels = { "TAP", "FLICK", "HOLD" };
             Color[] rowColors = { new Color(.45f,.76f,1), new Color(1,.48f,.42f), new Color(.83f,.86f,.92f) };
             for (int row = 0; row < rowLabels.Length; row++)
@@ -143,11 +165,22 @@ namespace Freeman
             resultHoldStatus = MakeResultText("Hold path summary", resultsRect, 0, -258, 900, 23, new Color(.83f,.86f,.92f));
             var resultActions = MakeResultText("Result actions", resultsRect, 0, -320, 900, 22, new Color(.68f,.78f,.88f));
             resultActions.text = game.UsesRoom ? "A AT START MARK: REPLAY     /     B: SONG SELECT" : "ENTER / A: REPLAY";
-            if (game.Map.AudioEnd.HasValue)
+            if (game.AutoPlaying || game.Map.AudioEnd.HasValue)
             {
                 var font = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
                 title.font = resultSong.font = resultActions.font = hint.font = message.font = font;
-                resultActions.text = "A 重试    /    B 返回工坊";
+                resultActions.text = game.AutoPlaying ? "A  再播一次        B  返回选曲" : "A 重试    /    B 返回工坊";
+                if (game.AutoPlaying)
+                {
+                    title.text = "自动演奏   /   " + game.DisplayTitle;
+                    foreach (var label in resultsPanel.GetComponentsInChildren<Text>()) label.font = font;
+                    score.font = font;
+                    heading.text = "自动演奏结束";
+                    resultCells[0, 0].text = "点击";
+                    resultCells[1, 0].text = "滑击";
+                    resultCells[2, 0].text = "长按起点";
+                    if (game.RoomPreview) resultActions.text = "回车  再播一次        F5  返回选曲";
+                }
             }
             resultsPanel.SetActive(false);
         }
@@ -177,9 +210,24 @@ namespace Freeman
 
         public void Recenter()
         {
-            // Transform the authored origin/heading once; retain original chart coordinates.
-            var pose = PlayfieldPose(game.Map,game.head.position,game.head.eulerAngles.y,-game.countdownSeconds,game.reach);
-            PlacePlayfield(pose, game.transform.position.y, null);
+            viewingPosition = game.head.position;
+            viewingYaw = game.head.eulerAngles.y;
+            var pose = PlayfieldPose(game.Map, viewingPosition, viewingYaw, -game.countdownSeconds, game.Stride);
+            PlacePlayfield(pose, game.AutoPlaying ? viewingPosition.y - 1.65f : game.transform.position.y, null);
+        }
+
+        void RenderAutoPlay(double seconds, double beat, bool active)
+        {
+            // Apply the inverse of the authored player pose to the whole stage. The
+            // headset keeps its own tracked pose and can look around independently.
+            var pose = PlayfieldPose(game.Map, viewingPosition, viewingYaw, seconds, game.Stride);
+            Root.SetPositionAndRotation(pose.position + Vector3.up * noteHeightOffset, pose.rotation);
+            for (int i = 0; i < autoHands.Length; i++)
+            {
+                bool visible = autoPaths[i].TryPosition(beat, 1, out var position);
+                autoHands[i].localPosition = position;
+                autoHands[i].gameObject.SetActive(active && visible);
+            }
         }
 
         public void Place(Pose pose, RhythmRoomArea room)
@@ -218,6 +266,7 @@ namespace Freeman
             double seconds = songSeconds ?? game.SongSeconds;
             double beat = game.Map.SecondsToBeat(seconds);
             RenderSeconds = seconds;
+            if (game.AutoPlaying) RenderAutoPlay(seconds, beat, active);
             corridor?.Render(seconds, game.State, unbounded);
             if (game.State == SessionState.Finished && resultsPanel.activeSelf) return;
             for (int index = 0; index < tapPredictionRays.Length; index++)
@@ -241,7 +290,7 @@ namespace Freeman
                     view.Animation.BeginApproach(until);
                 var frame = RhythmNoteVisuals.Evaluate(until,game.Map.ApproachSeconds,seconds,view.Animation,note.Swing.HasValue,game.NoteApproachSeconds);
                 float holdOpacity = RhythmNoteVisuals.HoldOpacity(game.Map.BeatToSeconds(note.EndBeat)-seconds,game.Map.ApproachSeconds);
-                bool manualHold = state == NoteState.Holding && !game.RecordingAutoplay;
+                bool manualHold = state == NoteState.Holding && !game.AutomaticHits;
                 if (manualHold) holdOpacity = Mathf.Max(holdOpacity, .35f);
                 bool holdCursor = RhythmNoteVisuals.ShowHoldCursor(note,state) && holdOpacity > 0;
                 bool visible = active && (frame.Visible || holdCursor || manualHold);
@@ -258,12 +307,14 @@ namespace Freeman
                     view.HoldCursor.enabled = holdCursor;
                     double sampleBeat = RhythmNoteVisuals.VisualSampleBeat(note,state,beat);
                     view.HoldCursor.transform.localPosition = game.Map.WorldPosition(note,sampleBeat,game.reach,game.Stride)-target;
+                    if (game.AutoPlaying && state == NoteState.Holding)
+                        autoHands[note.RightHand ? 1 : 0].localPosition = target + view.HoldCursor.transform.localPosition;
                     // A nondirectional circle faces the viewer; no old flick arrow rotates here.
                     view.HoldCursor.transform.rotation = game.head.rotation;
                     RhythmNoteVisuals.SetOpacity(view.Trail,holdColor,(state == NoteState.Pending ? frame.Alpha*.45f : .75f),opacityBlock);
                     RhythmNoteVisuals.SetOpacity(view.HoldCursor,holdColor,holdOpacity,opacityBlock);
                     var path = game.Judge.Path(i);
-                    double from = game.RecordingAutoplay ? (state == NoteState.Holding ? seconds : path.Start) : game.Judge.HoldFrontier(i);
+                    double from = game.AutomaticHits ? (state == NoteState.Holding ? seconds : path.Start) : game.Judge.HoldFrontier(i);
                     double to = game.Judge.VisibleEnd(i, seconds);
                     view.Trail.enabled = (state == NoteState.Pending || state == NoteState.Holding) && from < to;
                     if (view.Trail.enabled) path.Draw(view.Trail, from, to, target);
@@ -275,7 +326,8 @@ namespace Freeman
                 hudRoot.gameObject.SetActive(false);
                 resultSong.text = game.UsesRoom ? game.DisplayTitle : $"{game.DisplayTitle}  /  {game.Map.Name}";
                 resultScore.text = $"{judge.Score:000000}";
-                resultMeta.text = $"MAX COMBO  {judge.MaxCombo}     /     NOTES  {game.Map.Notes.Length}";
+                resultMeta.text = game.AutoPlaying ? $"最高连击  {judge.MaxCombo}     /     音符总数  {game.Map.Notes.Length}"
+                    : $"MAX COMBO  {judge.MaxCombo}     /     NOTES  {game.Map.Notes.Length}";
                 resultCells[0, 1].text = judge.TapPerfect.ToString();
                 resultCells[0, 2].text = judge.TapGood.ToString();
                 resultCells[0, 3].text = judge.TapMiss.ToString();
@@ -285,11 +337,22 @@ namespace Freeman
                 resultCells[2, 1].text = judge.HoldPerfect.ToString();
                 resultCells[2, 2].text = judge.HoldGood.ToString();
                 resultCells[2, 3].text = judge.HoldMiss.ToString();
-                resultHoldStatus.text = $"HOLD PATH   COMPLETE  {judge.HoldsCompleted}     /     BROKEN  {judge.HoldsBroken}";
+                resultHoldStatus.text = game.AutoPlaying ? $"长按完成  {judge.HoldsCompleted}     /     中断  {judge.HoldsBroken}"
+                    : $"HOLD PATH   COMPLETE  {judge.HoldsCompleted}     /     BROKEN  {judge.HoldsBroken}";
                 resultsPanel.SetActive(true);
                 return;
             }
-            score.text = $"{judge.Score:000000}     /     {judge.Combo:00} COMBO";
+            score.text = game.AutoPlaying ? $"{judge.Score:000000}     /     {judge.Combo:00} 连击"
+                : $"{judge.Score:000000}     /     {judge.Combo:00} COMBO";
+            if (game.AutoPlaying)
+            {
+                bool paused = game.State == SessionState.Paused;
+                message.text = paused ? "自动演奏已暂停" : seconds < 0 ? $"即将开始   {System.Math.Ceiling(-seconds)}" : "";
+                hint.text = game.RoomPreview
+                    ? (paused ? "P  继续        F5  返回选曲" : "P  暂停        F5  返回选曲")
+                    : (paused ? "X  继续        B  返回选曲" : "X  暂停        B  返回选曲");
+                return;
+            }
             if (game.State == SessionState.Ready)
             {
                 message.text = "ENTER / A TO START";
@@ -355,6 +418,7 @@ namespace Freeman
         {
             Object.Destroy(tap); Object.Destroy(flick);
             Object.Destroy(holdMaterial);
+            if (handMaterial) Object.Destroy(handMaterial);
             corridor?.Dispose();
             if (hudRoot != null) Object.Destroy(hudRoot.gameObject);
             if (resultsPanel != null) Object.Destroy(resultsPanel);

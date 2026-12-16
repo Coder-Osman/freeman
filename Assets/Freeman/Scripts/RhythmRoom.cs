@@ -179,6 +179,9 @@ namespace Freeman
         float posterExitTime;
         Song settingsSong;
         RhythmWorkshop workshop;
+        AutoPlayMenu autoMenu;
+        int autoSong, autoChart;
+        internal bool AutoPlayActive => autoMenu != null;
         bool workshopTesting;
         internal bool WorkshopActive => workshop != null;
         string notice;
@@ -220,7 +223,7 @@ namespace Freeman
             controls = RhythmStage.MakeText("Actions", panel, new Vector2(0, -175), 24, Amber);
             var roomFont = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
             title.font = body.font = controls.font = roomFont;
-            var guide = Canvas("Boundary guide", game.head, 916, 360);
+            var guide = Canvas("Boundary guide", game.head, 916, 436);
             guide.localPosition = PanelPosition;
             guide.localScale = Vector3.one * .00126f;
             boundaryGuide = new RoomBoundaryGuide(guide, roomFont, game.RoomPreview);
@@ -273,8 +276,8 @@ namespace Freeman
             if (applicationPaused) return;
             // Only the calibration walk overrides the saved lobby/game background.
             // The free workshop can be opened partway through that walk.
-            bool calibrating = !locked && !WorkshopActive;
-            bool request = calibrating || realityBackground;
+            bool calibrating = !locked && !WorkshopActive && autoMenu == null;
+            bool request = autoMenu == null && (calibrating || realityBackground);
             bool accepted = setPassthrough(request);
             bool available = !request || accepted;
             if (realityBackgroundAvailable != available) settingsText = null;
@@ -284,6 +287,8 @@ namespace Freeman
 
         public bool Update(bool confirm, bool back, bool pause, Vector2 stick)
         {
+            // Spectating never enters the floor tracking or measured-area gates.
+            if (autoMenu != null) return UpdateAutoPlay(confirm, back, pause, stick);
             bool tracked = ReadTracking(out float floor);
             if (originChanged)
             {
@@ -430,13 +435,101 @@ namespace Freeman
                 Show(true, settingsSong == null ? "全局设置" : $"{settingsSong.Current.Map.Title}  /  {(settingsSong.Current.Level == "DEBUG" ? "调试" : settingsSong.Current.Level)}",
                     settingsText ??= SettingsText(), notice ?? (editing ? "摇杆上下选项    左右调整    A/B 完成"
                     : focused != null ? "A 开始    左右切换难度    B 编辑" : "看向海报    B 编辑"));
-            else Show(true, "选曲大厅", notice ?? "请站到歌曲标记的中心", "B 设置    X 重新校准    按下右摇杆 创意工坊");
+            else Show(true, "选曲大厅", notice ?? "请站到歌曲标记的中心", "B 设置    X 重新校准    Y 自动演奏    右摇杆 工坊");
             return false;
+        }
+
+        internal bool OpenAutoPlay()
+        {
+            if (applicationPaused || autoMenu != null || WorkshopActive || game.State != SessionState.Ready) return false;
+            if (centeredSong != null)
+            {
+                autoSong = Array.IndexOf(songs, centeredSong);
+                autoChart = centeredSong.Selected;
+            }
+            StopPreview();
+            CloseSettings();
+            if (posters) posters.SetActive(false);
+            HideBeacons();
+            outline.enabled = false;
+            foreach (var marker in cornerMarkers) marker.enabled = false;
+            boundaryGuide.Hide();
+            panel.gameObject.SetActive(false);
+            var menu = Canvas("Auto play selection", game.head, 916, 482);
+            menu.localPosition = PanelPosition;
+            menu.localScale = Vector3.one * .00126f;
+            autoMenu = new AutoPlayMenu(menu, title.font, game.RoomPreview);
+            stickReleased = false;
+            ShowAutoSong();
+            ApplyBackground();
+            return true;
+        }
+
+        void ShowAutoSong()
+        {
+            var song = songs[autoSong];
+            var chart = song.Charts[autoChart];
+            autoMenu.Select(autoSong, songs.Length, song.Cover, chart.Map, chart.Level, song.Charts.Length > 1);
+            autoMenu.Show(game.RoomPreview, song.Music.loadState);
+        }
+
+        bool UpdateAutoPlay(bool confirm, bool back, bool pause, Vector2 stick)
+        {
+            if (applicationPaused) return game.AutoPlaying;
+            if (back)
+            {
+                if (game.AutoPlaying)
+                {
+                    game.LeaveRoomChart();
+                    stickReleased = false;
+                    ShowAutoSong();
+                }
+                else
+                {
+                    autoMenu.Hide();
+                    autoMenu.Dispose();
+                    autoMenu = null;
+                    ApplyBackground();
+                }
+                return false;
+            }
+            if (game.AutoPlaying)
+            {
+                if (game.State == SessionState.Finished)
+                {
+                    if (confirm) game.ScheduleSong();
+                }
+                else if (pause) game.TogglePause();
+                return true;
+            }
+            var direction = ReadStick(stick);
+            if (direction != Vector2Int.zero)
+            {
+                if (direction.x != 0)
+                {
+                    autoSong = (autoSong + direction.x + songs.Length) % songs.Length;
+                    autoChart = 0;
+                }
+                else
+                {
+                    int count = songs[autoSong].Charts.Length;
+                    autoChart = (autoChart - direction.y + count) % count;
+                }
+                ShowAutoSong();
+            }
+            var song = songs[autoSong];
+            autoMenu.Show(game.RoomPreview, song.Music.loadState);
+            if (!confirm || song.Music.loadState != AudioDataLoadState.Loaded) return false;
+            var chart = song.Charts[autoChart];
+            autoMenu.Hide();
+            // A zero stride is useful for manual play in a small room. Spectating requires no floor space.
+            game.StartAutoPlay(chart.Map, song.Music, chart.Map.Title, Metres(stepValue == 0 ? DefaultStep : stepValue), Metres(reachStep));
+            return true;
         }
 
         internal bool OpenWorkshop()
         {
-            if (applicationPaused || WorkshopActive || game.State != SessionState.Ready || !ReadTracking(out float floor) || originChanged)
+            if (applicationPaused || autoMenu != null || WorkshopActive || game.State != SessionState.Ready || !ReadTracking(out float floor) || originChanged)
                 return false;
             var field = locked ? area : RhythmRoomArea.FreeWorkshop(game.head.position, game.head.eulerAngles.y, floor);
             if (!field.ContainsLocal(field.ToRoom(game.head.position))) return false;
@@ -1113,6 +1206,7 @@ namespace Freeman
 
         public void Dispose()
         {
+            autoMenu?.Dispose();
             CloseWorkshop();
             StopPreview();
             CloseSettings();

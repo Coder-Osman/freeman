@@ -1,0 +1,134 @@
+using System.Collections;
+using System.Linq;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+
+namespace Freeman.Tests
+{
+    public class AutoPlayTests
+    {
+        [TestCase("Gekkou", "freedom")]
+        [TestCase("UmiyuriKaiteitan", "constraint")]
+        [TestCase("UmiyuriKaiteitan", "freedom")]
+        [TestCase("Meinichi", "debug")]
+        public void AutomaticHitsFollowAudioTimeAcrossFrameDrops(string song, string chart)
+        {
+            string path = "FreemanSongs/" + song + "/";
+            var map = Beatmap.Parse(Resources.Load<TextAsset>(path + "index").text, Resources.Load<TextAsset>(path + chart).text);
+            var judge = new RhythmJudge(map, .75f, .5f);
+            int events = 0;
+            judge.Judged += (index, result) =>
+            {
+                var note = map.Notes[index];
+                double beat = result == Judgement.HoldComplete ? note.EndBeat : note.Beat;
+                Assert.That(judge.JudgementSeconds, Is.EqualTo(map.BeatToSeconds(beat)).Within(1e-8));
+                Assert.That(judge.LastContactWasRight(index), Is.EqualTo(note.RightHand));
+                events++;
+            };
+            for (double t = -2; t < map.BeatToSeconds(map.EndBeat); t += .173) judge.StepAutoplay(t);
+            judge.StepAutoplay(map.BeatToSeconds(map.EndBeat) + 1);
+            judge.StepAutoplay(map.BeatToSeconds(map.EndBeat) + 2);
+            int holds = map.Notes.Count(n => n.Hold.Length > 1);
+            Assert.That(events, Is.EqualTo(map.Notes.Length + holds));
+            Assert.That(judge.Perfect, Is.EqualTo(map.Notes.Length));
+            Assert.That(judge.MaxCombo, Is.EqualTo(map.Notes.Length));
+            Assert.That(judge.HoldsCompleted, Is.EqualTo(holds));
+            Assert.That(judge.Misses + judge.HoldsBroken, Is.Zero);
+        }
+
+        [UnityTest]
+        public IEnumerator SpectateWithoutMeasuringOrMovingThenReturnToCalibration()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var game = RhythmRoomTests.CreateRoomGame();
+            var room = (RhythmRoom)typeof(RhythmGame).GetField("room", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(game);
+            var head = game.head;
+            var initial = new Vector3(3, 1.23f, -4);
+            head.SetPositionAndRotation(initial, Quaternion.Euler(0, 61, 0));
+            bool Tick(bool a = false, bool b = false, bool x = false, Vector2 stick = default) => room.Update(a,b,x,stick);
+            void Render(double beat)
+            {
+                game.RecordingFrameSeconds = game.Map.BeatToSeconds(beat);
+                game.SendMessage("LateUpdate");
+            }
+            Tick();
+            var guide = head.Find("Boundary guide");
+            Assert.That(guide.Find("Auto play").GetComponent<Text>().text, Does.Contain("免标定"));
+            Assert.That(room.OpenAutoPlay(), Is.True);
+            Assert.That(room.OpenWorkshop(), Is.False);
+            Assert.That(guide.gameObject.activeSelf, Is.False);
+            var menu = head.Find("Auto play selection");
+            Assert.That(menu.Find("Title").GetComponent<Text>().text, Is.EqualTo("月光"));
+            Tick(); Tick(stick: Vector2.right);
+            var level = menu.Find("Difficulty").GetComponent<Text>();
+            Assert.That(level.text, Does.Contain("6"));
+            Tick(); Tick(stick: Vector2.down);
+            Assert.That(level.text, Does.Contain("13"));
+            foreach (var label in menu.GetComponentsInChildren<Text>())
+                Assert.That(label.preferredWidth, Is.LessThanOrEqualTo(label.rectTransform.rect.width), label.name);
+            Tick(); Tick(stick: Vector2.left); Tick();
+            Assert.That(Tick(a:true), Is.True);
+            Assert.That(game.AutoPlaying, Is.True);
+            Assert.That(game.RecordingAutoplay, Is.False);
+            Assert.That(menu.gameObject.activeSelf, Is.False);
+            Assert.That(room.OpenWorkshop(), Is.False);
+            Assert.That(game.State, Is.EqualTo(SessionState.Playing));
+            var field = game.transform.Find("Freeman Playfield (Runtime)");
+            Render(0);
+            Assert.That(game.Judge.Perfect, Is.GreaterThan(0));
+            var note = game.Map.Notes[0];
+            var hand = field.Find(note.RightHand ? "Auto right hand" : "Auto left hand");
+            Assert.That(hand.gameObject.activeSelf, Is.True);
+            Assert.That(Vector3.Distance(hand.localPosition,game.Map.WorldPosition(note,0,game.reach,game.Stride)), Is.LessThan(.0001f));
+            Assert.That(game.HitFeedback.ActiveBursts, Is.GreaterThan(0));
+            Assert.That(game.HitFeedback.HapticAccepted, Is.Zero);
+            var first = field.position;
+            Render(16);
+            Assert.That(Vector3.Distance(first, field.position), Is.GreaterThan(.01));
+            var facing = field.rotation;
+            head.rotation = Quaternion.Euler(0, 81, 0);
+            Render(17);
+            Assert.That(Quaternion.Angle(facing, field.rotation), Is.EqualTo(45).Within(.01f));
+            Assert.That(head.position, Is.EqualTo(initial));
+            Assert.That(head.eulerAngles.y, Is.EqualTo(81).Within(.001));
+            var hold = game.Map.Notes.Single(n => n.Beat == 16 && !n.RightHand);
+            Assert.That(hold.EndBeat, Is.GreaterThan(17));
+            var expected = game.Map.WorldPosition(hold, 17, game.reach, game.Stride);
+            Assert.That(Vector3.Distance(field.Find("Auto left hand").localPosition, expected), Is.LessThan(.0001f));
+            var trail = field.TransformPoint(game.Map.TrailPosition(17,game.Stride));
+            Assert.That(Vector2.Distance(RhythmRoomArea.Horizontal(trail),RhythmRoomArea.Horizontal(initial)), Is.LessThan(.0001f));
+            Tick(x:true);
+            Assert.That(game.State, Is.EqualTo(SessionState.Paused));
+            var paused = field.rotation;
+            Render(24);
+            Assert.That(Quaternion.Angle(paused,field.rotation), Is.LessThan(.01));
+            Tick(x:true);
+            Render(game.Map.EndBeat + 8);
+            Assert.That(game.State, Is.EqualTo(SessionState.Finished));
+            Assert.That(game.Judge.Perfect, Is.EqualTo(game.Map.Notes.Length));
+            Assert.That(head.Find("Freeman Results/Result actions").GetComponent<Text>().text, Does.Contain("再播一次"));
+            game.RecordingFrameSeconds = null;
+            Tick(a:true);
+            Assert.That(game.Judge.Perfect, Is.Zero);
+            Assert.That(game.State, Is.EqualTo(SessionState.Playing));
+            game.SendMessage("OnApplicationFocus", false);
+            game.SendMessage("OnApplicationFocus", true);
+            Assert.That(game.State, Is.EqualTo(SessionState.Paused));
+            Tick(b:true);
+            Assert.That(game.AutoPlaying, Is.False);
+            Assert.That(game.Map, Is.Null);
+            Assert.That(menu.gameObject.activeSelf, Is.True);
+            Tick(b:true); Tick();
+            Assert.That(guide.gameObject.activeSelf, Is.True);
+            Assert.That(game.State, Is.EqualTo(SessionState.Ready));
+            Tick(a:true);
+            Assert.That(head.Find("Room instructions/Heading").GetComponent<Text>().text, Does.Contain("1 / 3"));
+            yield return new ExitPlayMode();
+        }
+    }
+}
