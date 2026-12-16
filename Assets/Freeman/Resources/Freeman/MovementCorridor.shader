@@ -3,6 +3,9 @@ Shader "Freeman/Movement Corridor"
     Properties
     {
         _HalfWidth ("Half width in metres", Float) = 0.875
+        _EyeHeight ("Reference eye height", Float) = 1.65
+        _WallHeight ("Wall height", Float) = 2.11
+        _WallData ("Wall lengths and chevron intensities", Vector) = (1,1,1,1)
         _ClipRect ("Room bounds in playfield space", Vector) = (-10000,-10000,10000,10000)
     }
     SubShader
@@ -21,6 +24,9 @@ Shader "Freeman/Movement Corridor"
 
             CBUFFER_START(UnityPerMaterial)
                 float _HalfWidth;
+                float _EyeHeight;
+                float _WallHeight;
+                float4 _WallData;
                 float4 _ClipRect;
             CBUFFER_END
             struct Attributes
@@ -59,6 +65,15 @@ Shader "Freeman/Movement Corridor"
                 return Band(phase * spacing, size * .125, aa) * Band(across, size, aa);
             }
 
+            // Distance to the two rounded arms of a chevron. Along increases
+            // toward the tip on either side of the corridor and in either turn.
+            float Chevron(float across, float along, float height)
+            {
+                float2 p = float2(height * .42 - along, abs(across));
+                float2 arm = float2(.84, 1) * height;
+                return length(p - arm * saturate(dot(p, arm) / dot(arm, arm)));
+            }
+
             half4 Frag(Varyings input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
@@ -68,24 +83,41 @@ Shader "Freeman/Movement Corridor"
                 float3 aa = max(fwidth(float3(x,d.y,s)) * .65, .0005);
                 clip(min(input.floorXZ - _ClipRect.xy, _ClipRect.zw - input.floorXZ));
 
-                half glow, accent;
+                half glow = 0, accent = 0;
                 if (d.y > .5)
                 {
-                    // Translucent side panels, with a light rim below eye level.
-                    float h = d.y - 1;
-                    float rim = h - .91;
-                    float marks = Band(frac(s / .6) - .5, .014, aa.z / .6);
-                    glow = .012 + .12 * pow(1 - saturate(h), 4) + .065 * Band(rim, .04, .04);
-                    accent = .66 * Band(h - .014, .006, aa.y) + .44 * Band(rim, .0038, aa.y)
-                         + marks * (.28 * Band(h - .055, .038, aa.y) + .36 * Band(h - .887, .018, aa.y));
-                    glow *= 1 - smoothstep(.92, 1, h);
+                    float h = (d.y - 1) * _WallHeight;
+                    float eye = h - _EyeHeight;
+                    float edge = abs(eye) - .325;
+                    float lineAA = aa.y * _WallHeight;
+                    float2 wall = d.x < 0 ? _WallData.xz : _WallData.yw;
+                    float mark = Chevron(eye, (frac(s / .49) - .5) * .49, .126);
+                    glow = .09 * Band(h, .04, .12) + .025 * Band(eye, .24, .15)
+                         + .06 * Band(edge, .009, .052) + .09 * wall.y * Band(mark, .012, .045);
+                    accent = .60 * Band(h - .022, .008, lineAA)
+                           + .32 * Band(edge, .004, lineAA)
+                           + .43 * wall.y * Band(mark, .011, lineAA + aa.z);
+                    d.w *= smoothstep(0, .16, wall.x - s);
                 }
                 else if (d.y < -.5)
                 {
-                    // A horizontal sweep at a pivot signals rotation, not a step.
-                    float offset = (d.y + 1.5) * .15;
-                    glow = .065 * Band(offset, .002, .006);
-                    accent = .7 * Arrow(offset, s, .051, .215, aa.z + aa.y * .15);
+                    // A high-contrast sweep just above eye level. Keep the centre
+                    // clear and shade the edges to stay readable over passthrough.
+                    float offset = (d.y + 1.5) * .23;
+                    float mark = min(Chevron(offset, s - .152, .039),
+                                 min(Chevron(offset, s - .276, .052), Chevron(offset, s - .416, .066)));
+                    float width = aa.z + aa.y * .23;
+                    half ink = Band(mark, .012, width);
+                    half halo = Band(mark, .018, width + .002);
+                    half light = 1 - smoothstep(.012, .056, mark);
+                    half backdrop = Band(offset, .066, .045) * (1 - smoothstep(.445, .57, s));
+                    half3 color = lerp(half3(.008,.054,.071), half3(.025,.52,.45), light * .68);
+                    color = lerp(color, half3(.008,.117,.136), halo);
+                    color = lerp(color, half3(.44,1,.82), ink);
+                    half tail = smoothstep(.49, .62, s) * Band(offset, .004, width);
+                    color = lerp(color, half3(.16,.88,.76), tail);
+                    half alpha = max(halo, .32 * backdrop + .46 * light) * lerp(.45, 1, smoothstep(.06,.42,s));
+                    return half4(color, max(alpha, .44 * tail) * d.w * smoothstep(.025, .11, s));
                 }
                 else
                 {

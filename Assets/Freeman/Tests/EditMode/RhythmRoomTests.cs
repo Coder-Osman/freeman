@@ -298,6 +298,56 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
+        public IEnumerator CorridorCuesMovingTurnsAtEyeLevelAndScalesWithLead()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var map = Beatmap.Parse("{\"bpm\":120,\"offset\":0}",
+                "{\"ar\":500,\"trail\":[{\"t\":0,\"v\":0.5},{\"t\":4,\"w\":20},{\"t\":7,\"w\":0},{\"t\":14}]," +
+                "\"notes\":[{\"t\":13,\"x\":0,\"y\":0}]}");
+            var field = new GameObject("Playfield").transform;
+            field.position = Vector3.up * 1.05f;
+            foreach (var speed in new[] { 1f, 2f })
+            {
+                var corridor = new MovementCorridor(field, map, .65f, .7f, map.ApproachSeconds / speed);
+                try
+                {
+                    float eyes = speed == 1 ? 1.28f : 1.90f;
+                    corridor.Place(.1f, eyes, null);
+                    var guide = field.GetChild(field.childCount - 1);
+                    float Cue(double beat)
+                    {
+                        corridor.Render(map.BeatToSeconds(beat), SessionState.Playing, false);
+                        var mesh = guide.GetComponent<MeshFilter>().sharedMesh;
+                        var uv = new System.Collections.Generic.List<Vector4>();
+                        mesh.GetUVs(0, uv);
+                        var vertices = mesh.vertices;
+                        Assert.That(guide.TransformPoint(vertices[0]).y, Is.GreaterThan(eyes + .3f));
+                        Assert.That(guide.TransformPoint(vertices[1]).y, Is.EqualTo(.112f).Within(.0001f));
+                        int start = uv.FindIndex(v => v.y < 0);
+                        if (start < 0) return 0;
+                        var facing = Quaternion.Euler(0, (float)map.TrailAt(beat).Heading, 0);
+                        var center = map.TrailPosition(beat, .65f);
+                        for (int i = start; i < vertices.Length; i++)
+                        {
+                            float height = guide.TransformPoint(vertices[i]).y - eyes;
+                            Assert.That(height, Is.InRange(.03f, .32f));
+                            Assert.That(Vector3.Dot(vertices[i] - center, facing * Vector3.right), Is.GreaterThanOrEqualTo(-.0001f));
+                        }
+                        return uv.Skip(start).Max(v => v.w);
+                    }
+                    Assert.That(Cue(0), Is.Zero);
+                    Assert.That(Cue(4 - 2 / speed), Is.InRange(.35f, .51f));
+                    Assert.That(Cue(5), Is.GreaterThan(.7f));
+                    Assert.That(Cue(7.25), Is.Zero);
+                }
+                finally { corridor.Dispose(); }
+            }
+            Object.Destroy(field.gameObject);
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
         public IEnumerator CorridorShowsOnlyTheNextTurnWhenThePathDoublesBack()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -308,7 +358,7 @@ namespace Freeman.Tests
             var corridor = new MovementCorridor(field, map, .65f, .75f, map.ApproachSeconds);
             try
             {
-                corridor.Place(.06f, new Rect(-10, -10, 20, 20));
+                corridor.Place(.06f, 1.66f, new Rect(-10, -10, 20, 20));
                 var guide = field.Find("Movement corridor");
                 Assert.That(guide.position.y, Is.EqualTo(.072f).Within(.0001f));
                 foreach (double beat in new[] { 16d, 17.55, 16d })
@@ -318,6 +368,9 @@ namespace Freeman.Tests
                     var triangle = mesh.triangles;
                     var points = mesh.vertices;
                     var uv = mesh.uv;
+                    var wall = guide.GetComponent<MeshRenderer>().sharedMaterial.GetVector("_WallData");
+                    Assert.That(wall.z, Is.EqualTo(beat == 16 ? 0 : 1).Within(.0001f));
+                    Assert.That(wall.w, Is.EqualTo(beat == 16 ? 1 : 0).Within(.0001f));
                     var center = map.TrailPosition(beat, .65f);
                     int arrows = 0;
                     for (int i = 0; i < triangle.Length; i += 3)
@@ -1003,6 +1056,8 @@ namespace Freeman.Tests
             Assert.That(playfield.Find("Standing position light guide"), Is.Null);
             var corridor = playfield.Find("Movement corridor");
             Assert.That(corridor.position.y, Is.EqualTo(.024f).Within(.0001f));
+            var eyeReference = corridor.GetComponent<MeshRenderer>().sharedMaterial.GetFloat("_EyeHeight");
+            Assert.That(corridor.position.y + eyeReference, Is.EqualTo(1.65f).Within(.0001f));
             double startTime = game.Map.BeatToSeconds(0);
             render.Invoke(stage, new object[] { sample, sample, startTime });
             Assert.That(corridor.gameObject.activeSelf, Is.True);

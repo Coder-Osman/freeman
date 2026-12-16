@@ -241,7 +241,8 @@ namespace Freeman
         {
             var offset = game.Map.AudioEnd.HasValue ? Vector3.zero : Vector3.up * noteHeightOffset;
             Root.SetPositionAndRotation(pose.position + offset, pose.rotation);
-            corridor?.Place(floorHeight, clip);
+            // The authored note origin sits 5 cm below the reference eyes, before any player height offset.
+            corridor?.Place(floorHeight, pose.position.y + .05f, clip);
             float side = RhythmRoomArea.GroundCells * game.Stride;
             if (side <= .0001f)
             {

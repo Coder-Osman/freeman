@@ -11,10 +11,11 @@ namespace Freeman
     internal sealed class MovementCorridor
     {
         const int Intervals = 96;
-        const float RailHeight = 1.38f;
+        const float AboveEyes = .46f;
         const float FloorLift = .012f;
         const float WidthInReaches = 2.5f;
-        const int RowSize = 10;
+        const int RowSize = 8;
+        float eyeHeight;
         readonly Beatmap map;
         readonly float stride, halfWidth;
         readonly double lead;
@@ -69,10 +70,13 @@ namespace Freeman
             renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
         }
 
-        public void Place(float floor, Rect? room)
+        public void Place(float floor, float eyeY, Rect? room)
         {
             // Changing the note height must not lift the corridor off the floor.
             root.transform.localPosition = Vector3.up * (floor + FloorLift - root.transform.parent.position.y);
+            eyeHeight = eyeY - floor - FloorLift;
+            material.SetFloat("_EyeHeight", eyeHeight);
+            material.SetFloat("_WallHeight", eyeHeight + AboveEyes);
             material.SetVector("_ClipRect", room is Rect r
                 ? new Vector4(r.xMin, r.yMin, r.xMax, r.yMax)
                 : new Vector4(-10000, -10000, 10000, 10000));
@@ -92,53 +96,70 @@ namespace Freeman
             attributes.Clear();
             indices.Clear();
             double step = (last - first) / Intervals;
-            float distance = 0, turnDistance = 0;
-            int turnSign = 0;
-            bool reversed = false;
+            float distance = 0, leftDistance = 0, rightDistance = 0;
+            double previousHeading = 0, turnDegrees = 0;
+            float turnOpacity = 0;
+            bool turnComplete = false;
+            int pivotDirection = 0;
+            bool retracing = false;
             int cursor = 0;
-            Section previous = default;
+            Section origin = default, previous = default;
             for (double beat = first; ;)
             {
                 var pose = map.SampleTrail(beat, ref cursor, out double change);
                 var current = new Section(pose, stride, halfWidth, map.BeatToSeconds(beat) - seconds, lead);
-                if (vertices.Count != 0)
+                if (vertices.Count == 0) origin = current;
+                else
                 {
                     Vector3 delta = current.Center - previous.Center;
                     bool walking = delta.sqrMagnitude > 1e-12f;
-                    bool turning = (current.Forward - previous.Forward).sqrMagnitude > 1e-10f;
-                    if (walking || turning)
+                    double yaw = pose.Heading - previousHeading;
+                    bool turning = Math.Abs(yaw) > 1e-6;
+                    // Use the first continuous change of heading, even during a step.
+                    // A subsequent reversal must never cancel it or show opposing arrows.
+                    if (!turnComplete)
+                    {
+                        if (turning && turnDegrees * yaw >= 0)
+                        {
+                            if (turnDegrees == 0) turnOpacity = previous.Opacity;
+                            turnDegrees += yaw;
+                        }
+                        else if (turnDegrees != 0) turnComplete = true;
+                    }
+                    // At a pivot the walls sweep back over the very same surface.
+                    // Hide the return sweep until the music reaches it.
+                    if (walking)
+                    {
+                        pivotDirection = 0;
+                        retracing = false;
+                    }
+                    else if (turning)
+                    {
+                        if (pivotDirection == 0) pivotDirection = Math.Sign(yaw);
+                        else if (pivotDirection != Math.Sign(yaw)) retracing = true;
+                    }
+                    if (walking || (turning && !retracing))
                     {
                         int row = vertices.Count - RowSize;
-                        Connect(row, 0); // left wall
-                        Connect(row, 6); // right wall
+                        // The outer wall travels farther on curves. Each side has its
+                        // own distance so its chevrons keep their shape during turns.
+                        leftDistance += (current.Left - previous.Left).magnitude;
+                        rightDistance += (current.Right - previous.Right).magnitude;
+                        Connect(row, 0);
+                        Connect(row, 6);
                         if (walking)
                         {
                             distance += delta.magnitude;
-                            turnSign = 0;
-                            reversed = false;
-                            turnDistance = 0;
                             // On a tight bend the inner offset can run backwards.
                             // Keep the central arrows intact and skip just that outer strip.
                             if (Vector3.Dot(current.Left - previous.Left, delta) > 0) Connect(row, 2);
                             Connect(row, 3);
                             if (Vector3.Dot(current.Right - previous.Right, delta) > 0) Connect(row, 4);
                         }
-                        else
-                        {
-                            // Several consecutive turns may retrace the same arc. Keep the
-                            // entire corridor, but only show arrows for the next turn here.
-                            int sign = Math.Sign(Vector3.Cross(previous.Forward, current.Forward).y);
-                            if (turnSign == 0) turnSign = sign;
-                            if (sign != turnSign) reversed = true;
-                            if (!reversed)
-                            {
-                                turnDistance += (current.Forward - previous.Forward).magnitude * halfWidth;
-                                Connect(row, 8);
-                            }
-                        }
                     }
                 }
-                AddRow(current, distance, turnDistance);
+                AddRow(current, distance, leftDistance, rightDistance);
+                previousHeading = pose.Heading;
                 if (beat >= last) break;
                 previous = current;
                 // Snap to motion boundaries even when the next regular sample would skip one.
@@ -146,8 +167,14 @@ namespace Freeman
                 beat = next > beat ? next : last;
             }
 
+            turnOpacity *= Mathf.SmoothStep(0, 1, Mathf.Abs((float)turnDegrees) / 3f);
+            if (turnOpacity > 0) AddTurn(origin, (float)turnDegrees, turnOpacity, seconds);
             root.SetActive(indices.Count != 0);
             if (indices.Count == 0) return;
+            // In perspective the inner wall points back toward the centre. Let
+            // the outer chevrons reinforce the direction of the overhead sign.
+            material.SetVector("_WallData", new Vector4(leftDistance, rightDistance,
+                turnDegrees < 0 ? 1 - turnOpacity : 1, turnDegrees > 0 ? 1 - turnOpacity : 1));
             mesh.Clear();
             mesh.SetVertices(vertices);
             mesh.SetUVs(0, attributes);
@@ -156,21 +183,38 @@ namespace Freeman
 
         // UV channels: lateral position, surface/height, distance and time fade.
         // Duplicate the floor seams so the shader can shade each surface separately.
-        void AddRow(Section s, float distance, float turnDistance)
+        void AddRow(Section s, float distance, float leftDistance, float rightDistance)
         {
-            Vector3 up = Vector3.up * RailHeight;
-            Add(s.Left + up, -1, 2, distance, s.Opacity);
-            Add(s.Left, -1, 1, distance, s.Opacity);
+            Vector3 up = Vector3.up * (eyeHeight + AboveEyes);
+            Add(s.Left + up, -1, 2, leftDistance, s.Opacity);
+            Add(s.Left, -1, 1, leftDistance, s.Opacity);
             Add(s.Left, -1, 0, distance, s.Opacity);
             float inset = .18f / halfWidth;
             Add(Vector3.Lerp(s.Center, s.Left, inset), -inset, 0, distance, s.Opacity);
             Add(Vector3.Lerp(s.Center, s.Right, inset), inset, 0, distance, s.Opacity);
             Add(s.Right, 1, 0, distance, s.Opacity);
-            Add(s.Right, 1, 1, distance, s.Opacity);
-            Add(s.Right + up, 1, 2, distance, s.Opacity);
-            Vector3 front = s.Center + s.Forward * halfWidth;
-            Add(front + Vector3.up * .93f, 0, -1, turnDistance, s.Opacity);
-            Add(front + Vector3.up * 1.08f, 0, -2, turnDistance, s.Opacity);
+            Add(s.Right, 1, 1, rightDistance, s.Opacity);
+            Add(s.Right + up, 1, 2, rightDistance, s.Opacity);
+        }
+
+        // Draw a curved sign along the next turn, above the note field. Angular
+        // sizing keeps even the last few degrees of a turn legible at any reach.
+        void AddTurn(Section origin, float degrees, float opacity, double seconds)
+        {
+            float radius = Mathf.Max(.82f, halfWidth);
+            Vector3 side = Vector3.Cross(Vector3.up, origin.Forward) * Mathf.Sign(degrees);
+            float length = Mathf.Clamp(Mathf.Abs(degrees) * Mathf.Deg2Rad, .61f, 1.55f);
+            int segments = Mathf.CeilToInt(length / .05f);
+            for (int i = 0; i <= segments; i++)
+            {
+                float angle = length * i / segments;
+                Vector3 front = origin.Center + radius * (origin.Forward * Mathf.Cos(angle) + side * Mathf.Sin(angle));
+                float wave = .9f + .1f * Mathf.Cos((float)seconds * 8 - angle * 12);
+                float fade = opacity * wave * Mathf.SmoothStep(0, 1, (length - angle) / .105f);
+                if (i != 0) Connect(vertices.Count - 2, 0, 2);
+                Add(front + Vector3.up * (eyeHeight + radius * .12f), 0, -1, angle, fade);
+                Add(front + Vector3.up * (eyeHeight + radius * .35f), 0, -2, angle, fade);
+            }
         }
 
         void Add(Vector3 position, float side, float surface, float distance, float alpha)
@@ -179,9 +223,9 @@ namespace Freeman
             attributes.Add(new Vector4(side, surface, distance, alpha));
         }
 
-        void Connect(int row, int offset)
+        void Connect(int row, int offset, int rowSize = RowSize)
         {
-            int a = row + offset, b = a + RowSize;
+            int a = row + offset, b = a + rowSize;
             indices.Add(a); indices.Add(b); indices.Add(b + 1);
             indices.Add(a); indices.Add(b + 1); indices.Add(a + 1);
         }
