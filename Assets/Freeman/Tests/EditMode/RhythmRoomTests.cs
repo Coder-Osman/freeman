@@ -1,9 +1,12 @@
 using System.Collections;
+using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 using UnityEngine.TestTools;
 
@@ -292,6 +295,28 @@ namespace Freeman.Tests
             }
             var other = Load("UmiyuriKaiteitan", "constraint");
             Assert.That((map.TrailPosition(map.StartBeat, .7f) - other.TrailPosition(other.StartBeat, .7f)).magnitude, Is.GreaterThan(1));
+        }
+
+        [Test]
+        public void CalibrationEyeBufferPreservesPassthroughAlpha()
+        {
+            // Check the camera wired to the XR rig, not the disabled scene camera.
+            var scene = EditorSceneManager.OpenPreviewScene("Assets/Freeman/Scenes/RhythmPrototype.unity");
+            try
+            {
+                var game = scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<RhythmGame>(true)).Single();
+                var camera = game.head.GetComponent<Camera>();
+                Assert.That(camera.clearFlags, Is.EqualTo(CameraClearFlags.SolidColor));
+                Assert.That(camera.backgroundColor, Is.EqualTo(Color.clear));
+                Assert.That(camera.allowHDR, Is.False);
+                if (camera.TryGetComponent<UniversalAdditionalCameraData>(out var data))
+                    Assert.That(data.renderPostProcessing, Is.False);
+                var pipeline = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+                Assert.That(pipeline, Is.Not.Null);
+                Assert.That(pipeline.supportsHDR, Is.False, "HDR can choose an RGB-only format and obscure the PICO underlay.");
+                Assert.That(PlayerSettings.preserveFramebufferAlpha, Is.True);
+            }
+            finally { EditorSceneManager.ClosePreviewScene(scene); }
         }
 
         [UnityTest]

@@ -3,6 +3,7 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using Unity.XR.CoreUtils;
 
 namespace Freeman.Editor
@@ -57,7 +58,17 @@ namespace Freeman.Editor
             var audio = game.GetComponent<AudioSource>(); Undo.RecordObject(audio, "Configure song audio");
             audio.playOnAwake = false; audio.clip = game.music; audio.spatialBlend = 0; audio.volume = .65f;
             Undo.RecordObject(rig.Camera, "Configure rhythm background");
-            rig.Camera.clearFlags = CameraClearFlags.SolidColor; rig.Camera.backgroundColor = new Color(.008f,.014f,.035f,0);
+            // PICO composites passthrough behind the eye buffer. HDR can select RGB-only R11G11B10.
+            rig.Camera.clearFlags = CameraClearFlags.SolidColor;
+            rig.Camera.backgroundColor = Color.clear;
+            rig.Camera.allowHDR = false;
+            if (rig.Camera.TryGetComponent<UniversalAdditionalCameraData>(out var cameraData))
+            {
+                Undo.RecordObject(cameraData, "Disable post-processing for passthrough");
+                cameraData.renderPostProcessing = false;
+                EditorUtility.SetDirty(cameraData);
+                PrefabUtility.RecordPrefabInstancePropertyModifications(cameraData);
+            }
             EditorUtility.SetDirty(game); EditorUtility.SetDirty(audio); EditorUtility.SetDirty(rig.Camera);
             PrefabUtility.RecordPrefabInstancePropertyModifications(rig.Camera);
             EditorSceneManager.MarkSceneDirty(scene); AssetDatabase.SaveAssets();
