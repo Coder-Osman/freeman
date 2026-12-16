@@ -144,6 +144,12 @@ namespace Freeman
         bool applicationPaused;
         readonly RectTransform panel;
         readonly RoomBoundaryGuide boundaryGuide;
+        readonly Transform entry;
+        readonly SpaceGrid grid;
+        readonly StartMenu home;
+        readonly RectTransform startPanel;
+        bool atHome = true, anchored, headTracked;
+        internal bool MenuVisible => atHome || (AutoPlayActive && !game.AutoPlaying);
         bool boundaryConfirmed;
         readonly Image backdrop;
         readonly Func<bool, bool> setPassthrough;
@@ -227,7 +233,30 @@ namespace Freeman
             guide.localPosition = PanelPosition;
             guide.localScale = Vector3.one * .00126f;
             boundaryGuide = new RoomBoundaryGuide(guide, roomFont, game.RoomPreview);
+            entry = new GameObject("Entry space").transform;
+            entry.SetParent(presentation.transform, false);
+            entry.gameObject.SetActive(false);
+            grid = new SpaceGrid(entry, false);
+            grid.Place(new Rect(-3, -3, 6, 6));
+            startPanel = MenuCanvas("Start menu", 860, 620);
+            home = new StartMenu(startPanel, roomFont, game.neutralMaterial, game.RoomPreview);
             ResetCalibration();
+        }
+
+        RectTransform MenuCanvas(string name, int width, int height)
+        {
+            var canvas = Canvas(name, entry, width, height);
+            canvas.localScale = Vector3.one * .00155f;
+            return canvas;
+        }
+
+        void AnchorEntry(float floor)
+        {
+            var head = game.head;
+            var yaw = Quaternion.Euler(0, head.eulerAngles.y, 0);
+            entry.SetPositionAndRotation(new Vector3(head.position.x, floor, head.position.z), yaw);
+            startPanel.localPosition = new Vector3(0, head.position.y - floor - .14f, 1.65f);
+            anchored = true;
         }
 
         static float Metres(int step) => step * .05f;
@@ -235,7 +264,7 @@ namespace Freeman
         bool ReadTracking(out float floor)
         {
             floor = origin == null ? game.transform.position.y : origin.transform.position.y;
-            if (game.RoomPreview) return true;
+            if (game.RoomPreview) { headTracked = true; return true; }
             if (tracking == null || !tracking.running)
             {
                 if (tracking != null)
@@ -245,10 +274,10 @@ namespace Freeman
                 if (tracking != null) tracking.trackingOriginUpdated += OnOriginChanged;
             }
             var device = InputDevices.GetDeviceAtXRNode(XRNode.Head);
-            return origin != null && tracking != null && tracking.GetTrackingOriginMode() == TrackingOriginModeFlags.Floor &&
-                device.TryGetFeatureValue(CommonUsages.isTracked, out bool valid) && valid &&
+            headTracked = device.TryGetFeatureValue(CommonUsages.isTracked, out bool valid) && valid &&
                 device.TryGetFeatureValue(CommonUsages.trackingState, out var state) &&
                 (state & (InputTrackingState.Position | InputTrackingState.Rotation)) == (InputTrackingState.Position | InputTrackingState.Rotation);
+            return headTracked && origin != null && tracking != null && tracking.GetTrackingOriginMode() == TrackingOriginModeFlags.Floor;
         }
 
         void OnOriginChanged(XRInputSubsystem subsystem) => originChanged = true;
@@ -274,10 +303,8 @@ namespace Freeman
         void ApplyBackground()
         {
             if (applicationPaused) return;
-            // Only the calibration walk overrides the saved lobby/game background.
-            // The free workshop can be opened partway through that walk.
-            bool calibrating = !locked && !WorkshopActive && autoMenu == null;
-            bool request = autoMenu == null && (calibrating || realityBackground);
+            bool calibrating = !atHome && !locked && !WorkshopActive && !AutoPlayActive;
+            bool request = !atHome && !AutoPlayActive && (calibrating || realityBackground);
             bool accepted = setPassthrough(request);
             bool available = !request || accepted;
             if (realityBackgroundAvailable != available) settingsText = null;
@@ -285,16 +312,52 @@ namespace Freeman
             if (!available && !calibrating) notice = "透视不可用，已切换到黑色网格";
         }
 
-        public bool Update(bool confirm, bool back, bool pause, Vector2 stick)
+        public bool Update(bool confirm, bool back, bool pause, Vector2 stick) =>
+            UpdateWithRays(confirm, back, pause, stick, default, default);
+
+        internal bool UpdateWithRays(bool confirm, bool back, bool pause, Vector2 stick, MenuRay left, MenuRay right)
         {
-            // Spectating never enters the floor tracking or measured-area gates.
-            if (autoMenu != null) return UpdateAutoPlay(confirm, back, pause, stick);
+            if (AutoPlayActive) return UpdateAutoPlay(confirm, back, pause, stick, left, right);
             bool tracked = ReadTracking(out float floor);
             if (originChanged)
             {
-                game.LeaveRoomChart();
+                anchored = false;
+                if (!atHome)
+                {
+                    if (game.Map != null) game.LeaveRoomChart();
+                    ResetCalibration();
+                    return false;
+                }
+                originChanged = false;
+            }
+            if (atHome)
+            {
+                if (applicationPaused) return false;
+                if (!anchored)
+                {
+                    if (!headTracked)
+                    {
+                        entry.gameObject.SetActive(false);
+                        Show(true, "FREEMAN", "正在等待头显追踪", "");
+                        return false;
+                    }
+                    AnchorEntry(floor);
+                }
+                panel.gameObject.SetActive(false);
+                entry.gameObject.SetActive(true);
+                home.Show();
+                home.SetTracking(tracked);
+                int choice = home.Read(ReadStick(stick), confirm, left, right);
+                switch (choice)
+                {
+                    case StartMenu.Start: break;
+                    case StartMenu.Auto: OpenAutoPlay(); return false;
+                    case StartMenu.Workshop: OpenWorkshop(); return false;
+                    default: return false;
+                }
+                HideHome();
                 ResetCalibration();
-                return false;
+                confirm = back = false;
             }
             if (game.State == SessionState.Finished)
             {
@@ -337,8 +400,11 @@ namespace Freeman
                 return true;
             }
 
-            if (!locked && !applicationPaused && back && boundaryConfirmed)
+            if (!locked && !applicationPaused && back)
+            {
+                if (!boundaryConfirmed) { ReturnHome(); return false; }
                 ResetCalibration(keepConfirmation: corners > 0);
+            }
             if (!locked && !boundaryConfirmed)
             {
                 // Acknowledgement is local to this calibration. Returning from HOME is not proof
@@ -436,33 +502,44 @@ namespace Freeman
                 Show(true, settingsSong == null ? "全局设置" : $"{settingsSong.Current.Map.Title}  /  {(settingsSong.Current.Level == "DEBUG" ? "调试" : settingsSong.Current.Level)}",
                     settingsText ??= SettingsText(), notice ?? (editing ? "摇杆上下选项    左右调整    A/B 完成"
                     : focused != null ? "A 开始    左右切换难度    B 编辑" : "看向海报    B 编辑"));
-            else Show(true, "选曲大厅", notice ?? "请站到歌曲标记的中心", "B 设置    X 重新校准    Y 自动演奏    右摇杆 工坊");
+            else Show(true, "选曲大厅", notice ?? "请站到歌曲标记的中心", "B 设置    X 重新校准    Y 主菜单");
             return false;
+        }
+
+        void HideHome()
+        {
+            atHome = false;
+            home.Hide();
+            stickReleased = false;
+            entry.gameObject.SetActive(false);
+        }
+
+        void ReturnHome()
+        {
+            atHome = true;
+            stickReleased = false;
+            if (originChanged) anchored = false;
+            ResetCalibration();
+            entry.gameObject.SetActive(anchored);
+            home.Show();
+        }
+
+        internal bool ModeShortcut()
+        {
+            if (atHome) return OpenAutoPlay();
+            if (applicationPaused || AutoPlayActive || WorkshopActive || game.State != SessionState.Ready) return false;
+            ReturnHome();
+            return true;
         }
 
         internal bool OpenAutoPlay()
         {
-            if (applicationPaused || autoMenu != null || WorkshopActive || game.State != SessionState.Ready) return false;
-            if (centeredSong != null)
-            {
-                autoSong = Array.IndexOf(songs, centeredSong);
-                autoChart = centeredSong.Selected;
-            }
-            StopPreview();
-            CloseSettings();
-            if (posters) posters.SetActive(false);
-            HideBeacons();
-            outline.enabled = false;
-            foreach (var marker in cornerMarkers) marker.enabled = false;
-            boundaryGuide.Hide();
-            panel.gameObject.SetActive(false);
-            var menu = Canvas("Auto play selection", game.head, 916, 482);
-            menu.localPosition = PanelPosition;
-            menu.localScale = Vector3.one * .00126f;
-            autoMenu = new AutoPlayMenu(menu, title.font, game.RoomPreview);
-            stickReleased = false;
+            if (!atHome || !anchored || applicationPaused || game.State != SessionState.Ready) return false;
+            HideHome();
+            var menu = MenuCanvas("Auto play selection", 976, 640);
+            menu.localPosition = startPanel.localPosition;
+            autoMenu = new AutoPlayMenu(menu, title.font, game.neutralMaterial, game.RoomPreview);
             ShowAutoSong();
-            ApplyBackground();
             return true;
         }
 
@@ -470,32 +547,23 @@ namespace Freeman
         {
             var song = songs[autoSong];
             var chart = song.Charts[autoChart];
+            entry.gameObject.SetActive(true);
             autoMenu.Select(autoSong, songs.Length, song.Cover, chart.Map, chart.Level, song.Charts.Length > 1);
-            autoMenu.Show(game.RoomPreview, song.Music.loadState);
+            autoMenu.ShowSelection(song.Music.loadState);
         }
 
-        bool UpdateAutoPlay(bool confirm, bool back, bool pause, Vector2 stick)
+        bool UpdateAutoPlay(bool confirm, bool back, bool pause, Vector2 stick, MenuRay left, MenuRay right)
         {
             if (applicationPaused) return game.AutoPlaying;
-            if (back)
+            if (game.AutoPlaying)
             {
-                if (game.AutoPlaying)
+                if (back)
                 {
                     game.LeaveRoomChart();
                     stickReleased = false;
                     ShowAutoSong();
+                    return false;
                 }
-                else
-                {
-                    autoMenu.Hide();
-                    autoMenu.Dispose();
-                    autoMenu = null;
-                    ApplyBackground();
-                }
-                return false;
-            }
-            if (game.AutoPlaying)
-            {
                 if (game.State == SessionState.Finished)
                 {
                     if (confirm) game.ScheduleSong();
@@ -503,45 +571,47 @@ namespace Freeman
                 else if (pause) game.TogglePause();
                 return true;
             }
-            var direction = ReadStick(stick);
-            if (direction != Vector2Int.zero)
-            {
-                if (direction.x != 0)
-                {
-                    autoSong = (autoSong + direction.x + songs.Length) % songs.Length;
-                    autoChart = 0;
-                }
-                else
-                {
-                    int count = songs[autoSong].Charts.Length;
-                    autoChart = (autoChart - direction.y + count) % count;
-                }
-                ShowAutoSong();
-            }
             var song = songs[autoSong];
-            autoMenu.Show(game.RoomPreview, song.Music.loadState);
-            if (!confirm || song.Music.loadState != AudioDataLoadState.Loaded) return false;
-            var chart = song.Charts[autoChart];
-            autoMenu.Hide();
-            // A zero stride is useful for manual play in a small room. Spectating requires no floor space.
-            game.StartAutoPlay(chart.Map, song.Music, chart.Map.Title, Metres(stepValue == 0 ? DefaultStep : stepValue), Metres(reachStep));
-            return true;
+            autoMenu.ShowSelection(song.Music.loadState);
+            var action = back ? AutoPlayMenu.Action.Back :
+                (AutoPlayMenu.Action)autoMenu.Read(ReadStick(stick), confirm, left, right);
+            switch (action)
+            {
+                case AutoPlayMenu.Action.Back:
+                    autoMenu.Hide();
+                    autoMenu.Dispose();
+                    autoMenu = null;
+                    ReturnHome();
+                    break;
+                case AutoPlayMenu.Action.Next:
+                case AutoPlayMenu.Action.Previous:
+                    autoSong = (autoSong + (action == AutoPlayMenu.Action.Next ? 1 : -1) + songs.Length) % songs.Length;
+                    autoChart = 0;
+                    ShowAutoSong();
+                    break;
+                case AutoPlayMenu.Action.Easier:
+                case AutoPlayMenu.Action.Harder:
+                    int count = song.Charts.Length;
+                    autoChart = (autoChart + (action == AutoPlayMenu.Action.Harder ? 1 : -1) + count) % count;
+                    ShowAutoSong();
+                    break;
+                case AutoPlayMenu.Action.Play when song.Music.loadState == AudioDataLoadState.Loaded:
+                    var chart = song.Charts[autoChart];
+                    autoMenu.Hide();
+                    entry.gameObject.SetActive(false);
+                    game.StartAutoPlay(chart.Map, song.Music, chart.Map.Title,
+                        Metres(stepValue == 0 ? DefaultStep : stepValue), Metres(reachStep));
+                    return true;
+            }
+            return false;
         }
 
         internal bool OpenWorkshop()
         {
-            if (applicationPaused || autoMenu != null || WorkshopActive || game.State != SessionState.Ready || !ReadTracking(out float floor) || originChanged)
+            if (!atHome || !anchored || applicationPaused || game.State != SessionState.Ready || !ReadTracking(out float floor) || originChanged)
                 return false;
-            var field = locked ? area : RhythmRoomArea.FreeWorkshop(game.head.position, game.head.eulerAngles.y, floor);
-            if (!field.ContainsLocal(field.ToRoom(game.head.position))) return false;
-            StopPreview();
-            CloseSettings();
-            if (posters) posters.SetActive(false);
-            HideBeacons();
-            foreach (var marker in cornerMarkers) marker.enabled = false;
-            outline.enabled = !field.IsUnbounded;
-            boundaryGuide.Hide();
-            panel.gameObject.SetActive(false);
+            HideHome();
+            var field = RhythmRoomArea.FreeWorkshop(game.head.position, game.head.eulerAngles.y, floor);
             workshop = new RhythmWorkshop(game, field, StartWorkshopTest);
             ApplyBackground();
             return true;
@@ -562,13 +632,10 @@ namespace Freeman
             if (originChanged)
             {
                 CloseWorkshop();
-                ResetCalibration();
+                ReturnHome();
                 return false;
             }
 
-            var field = workshop.Area;
-            bool inside = tracked && field.ContainsLocal(field.ToRoom(game.head.position));
-            outline.enabled = tracked && !field.IsUnbounded;
             if (workshopTesting)
             {
                 if (back)
@@ -579,18 +646,18 @@ namespace Freeman
                     panel.gameObject.SetActive(false);
                     return false;
                 }
-                if (game.State == SessionState.Playing && (!inside || playPause)) game.TogglePause();
-                else if (inside && playPause && game.State == SessionState.Paused) game.TogglePause();
-                else if (inside && replay && game.State == SessionState.Finished) game.ScheduleSong();
+                if (game.State == SessionState.Playing && (!tracked || playPause)) game.TogglePause();
+                else if (tracked && playPause && game.State == SessionState.Paused) game.TogglePause();
+                else if (tracked && replay && game.State == SessionState.Finished) game.ScheduleSong();
                 Show(game.State == SessionState.Paused, "试玩已暂停",
-                    !tracked ? "正在等待位置追踪" : inside ? "X 继续试玩" : "请返回已校准的区域", "B 返回工坊");
+                    tracked ? "X 继续试玩" : "正在等待位置追踪", "B 返回工坊");
                 return true;
             }
-            workshop.Update(left, right, inside, playPause, togglePanel, stick, recallPanel, back);
+            workshop.Update(left, right, tracked, playPause, togglePanel, stick, recallPanel, back);
             if (workshop.ExitRequested)
             {
                 CloseWorkshop();
-                ApplyBackground();
+                ReturnHome();
             }
             return false;
         }
@@ -819,7 +886,6 @@ namespace Freeman
 
         void Measure(bool confirm, float floor)
         {
-            string shortcut = game.RoomPreview ? "F2" : "按下右摇杆";
             if (!realityBackgroundAvailable || applicationPaused)
             {
                 Show(true, $"场地校准  /  {corners + 1} / 3", "请停在原地，看清周围环境后再移动",
@@ -864,7 +930,7 @@ namespace Freeman
                 "在边界内选第三个角，使两条边形成直角";
             string mark = corners == 0 ? "A 标记角点    B 边界引导" : "A 标记下一个角    B 重置";
             Show(true, $"场地校准  /  {corners + 1} / 3", notice ?? instruction,
-                $"{mark}      {shortcut}  工坊测试");
+                $"{mark}      Y 主菜单");
         }
 
         void PlacePosters()
@@ -1207,6 +1273,8 @@ namespace Freeman
 
         public void Dispose()
         {
+            home.Dispose();
+            grid.Dispose();
             autoMenu?.Dispose();
             CloseWorkshop();
             StopPreview();

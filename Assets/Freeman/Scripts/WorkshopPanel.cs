@@ -83,12 +83,13 @@ namespace Freeman
         public bool Panning => drag == Drag.Wave;
         public bool AdjustingTime => drag is Drag.Time or Drag.WavePress or Drag.Wave;
 
-        public WorkshopPanel(Transform head, Material material, Font font)
+        public WorkshopPanel(Transform head, Material material, Font font, Transform owner = null)
         {
             this.font = font;
             this.head = head;
             var canvas = new GameObject("Workshop controls", typeof(RectTransform), typeof(Canvas));
             root = (RectTransform)canvas.transform;
+            root.SetParent(owner, false);
             root.localScale = Vector3.one * .00105f;
             root.sizeDelta = new Vector2(960, 524);
             var ui = canvas.GetComponent<Canvas>();
@@ -156,6 +157,7 @@ namespace Freeman
 
             pointer = Glyph(root, Icon.Disc, 0, 0, 10, Ink);
             ray = new GameObject("Workshop left pointer", typeof(LineRenderer)).GetComponent<LineRenderer>();
+            ray.transform.SetParent(owner, false);
             ray.sharedMaterial = material;
             RhythmNoteVisuals.SetOpacity(ray, Accent, .86f, new MaterialPropertyBlock());
             ray.widthMultiplier = .002f;

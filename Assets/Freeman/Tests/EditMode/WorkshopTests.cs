@@ -673,15 +673,10 @@ namespace Freeman.Tests
                 const BindingFlags field = BindingFlags.NonPublic | BindingFlags.Instance;
                 var room = (RhythmRoom)typeof(RhythmGame).GetField("room", field).GetValue(game);
                 yield return VerifyFreeWorkshop(game, room, folder, project.audio);
-                foreach (var corner in new[] { Vector3.zero, Vector3.forward * 4, Vector3.right * 4 })
-                {
-                    game.head.position = corner + Vector3.up * 1.65f;
-                    room.Update(true, false, false, Vector2.zero);
-                }
-                game.head.position = new Vector3(1, 1.65f, 1);
+                game.head.SetPositionAndRotation(Vector3.up * 1.65f, Quaternion.identity);
                 Assert.That(room.OpenWorkshop(), Is.True);
                 var workshop = (RhythmWorkshop)typeof(RhythmRoom).GetField("workshop", field).GetValue(room);
-                Assert.That(workshop.Area.IsUnbounded, Is.False);
+                Assert.That(workshop.Area.IsUnbounded, Is.True);
                 var root = GameObject.Find("Workshop controls").transform;
                 Assert.That(root.Find("Welcome/Import/Icon").gameObject.activeInHierarchy, Is.True);
                 Assert.That(root.Find("Editor").gameObject.activeInHierarchy, Is.False);
@@ -785,9 +780,13 @@ namespace Freeman.Tests
             head.SetPositionAndRotation(new Vector3(-3, 1.6f, 8), Quaternion.Euler(12, 65, 7));
             room.Update(false, false, false, Vector2.zero);
             var guide = head.Find("Boundary guide");
-            Assert.That(guide.gameObject.activeSelf, Is.True);
-            Assert.That(guide.Find("Workshop").GetComponent<Text>().text, Does.Contain("工坊测试"));
-            Assert.That(room.OpenWorkshop(), Is.True);
+            Assert.That(guide.gameObject.activeSelf, Is.False);
+            var entry = game.transform.Find("Freeman Room (Runtime)/Entry space");
+            var button = entry.Find("Start menu/Workshop");
+            var aim = new Ray(head.position, button.position - head.position);
+            room.UpdateWithRays(false, false, false, Vector2.zero, new MenuRay(aim, true), default);
+            Assert.That(room.WorkshopActive, Is.True);
+            Assert.That(entry.gameObject.activeSelf, Is.False);
             Assert.That(guide.gameObject.activeSelf, Is.False);
             var workshop = (RhythmWorkshop)typeof(RhythmRoom).GetField("workshop", field).GetValue(room);
             Assert.That(workshop.Area.IsUnbounded, Is.True);
@@ -820,8 +819,13 @@ namespace Freeman.Tests
             Assert.That(note.time, Is.EqualTo(1).Within(.001));
             Assert.That(Inside(Room(), note.position), Is.False);
             Assert.That(Vector3.Distance(workshop.Area.Origin + workshop.Area.Rotation * note.position, target), Is.LessThan(.001f));
+            var grid = game.transform.Find("Workshop preview/Grid floor");
+            var extent = WorkshopLibrary.Read(folder).DisplayBounds();
+            Assert.That(grid.localScale.x, Is.EqualTo(extent.width).Within(.001f));
+            Assert.That(grid.localScale.y, Is.EqualTo(extent.height).Within(.001f));
             Click("Editor/Test");
             Assert.That(game.State, Is.EqualTo(SessionState.Playing));
+            Assert.That(game.Map.WorkshopBounds, Is.EqualTo(extent));
             head.position += Vector3.right * 100;
             room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, false);
             Assert.That(game.State, Is.EqualTo(SessionState.Playing));
@@ -842,24 +846,16 @@ namespace Freeman.Tests
             Assert.That(room.WorkshopActive, Is.False);
             yield return null;
 
-            // Entering halfway through calibration hides markers temporarily and preserves the corner count.
-            head.SetPositionAndRotation(Vector3.up * 1.65f, Quaternion.identity);
+            Assert.IsTrue(entry.gameObject.activeInHierarchy);
+            Assert.IsFalse(guide.gameObject.activeSelf);
+            Assert.IsFalse(outline.enabled);
+            Assert.IsTrue(room.OpenWorkshop());
+            typeof(RhythmRoom).GetField("originChanged", field).SetValue(room, true);
+            room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, false);
             room.Update(false, false, false, Vector2.zero);
-            Assert.That(guide.gameObject.activeSelf, Is.True);
-            room.Update(true, false, false, Vector2.zero);
-            Assert.That(guide.gameObject.activeSelf, Is.False);
-            room.Update(true, false, false, Vector2.zero);
-            var marker = game.transform.Find("Freeman Room (Runtime)/Corner 1").GetComponent<LineRenderer>();
-            Assert.That(marker.enabled, Is.True);
-            Assert.That(room.OpenWorkshop(), Is.True);
-            Assert.That(marker.enabled, Is.False);
-            controls = GameObject.Find("Workshop controls").transform;
-            Click("Welcome/Home");
-            Assert.That(room.WorkshopActive, Is.False);
-            room.Update(false, false, false, Vector2.zero);
-            Assert.That(marker.enabled, Is.True);
-            Assert.That(head.Find("Room instructions/Heading").GetComponent<Text>().text, Does.Contain("2 / 3"));
-            room.Update(false, true, false, Vector2.zero);
+            Assert.IsFalse(room.WorkshopActive);
+            Assert.IsTrue(entry.gameObject.activeInHierarchy);
+            Assert.IsFalse(guide.gameObject.activeSelf);
             yield return null;
         }
 

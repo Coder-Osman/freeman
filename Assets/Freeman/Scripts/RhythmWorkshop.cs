@@ -94,7 +94,7 @@ namespace Freeman
             placementCursor = RhythmNoteVisuals.Shape("Workshop right placement cursor", scene, game.neutralMaterial, false, .004f, .027f);
             RhythmNoteVisuals.SetOpacity(placementCursor, WorkshopIcons.Blue, .9f, tint);
             placementCursor.enabled = false;
-            panel = new WorkshopPanel(game.head, game.neutralMaterial, Resources.Load<Font>("FreemanUI/NotoSansSC-Regular"));
+            panel = new WorkshopPanel(game.head, game.neutralMaterial, Resources.Load<Font>("FreemanUI/NotoSansSC-Regular"), game.transform);
             AddButtons();
         }
 
@@ -103,7 +103,7 @@ namespace Freeman
         void AddButtons()
         {
             void Exit() => ExitRequested = CanLeave;
-            string homeHint = Area.IsUnbounded ? "返回场地校准" : "返回大厅";
+            const string homeHint = "返回主菜单";
             panel.AddWelcome(Import, () => OpenProject(1), Exit, homeHint);
             panel.AddHeader(Icon.Import, "导入新音乐", 0, Import);
             panel.AddHeader(Icon.Test, "试玩当前谱面", 1, Test);
@@ -156,6 +156,11 @@ namespace Freeman
             bool wasConfirming = pendingDeletion.HasValue;
             bool dismiss = wasConfirming && (back || toggleControls || recallPanel || !inArea);
             if (dismiss) CancelProjectDeletion();
+            if (back && !wasConfirming && !wasAdjustingTime && CanLeave && drawing.Count == 0 && pendingHold == null)
+            {
+                ExitRequested = true;
+                return;
+            }
             if (toggleControls || recallPanel)
             {
                 controlsVisible = recallPanel || !controlsVisible;
@@ -262,11 +267,10 @@ namespace Freeman
         void Refresh(bool inArea)
         {
             var heading = HasMusic ? project.title : "创意工坊";
-            if (Area.IsUnbounded) heading += "  ·  自由测试";
             string detail = selected == null ? "" : $"    选中 {KindName(selected.kind)} {WorkshopPanel.Clock(selected.time)}" +
                 (selected.kind == NoteKind.Hold ? $" — {WorkshopPanel.Clock(selected.End)}" : "");
             string selection = HasMusic ? $"{project.notes.Count} 个音符{detail}" : "";
-            string unavailable = Area.IsUnbounded ? "正在等待位置追踪" : "请回到校准区域内继续编辑";
+            const string unavailable = "正在等待位置追踪";
             panel.Display(heading, inArea ? message : unavailable, selection,
                 project?.start ?? 0, project?.end ?? 0, viewStart, viewStart + ViewLength, Duration, zoom);
             DrawScene();

@@ -514,6 +514,9 @@ namespace Freeman.Tests
                 var guideAction = guide.Find("Action").GetComponent<Text>();
                 var marker = owner.transform.Find("Freeman Room (Runtime)/Corner 1").GetComponent<LineRenderer>();
                 game.head.position = new Vector3(0, 1.65f, 0);
+                Tick();
+                Assert.That(requested, Is.False);
+                Assert.That(guide.gameObject.activeSelf, Is.False);
                 Tick(confirm: true);
                 Assert.That(requested, Is.True);
                 Assert.That(guide.gameObject.activeSelf, Is.True);
@@ -555,14 +558,7 @@ namespace Freeman.Tests
                 Assert.That(actions.preferredWidth, Is.LessThan(panel.rect.width));
                 Assert.That(body.preferredWidth, Is.LessThan(panel.rect.width));
                 Assert.That(PlayerPrefs.GetInt(RealityBackgroundPreference), Is.EqualTo(preference));
-                game.leftController.position = game.head.position;
-                Assert.That(room.OpenWorkshop(), Is.True);
-                Assert.That(requested, Is.EqualTo(preference == 1));
-                var home = GameObject.Find("Workshop controls").transform.Find("Welcome/Home");
-                game.leftController.LookAt(home.position);
-                room.UpdateWorkshop(new WorkshopHandInput(true, true, true), default,
-                    false, false, Vector2.zero, false, false);
-                Assert.That(room.WorkshopActive, Is.False);
+                Assert.IsFalse(room.OpenWorkshop(), "Workshop cannot inherit a partial calibration.");
                 Assert.That(requested, Is.True);
                 game.head.position = new Vector3(3, 1.65f, 0);
                 available = false;
@@ -595,10 +591,8 @@ namespace Freeman.Tests
                 Assert.That(marker.enabled, Is.False);
                 Tick(confirm: true);
                 Assert.That(marker.enabled, Is.True);
-                Assert.That(room.OpenWorkshop(), Is.True);
                 typeof(RhythmRoom).GetField("originChanged", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(room, true);
-                room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, false);
-                Assert.That(room.WorkshopActive, Is.False);
+                Tick();
                 Tick();
                 Assert.That(guide.gameObject.activeSelf, Is.True);
                 Assert.That(marker.enabled, Is.False);
@@ -647,6 +641,7 @@ namespace Freeman.Tests
 
             game.head.position = Vector3.up * 1.65f;
             Tick();
+            Tick(confirm: true); // Choose Start on the world-space menu.
             Tick(confirm: true); // Confirm the boundary guide.
             Tick(confirm: true);
             var panel = game.head.Find("Room instructions");
@@ -951,6 +946,7 @@ namespace Freeman.Tests
 
             game.head.position = Vector3.up * 1.65f;
             Tick();
+            Tick(confirm: true); // Choose Start on the world-space menu.
             Tick(confirm: true); // Confirm the boundary guide.
             Tick(confirm: true);
             game.head.position += new Vector3(20, 0, 0);

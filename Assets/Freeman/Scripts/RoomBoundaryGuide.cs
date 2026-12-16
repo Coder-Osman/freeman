@@ -92,12 +92,7 @@ namespace Freeman
             confirmKey = Disc("Confirm key", -398, -91, 40, Mint);
             confirmLabel = Label("Confirm", "A", -418, -91, 40, 24, Dark, true);
             action = Label("Action", "", -362, -91, 762, 25, Ink);
-            Tile("Auto play shortcut", -211, -163, 413, 66, new Color(.055f, .21f, .21f));
-            Disc("Auto key", -380, -163, 39, Mint);
-            Label("Auto key text", editor ? "F3" : "Y", -400, -163, 40, 22, Dark, true);
-            Label("Auto play", "自动演奏  ·  免标定", -340, -163, 320, 26, Mint, true);
-            Tile("Workshop shortcut", 219, -163, 395, 66, new Color(.10f, .14f, .215f));
-            Label("Workshop", editor ? "F2  工坊测试" : "按下右摇杆  工坊测试", 22, -163, 394, 24, Ink, true);
+            Label("Back", editor ? "F5   返回主菜单" : "B   返回主菜单", -418, -164, 410, 24, Muted);
             Hide();
         }
 

@@ -41,7 +41,7 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
-        public IEnumerator SpectateWithoutMeasuringOrMovingThenReturnToCalibration()
+        public IEnumerator SpectateWithoutMeasuringOrMovingThenReturnToStartMenu()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             yield return new EnterPlayMode();
@@ -58,20 +58,37 @@ namespace Freeman.Tests
             }
             Tick();
             var guide = head.Find("Boundary guide");
-            Assert.That(guide.Find("Auto play").GetComponent<Text>().text, Does.Contain("免标定"));
-            Assert.That(room.OpenAutoPlay(), Is.True);
+            var entry = game.transform.Find("Freeman Room (Runtime)/Entry space");
+            var home = entry.Find("Start menu");
+            Assert.IsTrue(home.gameObject.activeInHierarchy);
+            Assert.That(home.Find("Title").GetComponent<Text>().text, Is.EqualTo("FREEMAN"));
+            Assert.That(Vector3.Distance(home.position, initial + head.forward * 1.65f - Vector3.up * .14f), Is.LessThan(.0001));
+            var originalPose = new Pose(home.position, home.rotation);
+            head.SetPositionAndRotation(initial + Vector3.right, Quaternion.Euler(15, 108, 10));
+            Tick();
+            Assert.That(home.position, Is.EqualTo(originalPose.position));
+            Assert.That(home.rotation, Is.EqualTo(originalPose.rotation));
+            head.SetPositionAndRotation(initial, Quaternion.Euler(0, 61, 0));
+            var ray = new MenuRay(new Ray(initial, home.Find("Start").position - initial), false);
+            room.UpdateWithRays(false, false, false, Vector2.zero, default, ray);
+            room.UpdateWithRays(false, false, false, Vector2.down, default, ray);
+            room.UpdateWithRays(false, false, false, Vector2.down, default, ray);
+            room.UpdateWithRays(true, false, false, Vector2.zero, default, ray);
+            Assert.IsTrue(room.AutoPlayActive, "A stationary pointer cannot steal focus from the stick.");
             Assert.That(room.OpenWorkshop(), Is.False);
             Assert.That(guide.gameObject.activeSelf, Is.False);
-            var menu = head.Find("Auto play selection");
+            var menu = entry.Find("Auto play selection");
+            void Step(Vector2 direction) { Tick(); Tick(stick: direction); }
             Assert.That(menu.Find("Title").GetComponent<Text>().text, Is.EqualTo("月光"));
-            Tick(); Tick(stick: Vector2.right);
+            Step(Vector2.down); Tick(a:true); // Next song
             var level = menu.Find("Difficulty").GetComponent<Text>();
             Assert.That(level.text, Does.Contain("6"));
-            Tick(); Tick(stick: Vector2.down);
+            Step(Vector2.down); Tick(a:true); // Harder chart
             Assert.That(level.text, Does.Contain("13"));
             foreach (var label in menu.GetComponentsInChildren<Text>())
                 Assert.That(label.preferredWidth, Is.LessThanOrEqualTo(label.rectTransform.rect.width), label.name);
-            Tick(); Tick(stick: Vector2.left); Tick();
+            Step(Vector2.up); Step(Vector2.left); Tick(a:true); // Previous song
+            Step(Vector2.right); Step(Vector2.up); Tick();
             Assert.That(Tick(a:true), Is.True);
             Assert.That(game.AutoPlaying, Is.True);
             Assert.That(game.RecordingAutoplay, Is.False);
@@ -149,8 +166,12 @@ namespace Freeman.Tests
             Assert.That(game.Map, Is.Null);
             Assert.That(menu.gameObject.activeSelf, Is.True);
             Tick(b:true); Tick();
-            Assert.That(guide.gameObject.activeSelf, Is.True);
+            Assert.That(guide.gameObject.activeSelf, Is.False);
+            Assert.IsTrue(home.gameObject.activeInHierarchy);
+            Assert.That(home.position, Is.EqualTo(originalPose.position));
             Assert.That(game.State, Is.EqualTo(SessionState.Ready));
+            Step(Vector2.up); Tick(a:true);
+            Assert.That(guide.gameObject.activeSelf, Is.True);
             Tick(a:true);
             Assert.That(head.Find("Room instructions/Heading").GetComponent<Text>().text, Does.Contain("1 / 3"));
             yield return new ExitPlayMode();

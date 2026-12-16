@@ -3,41 +3,55 @@ using UnityEngine.UI;
 
 namespace Freeman
 {
-    internal sealed class AutoPlayMenu : RoomCard
+    internal sealed class AutoPlayMenu : FloatingMenu
     {
+        internal enum Action { Previous, Next, Easier, Harder, Back, Play }
         readonly RawImage cover;
-        readonly Text track, title, metadata, difficulty, difficultyHint, play;
+        readonly Text track, title, metadata, difficulty, play, motion;
+        readonly Text[] captions = new Text[6];
+        readonly Image[] arrows = new Image[4];
+        readonly bool editor;
+        bool multiple;
 
-        public AutoPlayMenu(RectTransform root, Font font, bool editor) : base(root, font)
+        public AutoPlayMenu(RectTransform root, Font font, Material material, bool editor)
+            : base(root, font, material)
         {
-            Tile("Surface", 0, 0, 916, 482, Dark);
-            var icon = Tile("Mode", -397, 184, 40, 40, Mint);
-            icon.type = Image.Type.Simple;
-            icon.sprite = icons[WorkshopIcon.Play];
-            Label("Heading", "自动演奏", -360, 184, 260, 34, Mint);
-            track = Label("Track", "", 152, 184, 263, 24, Muted);
+            this.editor = editor;
+            Tile("Surface", 0, 0, 976, 640, Dark);
+            Icon("Mode", WorkshopIcon.Play, -412, 256, 42, Mint);
+            Label("Heading", "Auto Play", -372, 256, 300, 40, Mint).fontStyle = FontStyle.Bold;
+            track = Label("Track", "", 112, 256, 320, 24, Muted);
             track.alignment = TextAnchor.MiddleRight;
             cover = new GameObject("Cover", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
             cover.rectTransform.SetParent(root, false);
-            cover.rectTransform.anchoredPosition = new Vector2(-288, 9);
-            cover.rectTransform.sizeDelta = new Vector2(252, 252);
+            cover.rectTransform.anchoredPosition = new Vector2(-271, 38);
+            cover.rectTransform.sizeDelta = new Vector2(322, 322);
             cover.raycastTarget = false;
-            title = Label("Title", "", -120, 102, 536, 43, Ink);
-            metadata = Label("Details", "", -118, 46, 532, 23, Muted);
-            Tile("Difficulty background", 148, -17, 532, 60, new Color(.09f,.14f,.20f));
-            difficulty = Label("Difficulty", "", -98, -17, 270, 25, Mint);
-            difficultyHint = Label("Difficulty controls", "", 158, -17, 234, 21, Muted);
-            difficultyHint.alignment = TextAnchor.MiddleRight;
-            Label("Motion notice", "请留在原地，视角会自动移动和转向", -118, -88, 540, 24, Amber);
-            Tile("Divider", 0, -139, 830, 2, new Color(.19f, .24f, .32f));
-            Tile("Play button", -276, -189, 278, 62, Mint);
-            play = Label("Play", "", -415, -189, 278, 26, Dark, true);
-            Label("Controls", editor ? "左右选曲     P 暂停     F5 返回" : "右摇杆左右选曲      X 暂停      B 返回",
-                -101, -189, 515, 24, Ink, true);
+            title = Label("Title", "", 16, 158, 318, 42, Ink, true);
+            metadata = Label("Details", "", -72, 98, 498, 24, Muted, true);
+            difficulty = Label("Difficulty", "", 16, 28, 318, 28, Ink, true);
+            for (int i = 0; i < 4; i++)
+            {
+                bool prev = i % 2 == 0;
+                int x = prev ? -42 : 392, y = i < 2 ? 158 : 28;
+                Button(((Action)i).ToString(), x, y, 80, 76);
+                arrows[i] = Icon("Direction", prev ? WorkshopIcon.Previous : WorkshopIcon.Next, x, y, 42, Ink);
+            }
+            motion = Label("Motion notice", "", -440, -163, 880, 24, Amber, true);
+            Choice(Action.Back, editor ? "F5   返回" : "B   返回", -306, -245, 250);
+            play = Choice(Action.Play, "", 138, -245, 588);
+            focus = (int)Action.Play;
+        }
+
+        Text Choice(Action action, string text, int x, int y, int width)
+        {
+            Button(action.ToString(), x, y, width, 82);
+            return captions[(int)action] = Label(action + " label", text, x - width / 2, y, width, 30, Ink, true);
         }
 
         public void Select(int index, int count, Texture2D image, Beatmap map, string level, bool multiple)
         {
+            this.multiple = multiple;
             cover.texture = image;
             float aspect = (float)image.width / image.height;
             cover.uvRect = aspect >= 1 ? new Rect(.5f - .5f / aspect, 0, 1 / aspect, 1)
@@ -46,12 +60,13 @@ namespace Freeman
             title.text = map.Title;
             metadata.text = $"{map.Bpm:0.##} BPM     ·     {map.Notes.Length} 个音符";
             difficulty.text = level == "DEBUG" ? "调试谱面" : $"难度   {level}";
-            difficultyHint.text = multiple ? "上下切换难度" : "单一难度";
+            for (int i = 2; i < 4; i++) buttons[i].enabled = arrows[i].enabled = multiple;
+            Highlight();
         }
 
-        public void Show(bool editor, AudioDataLoadState state)
+        public void ShowSelection(AudioDataLoadState state)
         {
-            root.gameObject.SetActive(true);
+            Show();
             play.text = state switch
             {
                 AudioDataLoadState.Loaded => editor ? "回车   开始演奏" : "A   开始演奏",
@@ -60,6 +75,24 @@ namespace Freeman
             };
         }
 
-        public void Hide() => root.gameObject.SetActive(false);
+        protected override int Navigate(Vector2Int step)
+        {
+            if (step.x != 0) return focus ^ 1;
+            int row = (focus / 2 - step.y + 3) % 3;
+            if (!multiple && row == 1) row -= step.y;
+            return row * 2 + focus % 2;
+        }
+
+        protected override void Highlight()
+        {
+            for (int i = 0; i < buttons.Count; i++)
+            {
+                buttons[i].color = i == focus ? Mint : Surface;
+                var color = i == focus ? Dark : Ink;
+                if (i < 4) arrows[i].color = color;
+                else captions[i].color = color;
+            }
+            motion.text = "请留在原地，自动移动、转向和打击";
+        }
     }
 }

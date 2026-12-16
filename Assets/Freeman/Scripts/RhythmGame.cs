@@ -64,9 +64,10 @@ namespace Freeman
         RhythmRoom room;
         float stride;
         InputActionMap actions;
-        InputAction start, pause, restart, menuStick;
+        InputAction start, pause, restart, menuStick, menuClick;
         InputAction openAutoPlay, openWorkshop, workshopStick, workshopPanel, workshopRecall;
         readonly InputAction[] tracked = new InputAction[2], trackingState = new InputAction[2], trigger = new InputAction[2];
+        readonly InputAction[] aim = new InputAction[2];
         readonly Vector3[] previous = new Vector3[2];
         readonly bool[] hadTracking = new bool[2];
         readonly HandVelocityAverage[] velocityAverages = { new HandVelocityAverage(), new HandVelocityAverage() };
@@ -109,7 +110,7 @@ namespace Freeman
                 menuStick.AddCompositeBinding("2DVector").With("Up", "<Keyboard>/upArrow")
                     .With("Down", "<Keyboard>/downArrow").With("Left", "<Keyboard>/leftArrow").With("Right", "<Keyboard>/rightArrow");
                 openWorkshop = actions.AddAction("Workshop", InputActionType.Button, "<Keyboard>/f2");
-                openWorkshop.AddBinding("<XRController>{RightHand}/{Primary2DAxisClick}");
+                menuClick = actions.AddAction("Select menu item", InputActionType.Button, "<XRController>/{Primary2DAxisClick}");
                 workshopStick = actions.AddAction("Workshop timeline", InputActionType.Value, "<XRController>{LeftHand}/{Primary2DAxis}");
                 workshopStick.AddCompositeBinding("2DVector").With("Left", "<Keyboard>/leftArrow").With("Right", "<Keyboard>/rightArrow");
                 workshopPanel = actions.AddAction("Workshop panel", InputActionType.Button, "<XRController>{LeftHand}/{SecondaryButton}");
@@ -121,6 +122,7 @@ namespace Freeman
                     string path = "<XRController>{" + (i == 0 ? "LeftHand" : "RightHand") + "}/";
                     tracked[i] = actions.AddAction("Tracked" + i, InputActionType.Value, path + "isTracked");
                     trackingState[i] = actions.AddAction("TrackingState" + i, InputActionType.Value, path + "trackingState");
+                    aim[i] = actions.AddAction("Menu aim " + i, InputActionType.Value, path + "pointer");
                     trigger[i] = actions.AddAction("Trigger" + i, InputActionType.Button, path + "triggerPressed");
                 }
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -333,17 +335,32 @@ namespace Freeman
             if (State == SessionState.Error) return;
             if (UsesRoom)
             {
-                // Spectator controls are buttons only. Resting controllers need no position lock.
-                if (openAutoPlay.WasPressedThisFrame() && room.OpenAutoPlay()) return;
+                if (openAutoPlay.WasPressedThisFrame() && room.ModeShortcut()) return;
+                if (openWorkshop.WasPressedThisFrame() && room.OpenWorkshop()) return;
                 bool rightInputReady = RoomPreview || room.AutoPlayActive || ControllerTracked(1, rightController);
                 bool leftInputReady = RoomPreview || room.AutoPlayActive || ControllerTracked(0, leftController);
-                if (room.WorkshopActive || (rightInputReady && openWorkshop.WasPressedThisFrame() && room.OpenWorkshop()))
+                if (room.WorkshopActive)
                 {
                     if (!room.UpdateWorkshop(WorkshopHand(0, leftInputReady), WorkshopHand(1, rightInputReady),
                         leftInputReady && pause.WasPressedThisFrame(), leftInputReady && workshopPanel.WasPressedThisFrame(),
                         leftInputReady ? workshopStick.ReadValue<Vector2>() : Vector2.zero,
                         rightInputReady && start.WasPressedThisFrame(), rightInputReady && restart.WasPressedThisFrame(),
                         leftInputReady && workshopRecall.WasPressedThisFrame())) return;
+                }
+                else if (room.MenuVisible)
+                {
+                    var stick = menuStick.ReadValue<Vector2>();
+                    var other = workshopStick.ReadValue<Vector2>();
+                    var leftRay = Pointer(0, leftController);
+                    var rightRay = Pointer(1, rightController);
+#if UNITY_EDITOR
+                    if (RoomPreview && Mouse.current is Mouse mouse &&
+                        (mouse.leftButton.wasPressedThisFrame || mouse.delta.ReadValue() != Vector2.zero))
+                        rightRay = new MenuRay(head.GetComponent<Camera>().ScreenPointToRay(mouse.position.ReadValue()),
+                            mouse.leftButton.wasPressedThisFrame);
+#endif
+                    if (!room.UpdateWithRays(start.WasPressedThisFrame() || menuClick.WasPressedThisFrame(), restart.WasPressedThisFrame(),
+                        false, other.sqrMagnitude > stick.sqrMagnitude ? other : stick, leftRay, rightRay)) return;
                 }
                 else if (!room.Update(rightInputReady && start.WasPressedThisFrame(), rightInputReady && restart.WasPressedThisFrame(),
                     leftInputReady && pause.WasPressedThisFrame(), rightInputReady ? menuStick.ReadValue<Vector2>() : Vector2.zero)) return;
@@ -422,6 +439,26 @@ namespace Freeman
 
         bool ControllerTracked(int index, Transform controller) => controller.gameObject.activeInHierarchy &&
             tracked[index].ReadValue<float>() > .5f && (trackingState[index].ReadValue<int>() & 1) != 0;
+
+        MenuRay Pointer(int index, Transform controller)
+        {
+            if (!RoomPreview && (!ControllerTracked(index, controller) || (trackingState[index].ReadValue<int>() & 2) == 0))
+                return default;
+            bool pressed = trigger[index].WasPressedThisFrame();
+            // The tracked controller transform is the grip. OpenXR supplies a separate
+            // pointing pose in the same tracking space as the controller's local pose.
+            if (aim[index].activeControl is UnityEngine.InputSystem.XR.PoseControl pointer && controller.parent)
+            {
+                var pose = pointer.ReadValue();
+                if (pose.isTracked && ((int)pose.trackingState & 3) == 3)
+                {
+                    var space = controller.parent;
+                    return new MenuRay(new Ray(space.TransformPoint(pose.position),
+                        space.TransformDirection(pose.rotation * Vector3.forward)), pressed);
+                }
+            }
+            return new MenuRay(new Ray(controller.position, controller.forward), pressed);
+        }
 
         WorkshopHandInput WorkshopHand(int index, bool positionTracked)
         {
