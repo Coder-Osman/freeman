@@ -5,11 +5,12 @@ using Object = UnityEngine.Object;
 
 namespace Freeman
 {
-    // A translucent, open shell below the viewer's eyes. Blue geometry is
+    // A translucent, open shell with the top rail above eye level. Blue geometry is
     // committed. The second mesh can change colour without tinting the first.
     internal sealed class CalibrationShell
     {
-        internal const float Radius = .18f;
+        internal const float Radius = RhythmRoomArea.CornerRadius;
+        internal const float MarkTolerance = .18f;
         const int Semicircle = 24;
         internal static readonly Color Blue = new Color(.19f, .57f, 1);
         internal static readonly Color Green = new Color(.14f, 1, .55f);
@@ -54,7 +55,7 @@ namespace Freeman
             if (count == 3 && reviewing) return;
             Hide();
             reviewing = count == 3;
-            height = Mathf.Clamp(eyes * .64f, .65f, 1.12f);
+            height = Mathf.Max(2.4f, eyes + .5f);
             Color tint = valid ? Green : Red;
             if (count == 0)
             {
@@ -65,31 +66,31 @@ namespace Freeman
             {
                 Cylinder(first, Radius);
                 Finish(fixedWall, confirmed, Blue);
-                if (Vector3.Distance(first, position) > Radius)
+                if (Vector3.Distance(first, position) > MarkTolerance)
                 {
                     Capsule(first, position, false);
                     Finish(extension, preview, tint);
                 }
                 else if (rejected)
                 {
-                    Cylinder(position, Radius * 1.45f);
+                    Cylinder(position, Radius + .025f);
                     Finish(extension, preview, Red);
                 }
             }
-            else if (count == 2 && area.Area.width < Radius * 2)
+            else if (count == 2 && area.Area.width <= Radius * 2 + MarkTolerance)
             {
                 Capsule(first, second, true);
                 Finish(fixedWall, confirmed, Blue);
-                if (rejected || Mathf.Min(Vector3.Distance(first, position), Vector3.Distance(second, position)) > Radius)
+                if (rejected || Mathf.Min(Vector3.Distance(first, position), Vector3.Distance(second, position)) > MarkTolerance)
                 {
-                    Cylinder(position, Radius * 1.45f);
+                    Cylinder(position, Radius + .025f);
                     Finish(extension, preview, Red);
                 }
             }
             else
             {
                 // In the local frame, the first two points are the edge x = 0.
-                int side = area.Area.xMin < 0 ? 1 : 3;
+                int side = area.Area.center.x < 0 ? 1 : 3;
                 Sides(area, side, count == 3 ? 4 : 1);
                 Finish(fixedWall, confirmed, Blue);
                 if (count == 2)
@@ -138,17 +139,15 @@ namespace Freeman
         void Add(Vector3 p)
         {
             int n = points.Count;
-            float distance = 0;
             if (n > 0)
             {
-                distance = uv[n - 2].x + Vector3.Distance(points[n - 2], p);
                 triangles.Add(n - 2); triangles.Add(n - 1); triangles.Add(n);
                 triangles.Add(n); triangles.Add(n - 1); triangles.Add(n + 1);
             }
             points.Add(p);
             points.Add(p + Vector3.up * height);
-            uv.Add(new Vector2(distance, 0));
-            uv.Add(new Vector2(distance, 1));
+            uv.Add(Vector2.zero);
+            uv.Add(Vector2.up);
         }
 
         void Finish(MeshRenderer renderer, Mesh mesh, Color color)

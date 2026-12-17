@@ -956,7 +956,7 @@ namespace Freeman
                 else
                 {
                     area = candidate;
-                    dimensions = $"圆角场地   {area.Area.height:0.00} × {area.Area.width:0.00} 米";
+                    dimensions = $"外壁   {area.Area.height:0.00} × {area.Area.width:0.00} 米，请检查四周";
                 }
                 corners++;
                 notice = null;
@@ -968,8 +968,8 @@ namespace Freeman
             shell.Render(corners, first, second, position, candidate, valid, rejected,
                 corners == 0 ? game.head.position.y - floor : eyeHeight);
             diagram.Draw(corners, area.Area, Time.unscaledTime);
-            bool justMarked = !rejected && (corners == 1 && distance <= CalibrationShell.Radius ||
-                corners == 2 && Vector3.Distance(second, position) <= CalibrationShell.Radius);
+            bool justMarked = !rejected && (corners == 1 && distance <= CalibrationShell.MarkTolerance ||
+                corners == 2 && Vector3.Distance(second, position) <= CalibrationShell.MarkTolerance);
             string heading, status, actions;
             if (corners == 3)
             {
@@ -980,14 +980,14 @@ namespace Freeman
             else if (corners == 0)
             {
                 heading = "1 / 3     选择起点";
-                status = notice ?? "走到矩形的第一个角，站稳后按 A";
+                status = notice ?? "向内预留 1 米，确认圆柱外壁在空地内";
                 actions = "A  标记第一点       B  返回引导";
             }
             else
             {
                 bool edge = corners == 1;
                 heading = edge ? "2 / 3     沿直线走到相邻角" : "3 / 3     转直角，走到下一个角";
-                float metres = edge ? distance : candidate.Area.width;
+                float metres = edge ? distance : candidate.Area.width - 2 * CalibrationShell.Radius;
                 if (justMarked) status = edge ? "蓝色圆柱是起点，请走至少 2 米" : "蓝色墙已固定，请向侧面走至少 2 米";
                 else
                 {
@@ -999,7 +999,7 @@ namespace Freeman
                         {
                             RhythmRoomArea.Check.TooShort => $"{(edge ? "距离太近" : "垂直距离不足")}   {cm * .01f:0.00} 米，至少需要 2 米",
                             RhythmRoomArea.Check.NotSquare => "角度偏差过大，请与蓝墙的一端对齐",
-                            _ => $"绿墙可确认    {(edge ? "边长" : "宽度")}  {cm * .01f:0.00} 米"
+                            _ => $"绿墙可确认    点距  {cm * .01f:0.00} 米"
                         };
                     }
                     status = measurement;

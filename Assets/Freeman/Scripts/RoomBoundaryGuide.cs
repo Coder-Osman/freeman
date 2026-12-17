@@ -74,7 +74,7 @@ namespace Freeman
             Label("Title", "先设置自定义边界", -418, 164, 530, 36, Mint);
             Step(1, 102, "短按手柄 HOME 键，打开控制中心");
             Step(2, 48, "在「VR 安全」中选择「自定义边界」");
-            Step(3, -6, "按提示圈出空地，远离墙面和家具");
+            Step(3, -6, "确保柱子外壁在空地内，避开家具");
 
             // Three inset corners indicate the playable rectangle and the space beyond it.
             Tile("System boundary", 276, 104, 254, 158, Mint);
@@ -85,8 +85,8 @@ namespace Freeman
             Disc("Corner", 188, 153, 18, Amber);
             Disc("Corner", 188, 55, 18, Amber);
             Disc("Corner", 364, 55, 18, Amber);
-            Label("Minimum size", "至少 2 × 2 米", 184, 104, 184, 23, Ink, true);
-            Label("Margin", "在边界内选点，四周留出余量", 115, -7, 322, 21, Muted, true);
+            Label("Minimum size", "点距 ≥ 2 米", 184, 104, 184, 23, Ink, true);
+            Label("Margin", "选点向内留 1 米，检查外壁", 115, -7, 322, 21, Muted, true);
 
             Tile("Divider", 0, -47, 836, 2, new Color(.19f, .24f, .32f));
             confirmKey = Disc("Confirm key", -398, -91, 40, Mint);

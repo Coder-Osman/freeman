@@ -5,7 +5,7 @@ namespace Freeman
     public readonly struct RhythmRoomArea
     {
         internal const float MinimumSide = 2f;
-        internal const float CornerRadius = .32f;
+        internal const float CornerRadius = 1f;
         internal const int HalfArc = 6, SideSamples = 2 * (HalfArc + 1);
         const float MaxCosine = .35f;
         public const float StartRadius = .50f;
@@ -77,7 +77,10 @@ namespace Freeman
             float width = SnapMinimum(Mathf.Abs(local.x));
             if (!float.IsFinite(width) || !float.IsFinite(local.z)) return Check.TooShort;
             local.x = local.x < 0 ? -width : width;
-            candidate = new RhythmRoomArea(first, rotation, new Rect(Mathf.Min(0, local.x), 0, width, length));
+            // The measured points are the centres of the corner cylinders. Validate
+            // centre distances, then use the outer tangent planes for all room geometry.
+            candidate = new RhythmRoomArea(first, rotation, new Rect(Mathf.Min(0, local.x) - CornerRadius,
+                -CornerRadius, width + 2 * CornerRadius, length + 2 * CornerRadius));
             if (width < MinimumSide) return Check.TooShort;
             float error = Mathf.Min(Mathf.Abs(local.z), Mathf.Abs(local.z - length));
             return error > MaxCosine * Mathf.Sqrt(width * width + error * error) ? Check.NotSquare : Check.Valid;

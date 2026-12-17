@@ -42,16 +42,13 @@ Shader "Freeman/Calibration Shell"
             half4 Frag(Varyings input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-                float2 p = input.uv;
-                float2 aa = max(fwidth(p) * .65, .0005);
-                float edge = min(p.y, 1 - p.y);
-                half rail = 1 - smoothstep(.012 - aa.y, .012 + aa.y, edge);
+                float v = input.uv.y;
+                float aa = max(fwidth(v) * .65, .0005);
+                float edge = min(v, 1 - v);
+                half rail = 1 - smoothstep(.012 - aa, .012 + aa, edge);
                 half glow = 1 - smoothstep(0, .16, edge);
-                float stripe = abs(frac(p.x * 4 + .5) - .5) * .25;
-                half tick = (1 - smoothstep(.005 - aa.x, .005 + aa.x, stripe))
-                    * saturate(.008 / aa.x) * (1 - smoothstep(.05, .12, edge));
-                half alpha = .135 + .32 * glow + .54 * rail + .34 * tick;
-                half3 tint = lerp(_Tint.rgb, 1, .28 * rail + .13 * tick);
+                half alpha = .135 + .32 * glow + .54 * rail;
+                half3 tint = lerp(_Tint.rgb, 1, .28 * rail);
                 return half4(tint, saturate(alpha));
             }
             ENDHLSL

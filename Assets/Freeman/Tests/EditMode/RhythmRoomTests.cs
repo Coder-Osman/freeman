@@ -155,14 +155,14 @@ namespace Freeman.Tests
             var upperRight = lowerLeft + rotation * new Vector3(6, 0, 4);
             var corners = new[] { lowerLeft, lowerRight, upperRight };
             Assert.That(RhythmRoomArea.TryMeasure(corners[first], corners[second], corners[third], out var measured), Is.True);
-            Assert.That(Mathf.Min(measured.Area.width, measured.Area.height), Is.EqualTo(4).Within(.0001));
-            Assert.That(Mathf.Max(measured.Area.width, measured.Area.height), Is.EqualTo(6).Within(.0001));
+            Assert.That(Mathf.Min(measured.Area.width, measured.Area.height), Is.EqualTo(6).Within(.0001));
+            Assert.That(Mathf.Max(measured.Area.width, measured.Area.height), Is.EqualTo(8).Within(.0001));
             var upperLeft = lowerLeft + upperRight - lowerRight;
             var missingCorner = measured.ToRoom(upperLeft);
             Assert.That(Mathf.Min(Mathf.Abs(missingCorner.x - measured.Area.xMin), Mathf.Abs(missingCorner.x - measured.Area.xMax)),
-                Is.LessThan(.0001f));
+                Is.EqualTo(1).Within(.0001f));
             Assert.That(Mathf.Min(Mathf.Abs(missingCorner.y - measured.Area.yMin), Mathf.Abs(missingCorner.y - measured.Area.yMax)),
-                Is.LessThan(.0001f));
+                Is.EqualTo(1).Within(.0001f));
             Assert.That(Vector3.Distance(measured.ToWorld(measured.Area.center), (lowerLeft + upperRight) / 2), Is.LessThan(.0001f));
         }
 
@@ -498,7 +498,7 @@ namespace Freeman.Tests
             var normal = yaw * Vector3.right * direction;
             Assert.AreEqual(RhythmRoomArea.Check.TooShort, RhythmRoomArea.Extend(a, b, along + normal * 1.999f, out _));
             Assert.AreEqual(RhythmRoomArea.Check.Valid, RhythmRoomArea.Extend(a, b, along + normal * 2, out var area));
-            Assert.That(area.Area.size, Is.EqualTo(new Vector2(2, 2)));
+            Assert.That(area.Area.size, Is.EqualTo(new Vector2(4, 4)));
             Assert.That(Vector3.Distance(area.ToWorld(area.Area.center), (a + b) / 2 + normal), Is.LessThan(.0001f));
             for (int side = 0; side < 4; side++)
             {
@@ -555,7 +555,8 @@ namespace Freeman.Tests
             Tick(a: true);
             Assert.IsFalse(pending.enabled);
             Expect(marked, CalibrationShell.Blue);
-            Assert.That(mesh.bounds.size.x, Is.EqualTo(.36f).Within(.001f));
+            Assert.That(mesh.bounds.size.x, Is.EqualTo(2f).Within(.001f));
+            Assert.That(mesh.bounds.size.y, Is.GreaterThanOrEqualTo(2.4f));
             Move(0, 1.3f);
             Tick(a: true);
             Expect(pending, CalibrationShell.Red);
@@ -584,6 +585,10 @@ namespace Freeman.Tests
             Assert.That(heading.text, Does.Contain("确认场地"));
             Assert.IsFalse(pending.enabled);
             Expect(marked, CalibrationShell.Blue);
+            Assert.That(mesh.bounds.size.x, Is.EqualTo(5).Within(.001f));
+            Assert.That(mesh.bounds.size.z, Is.EqualTo(6).Within(.001f));
+            Assert.That(mesh.bounds.min.x, Is.EqualTo(-1).Within(.001f));
+            Assert.That(mesh.bounds.min.z, Is.EqualTo(-1).Within(.001f));
             var complete = mesh.vertices;
             game.head.position = new Vector3(2, 1.26f, 1);
             Tick();
@@ -595,7 +600,7 @@ namespace Freeman.Tests
             Assert.IsNull(field.Find("Song posters"));
             Tick(b: true);
             Assert.That(heading.text, Does.Contain("2 / 3"));
-            Assert.That(mesh.bounds.size.z, Is.EqualTo(.36f).Within(.001f));
+            Assert.That(mesh.bounds.size.z, Is.EqualTo(2f).Within(.001f));
             Tick(b: true);
             Assert.That(heading.text, Does.Contain("1 / 3"));
             Assert.IsFalse(marked.enabled);
