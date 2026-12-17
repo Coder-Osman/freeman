@@ -58,9 +58,8 @@ namespace Freeman
                 Stroke(4,13,22,-2,10); Stroke(22,-2,44,7,10);
                 Stroke(-10,-10,17,-19,13); Stroke(17,-19,32,-48,13);
                 Stroke(-11,-10,-22,-37,13); Stroke(-22,-37,-45,-47,13);
-                Tile("Return plate", 0, 390, 754, 272, new Color(.02f, .09f, .11f));
-                Label("Destination", "返回主菜单", -360, 442, 720, 74, Ink, true);
-                Label("Hint", "走入门前光圈  /  射线按扳机", -364, 326, 728, 44, Mint, true);
+                Tile("Return plate", 0, 390, 640, 154, new Color(.02f, .09f, .11f));
+                Label("Destination", "返回主菜单", -310, 390, 620, 74, Ink, true);
                 Tile("Kick plate", 0, -920, 880, 172, new Color(.08f, .27f, .27f));
             }
             public void Hover(bool active) => rim.color = active ? Color.white : Mint;

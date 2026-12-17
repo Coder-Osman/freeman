@@ -4,6 +4,7 @@ Shader "Freeman/Wall Grid"
     {
         _Wall ("Width, height, cell spacing and score height", Vector) = (6,3.5,.7,2.55)
         _Unit ("Score layout unit", Float) = .003
+        _Lobby ("Lobby title", Float) = 0
     }
     SubShader
     {
@@ -21,7 +22,7 @@ Shader "Freeman/Wall Grid"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _Wall;
-                float _Unit;
+                float _Unit, _Lobby;
             CBUFFER_END
 
             struct Attributes
@@ -68,7 +69,7 @@ Shader "Freeman/Wall Grid"
                 float2 px = aa / _Unit;
                 float2 mask = 1 - smoothstep(float2(264,86), float2(360,133), abs(q));
                 half back = mask.x * mask.y;
-                half divider = (1 - smoothstep(1, 1 + aa.x / _Unit, abs(q.x - 52))) *
+                half divider = (1 - _Lobby) * (1 - smoothstep(1, 1 + aa.x / _Unit, abs(q.x - 52))) *
                                (1 - smoothstep(34, 75, abs(q.y)));
                 half rule = (1 - smoothstep(1.5 - px.y, 1.5 + px.y, abs(q.y + 77))) *
                             (1 - smoothstep(224, 308, abs(q.x)));

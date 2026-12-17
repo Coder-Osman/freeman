@@ -197,7 +197,7 @@ namespace Freeman
                 settingsBoard.UpdateRows(this);
                 settingsDirty = false;
             }
-            string tip = globalSettings ? "上下选择   左右调整   A / B 完成" : "上下选择   左右调整   或用射线点击箭头";
+            string tip = globalSettings ? "A / B  完成" : "";
             settingsBoard.Highlight(editing ? row : -1, hover, side, tip);
         }
 
@@ -275,7 +275,7 @@ namespace Freeman
                     notice = pendingLayout ? "走出圆圈刷新站位，或缩短步长" :
                         $"需要 {focused.Footprint.width:0.0} × {focused.Footprint.height:0.0} 米，请缩短步长或伸手距离";
                 }
-                focused.Actions.text = notice ?? (focused.Charts.Length > 1 ? "上下选择难度      A  开始游戏" : "A  开始游戏");
+                focused.Actions.text = notice ?? "A  开始";
                 focused.Actions.color = notice == null ? Color.white : Amber;
             }
             return false;

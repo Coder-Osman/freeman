@@ -60,7 +60,7 @@ namespace Freeman
                         if (r >= 0) rows[r,c] = label;
                     }
                 }
-                empty = Label("Empty", "还没有成绩，完成这张谱面后会记录在这里", -352, -55, 704, 25, Muted, true);
+                empty = Label("Empty", "暂无成绩", -352, -55, 704, 25, Muted, true);
                 pageLabel = Label("Page", "", -350, -269, 700, 23, Mint, true);
             }
 
@@ -104,7 +104,7 @@ namespace Freeman
                 }
                 pageLabel.text = room.scores.WriteError ? "有成绩未写入本机" : room.scores.ReadError ? "已跳过无法读取的成绩" :
                     $"难度 {room.centeredSong.Current.Level}       {page + 1} / {pages} 页";
-                hint.text = "左右翻页      上下分类      A 切换玩家";
+                hint.text = "A  切换玩家";
             }
 
             public void Read(RhythmRoom room, Vector2Int direction, bool confirm, double now)

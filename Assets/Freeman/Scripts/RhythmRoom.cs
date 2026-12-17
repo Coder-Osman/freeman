@@ -998,7 +998,7 @@ namespace Freeman
                 bool edge = corners == 1;
                 heading = edge ? "2 / 3     沿直线走到相邻角" : "3 / 3     转直角，走到下一个角";
                 float metres = edge ? distance : candidate.Area.width - 2 * CalibrationShell.Radius;
-                if (justMarked) status = edge ? "蓝色圆柱是起点，请走至少 2 米" : "蓝色墙已固定，请向侧面走至少 2 米";
+                if (justMarked) status = edge ? "点距 ≥ 2 米" : "垂直距离 ≥ 2 米";
                 else
                 {
                     int cm = Mathf.FloorToInt(metres * 100);
@@ -1008,8 +1008,8 @@ namespace Freeman
                         measurement = check switch
                         {
                             RhythmRoomArea.Check.TooShort => $"{(edge ? "距离太近" : "垂直距离不足")}   {cm * .01f:0.00} 米，至少需要 2 米",
-                            RhythmRoomArea.Check.NotSquare => "角度偏差过大，请与蓝墙的一端对齐",
-                            _ => $"绿墙可确认    点距  {cm * .01f:0.00} 米"
+                            RhythmRoomArea.Check.NotSquare => "角度偏差过大，需与墙端对齐",
+                            _ => $"{(edge ? "点距" : "垂直距离")}   {cm * .01f:0.00} 米"
                         };
                     }
                     status = measurement;

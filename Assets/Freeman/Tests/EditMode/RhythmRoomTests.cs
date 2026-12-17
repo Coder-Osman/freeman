@@ -1070,7 +1070,7 @@ namespace Freeman.Tests
             Assert.That(constraint.GetComponent<Outline>().enabled, Is.False);
             Assert.That(freedom.GetComponent<Outline>().enabled, Is.True);
             Assert.That(focusFrame.transform.Find("Top").GetComponent<Image>().color, Is.EqualTo(freedom.GetComponent<Image>().color));
-            Assert.That(poster.Find("Poster actions").GetComponent<Text>().text, Does.Contain("上下"));
+            Assert.That(poster.Find("Poster actions").GetComponent<Text>().text, Is.EqualTo("A  开始"));
             Assert.That(poster.position, Is.EqualTo(fixedPoster));
             Assert.That(songBeacon.position, Is.EqualTo(fixedBeacon));
             Assert.That(focusFrame.activeInHierarchy, Is.True);

@@ -26,6 +26,7 @@ namespace Freeman
             root = new GameObject(lobby ? "Lobby walls" : "Playfield walls").transform;
             root.SetParent(parent, false);
             material = new Material(Resources.Load<Shader>("Freeman/WallGrid"));
+            material.SetFloat("_Lobby", lobby ? 1 : 0);
             var font = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
             var mint = new Color(.38f, 1, .83f);
             var ice = new Color(.91f, .96f, 1);
@@ -46,9 +47,7 @@ namespace Freeman
                 canvas.sortingOrder = -1;
                 if (lobby)
                 {
-                    Label("Title", -107, 2, 51, ice).text = "选曲大厅";
-                    Label("Step 1", 175, 28, 30, mint).text = "走进圆心";
-                    Label("Step 2", 175, -24, 30, ice).text = "看向海报";
+                    Label("Title", 0, 4, 51, ice).text = "选曲大厅";
                     Label("Controls", 0, -106, 24, ice).text = "B  设置      X  重新标定      Y  主菜单";
                     continue;
                 }
