@@ -189,24 +189,36 @@ namespace Freeman.Tests
             Assert.AreEqual(3, haptics.Calls.Count);
         }
 
-        [TestCase(0)] [TestCase(1)]
-        public void PureEmitsNineShardsPerHeadAndThreeAtHoldRelease(int index)
+        [TestCase(0, false)] [TestCase(1, false)]
+        [TestCase(0, true)] [TestCase(1, true)]
+        public void PureEmitsNineShardsPerHeadAndThreeAtHoldRelease(int index, bool gold)
         {
             feedback.Dispose();
             var material = AssetDatabase.LoadAssetAtPath<Material>("Assets/Freeman/Materials/Hit Geometry.mat");
             feedback = new RhythmHitFeedback(map, .7f, stage.transform, owner.transform, material,
                 Blue, Red, settings, haptics, iceShards: true);
-            feedback.OnJudged(index, Judgement.Perfect, 3);
+            feedback.OnJudged(index, Judgement.Perfect, 3, gold: gold);
             Assert.AreEqual(5, feedback.CopyParticles(0, particles));
             feedback.Advance(3.05);
             Assert.AreEqual(9, feedback.CopyParticles(0, particles));
+            if (gold) AssertGoldShards(9);
             Assert.Greater(particles[0].rotation, 0);
             feedback.Advance(3.32);
             Assert.AreEqual(0, feedback.ActiveParticles);
             if (index != 0) return;
-            feedback.OnJudged(0, Judgement.HoldComplete, 4);
+            feedback.OnJudged(0, Judgement.HoldComplete, 4, gold: gold);
             feedback.Advance(4.05);
-            Assert.AreEqual(3, feedback.ActiveParticles);
+            Assert.AreEqual(3, feedback.CopyParticles(0, particles));
+            if (gold) AssertGoldShards(3);
+        }
+
+        void AssertGoldShards(int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var c = particles[i].startColor;
+                Assert.IsTrue(c.r > c.g && c.g > c.b, $"Shard {i} is {c}");
+            }
         }
 
         [Test] public void DuplicateHeadAndHoldEventsDoNotRepeatFeedback()

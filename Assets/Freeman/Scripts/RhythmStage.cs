@@ -36,6 +36,7 @@ namespace Freeman
         readonly Material tap, flick, holdMaterial;
         readonly IceNoteSkin skin;
         internal bool UsesIce => skin != null;
+        internal bool IsGold(int index) => views[index].Head.Gold;
         internal Material IceParticles => skin?.Shards;
         readonly float noteRadius, noteHeightOffset;
         readonly Color holdColor = new Color(.78f,.84f,.92f,1);
@@ -99,7 +100,8 @@ namespace Freeman
                 var material = RhythmNoteVisuals.MaterialFor(note,tap,this.flick);
                 var view = new View { Root = new GameObject("Note " + i + (note.RightHand ? " R" : " L")).transform };
                 view.Root.SetParent(Root, false);
-                view.Head = new RhythmNoteVisuals.Head(view.Root, material, flick, noteRadius, skin);
+                view.Head = new RhythmNoteVisuals.Head(view.Root, material, flick, noteRadius, skin,
+                    game.goldChords && game.Map.IsChordHead(i));
                 if (note.Hold.Length > 1)
                 {
                     // Source render.ts separates the initial flick from a circular hold cursor.
@@ -348,8 +350,10 @@ namespace Freeman
                         autoHands[note.RightHand ? 1 : 0].localPosition = target + view.HoldCursor.transform.localPosition;
                     // A nondirectional circle faces the viewer; no old flick arrow rotates here.
                     view.HoldCursor.transform.rotation = game.head.rotation;
-                    RhythmNoteVisuals.SetOpacity(view.Trail,holdColor,(state == NoteState.Pending ? frame.Alpha*.45f : .75f),opacityBlock);
-                    RhythmNoteVisuals.SetOpacity(view.HoldCursor,holdColor,holdOpacity,opacityBlock);
+                    RhythmNoteVisuals.SetOpacity(view.Trail, view.Head.Gold ? IceNoteSkin.GoldRibbon : holdColor,
+                        state == NoteState.Pending ? frame.Alpha * .45f : .75f, opacityBlock);
+                    RhythmNoteVisuals.SetOpacity(view.HoldCursor, view.Head.Gold ? IceNoteSkin.GoldCursor : holdColor,
+                        holdOpacity, opacityBlock);
                     var path = game.Judge.Path(i);
                     double from = game.AutomaticHits ? (state == NoteState.Holding ? seconds : path.Start) : game.Judge.HoldFrontier(i);
                     double to = game.Judge.VisibleEnd(i, seconds);

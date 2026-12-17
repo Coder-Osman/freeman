@@ -5,12 +5,30 @@ namespace Freeman.Tests
 {
     public class NoteAnimationTests
     {
+        [Test] public void ChordsUseExactStartBeatsIncludingHoldsAndIgnoringTails()
+        {
+            var map = Beatmap.Parse(@"{'bpm':120,'offset':0,'x':0,'y':0,'o':0}",
+                @"{'ar':700,'trail':[{'t':0}],'notes':[
+                    {'t':2,'x':0,'y':0},
+                    {'t':1,'x':-20,'y':0,'hold':[{'t':2,'x':-10,'y':10}]},
+                    {'t':1,'x':20,'y':0,'swing':90,'rh':true},
+                    {'t':2.000001,'x':0,'y':10},
+                    {'t':3,'x':0,'y':0}, {'t':3,'x':10,'y':0}, {'t':3,'x':20,'y':0}
+                ]}");
+            var expected = new[] { true, true, false, false, true, true, true };
+            for (int i = 0; i < expected.Length; i++)
+                Assert.AreEqual(expected[i], map.IsChordHead(i), $"Sorted head {i}");
+            Assert.IsFalse(Map().IsChordHead(0));
+        }
+
         [TestCase(false, false)] [TestCase(false, true)]
         [TestCase(true, false)] [TestCase(true, true)]
         public void IceMeshHasCompleteNonDegenerateTriangles(bool flick, bool rail)
         {
             var mesh = new IceNoteGeometry(flick, rail);
             Assert.AreEqual(mesh.Points.Count, mesh.Colors.Count);
+            Assert.AreEqual(mesh.Points.Count, mesh.GoldColors.Count);
+            Assert.IsTrue(mesh.GoldColors.TrueForAll(c => c.x > c.y && c.y > c.z));
             Assert.AreEqual(mesh.Points.Count, mesh.UV.Count);
             Assert.Greater(mesh.Triangles.Count, 0);
             Assert.AreEqual(0, mesh.Triangles.Count % 3);
@@ -81,7 +99,7 @@ namespace Freeman.Tests
             var material = new Material(shader);
             try
             {
-                var a = new RhythmNoteVisuals.Head(root.transform, material, false, .065f, skin);
+                var a = new RhythmNoteVisuals.Head(root.transform, material, false, .065f, skin, gold: true);
                 var b = new RhythmNoteVisuals.Head(root.transform, material, false, .065f, skin);
                 var block = new MaterialPropertyBlock();
                 a.Draw(new RhythmNoteVisuals.Frame(true, true, false, 1, 1.1f, 1, 0), block);
@@ -97,8 +115,13 @@ namespace Freeman.Tests
                 Assert.IsFalse(faded.enabled);
                 Assert.IsFalse(b.Glyph.Find("Shrinking approach").GetComponent<Renderer>().enabled);
                 Assert.That(a.Glyph.Find("Shrinking approach").localScale.x, Is.EqualTo(.078f).Within(1e-6));
+                a.Glyph.Find("Shrinking approach").GetComponent<Renderer>().GetPropertyBlock(block);
+                Assert.AreEqual(1f, block.GetFloat("_Gold"));
                 target.GetPropertyBlock(block);
+                Assert.AreEqual(1f, block.GetFloat("_Gold"));
                 Assert.AreEqual(1f, block.GetColor("_BaseColor").a);
+                faded.GetPropertyBlock(block);
+                Assert.AreEqual(0f, block.GetFloat("_Gold"));
                 Assert.That(RhythmNoteVisuals.SourceWidth(faded, block),
                     Is.EqualTo(2.5f * RhythmNoteVisuals.TargetWidth).Within(1e-6));
             }

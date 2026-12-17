@@ -75,6 +75,15 @@ namespace Freeman
         readonly List<TrailSegment> trail = new List<TrailSegment>();
         internal IReadOnlyList<TrailSegment> Trail => trail;
 
+        // Both chart loaders sort by start beat. Only simultaneous heads form a chord,
+        // regardless of hand, swing direction or a hold ending on the same beat.
+        internal bool IsChordHead(int index)
+        {
+            double beat = Notes[index].Beat;
+            return (index > 0 && Notes[index - 1].Beat == beat)
+                || (index + 1 < Notes.Length && Notes[index + 1].Beat == beat);
+        }
+
         public double BeatToSeconds(double beat) => OffsetSeconds + beat * 60 / Bpm;
         public double SecondsToBeat(double seconds) => (seconds - OffsetSeconds) * Bpm / 60;
 

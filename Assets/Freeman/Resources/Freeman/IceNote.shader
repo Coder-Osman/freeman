@@ -4,6 +4,7 @@ Shader "Freeman/Pure Ice"
     {
         _BaseColor ("Tint and opacity", Color) = (1,1,1,1)
         _Ice ("Approach scale, hit, width, radius", Vector) = (1.1,0,1,.065)
+        [HideInInspector] _Gold ("Simultaneous heads", Float) = 0
         [HideInInspector] _ZWrite ("Write depth", Float) = 0
         [HideInInspector] _Cull ("Cull", Float) = 0
     }
@@ -24,6 +25,7 @@ Shader "Freeman/Pure Ice"
             CBUFFER_START(UnityPerMaterial)
                 half4 _BaseColor;
                 float4 _Ice;
+                float _Gold;
                 float _ZWrite;
                 float _Cull;
             CBUFFER_END
@@ -33,6 +35,7 @@ Shader "Freeman/Pure Ice"
                 float3 normal : NORMAL;
                 half4 color : COLOR;
                 float2 uv : TEXCOORD0;
+                half3 goldColor : TEXCOORD1;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
             struct Varyings
@@ -48,7 +51,7 @@ Shader "Freeman/Pure Ice"
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 float3 positionWS = TransformObjectToWorld(input.vertex);
                 o.positionCS = TransformWorldToHClip(positionWS);
-                half3 rgb = input.color.rgb;
+                half3 rgb = lerp(input.color.rgb, input.goldColor, _Gold);
                 half alpha = input.color.a * _BaseColor.a;
                 half d = saturate((_Ice.x - 1.1) * .25);
                 half progress = 1.0h - d;
@@ -69,7 +72,7 @@ Shader "Freeman/Pure Ice"
                 {
                     // Fade the halo at grazing angles so its flat outer skirt
                     // doesn't protrude beyond the bevel in a side view.
-                    white *= .78h; // A faint blue/pink halo keeps Tap and Flick distinct.
+                    white *= .78h; // Keep a faint halo in the source colour.
                     half3 axis = TransformObjectToWorldDir(half3(0, 0, 1));
                     half facing = abs(dot(axis, GetWorldSpaceNormalizeViewDir(positionWS)));
                     alpha *= smoothstep(.05h, .82h, facing) * (.28h + .05h * charge + .04h * _Ice.y);
@@ -87,7 +90,8 @@ Shader "Freeman/Pure Ice"
                         half grazing = 1.0h - saturate(abs(dot(normalWS, eye)));
                         half3 reflected = reflect(-eye, normalWS);
                         half key = saturate(dot(reflected, half3(-.56h,.67h,.49h)));
-                        rgb += .13h * grazing * grazing + .17h * pow(key, 12.0h);
+                        half3 reflection = lerp(half3(1,1,1), half3(1,.78h,.38h), _Gold);
+                        rgb += reflection * (.13h * grazing * grazing + .17h * pow(key, 12.0h));
                     }
                     // Start with one colour across the trim and underlying glass.
                     // The solid shell keeps its coverage. Fade in the thin inlays
@@ -97,12 +101,14 @@ Shader "Freeman/Pure Ice"
                         if (_ZWrite < .5h) alpha *= rim;
                         half3 glass = _BaseColor.r > _BaseColor.b
                             ? half3(.49h, .08h, .245h) : half3(.055h, .29h, .47h);
+                        glass = lerp(glass, half3(.46h, .274h, .039h), _Gold);
                         half face = smoothstep(-.06h, .095h, -input.vertex.z);
                         rgb = lerp(glass * (.70h + .30h * face), saturate(rgb), rim);
                     }
                 }
-                // Keep the whole successful hit, including the halo, white as it fades.
-                rgb = lerp(rgb, half3(1,1,1), white);
+                // The same hit envelope turns gold into champagne and singles into white.
+                half3 highlight = lerp(half3(1,1,1), half3(1,.876h,.527h), _Gold);
+                rgb = lerp(rgb, highlight, white);
                 #if !defined(UNITY_COLORSPACE_GAMMA)
                     rgb = SRGBToLinear(saturate(rgb));
                 #endif
