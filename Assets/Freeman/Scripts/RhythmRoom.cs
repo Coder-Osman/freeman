@@ -1078,30 +1078,55 @@ namespace Freeman
                     song.Fits &= area.Fits(RhythmRoomArea.Translate(song.Footprint, song.Anchor));
                     continue;
                 }
-                song.Anchor = RhythmRoomArea.ClampToBounds(song.AnchorBounds, song.PreferredAnchor);
+                song.Anchor = RhythmRoomArea.ConstrainAnchor(song.AnchorBounds, song.PreferredAnchor);
             }
 
             if (pendingLayout) return;
-            for (int index = 1; index < songs.Length; index++)
-            {
-                var current = songs[index];
-                for (int previous = 0; previous < index; previous++)
-                {
-                    var other = songs[previous];
-                    RhythmRoomArea.SeparateAnchors(other.AnchorBounds, current.AnchorBounds, SongStartSpacing,
-                        ref other.Anchor, ref current.Anchor);
-                }
-            }
-
+            SeparateSongStarts();
             foreach (var song in songs)
             {
                 var offset = RhythmRoomArea.Horizontal(song.Facing * Vector3.forward) * RhythmRoomArea.PosterDistance;
-                song.Anchor = RhythmRoomArea.ConstrainAnchor(song.AnchorBounds, song.Anchor);
                 var posterPosition = area.ToWorld(song.Anchor + offset, Mathf.Max(.85f, eyeHeight - .13f));
                 song.Poster.SetPositionAndRotation(posterPosition, area.Rotation * song.Facing);
                 song.Beacon.SetFloorPosition(area.ToWorld(song.Anchor, .012f));
             }
             PlaceExit();
+        }
+
+        void SeparateSongStarts()
+        {
+            // Moving one pair or fitting a rounded corner can crowd an earlier pair.
+            // Revisit those neighbours only during layout, with a limit for tight rooms.
+            for (int pass = 0; pass < 16; pass++)
+            {
+                bool crowded = false;
+                for (int index = 1; index < songs.Length; index++)
+                {
+                    var current = songs[index];
+                    for (int previous = 0; previous < index; previous++)
+                    {
+                        var other = songs[previous];
+                        var delta = current.Anchor - other.Anchor;
+                        float distance = delta.magnitude;
+                        if (distance >= SongStartSpacing - .0001f) continue;
+                        crowded = true;
+                        if (pass == 0 || distance < .0001f)
+                        {
+                            RhythmRoomArea.SeparateAnchors(other.AnchorBounds, current.AnchorBounds, SongStartSpacing,
+                                ref other.Anchor, ref current.Anchor);
+                        }
+                        else
+                        {
+                            var shift = delta * (.5f * (SongStartSpacing - distance) / distance);
+                            other.Anchor -= shift;
+                            current.Anchor += shift;
+                        }
+                        other.Anchor = RhythmRoomArea.ConstrainAnchor(other.AnchorBounds, other.Anchor);
+                        current.Anchor = RhythmRoomArea.ConstrainAnchor(current.AnchorBounds, current.Anchor);
+                    }
+                }
+                if (!crowded) break;
+            }
         }
 
         bool Start(Song song)
@@ -1225,6 +1250,8 @@ namespace Freeman
             }
             foreach (var song in songs)
             {
+                // Make the new poster visible before testing gaze this frame.
+                song.Poster.gameObject.SetActive(centeredSong == null || song == centeredSong);
                 // Keep the panel fixed. Viewing the same canvas from behind
                 // naturally reverses the artwork and text.
                 song.ShowBack(Vector3.Dot(game.head.position - song.Poster.position, song.Poster.forward) > 0);

@@ -271,6 +271,45 @@ namespace Freeman.Tests
             Assert.That(room.Fits(RhythmRoomArea.Translate(footprint, anchor)), Is.True);
         }
 
+        [UnityTest]
+        public IEnumerator FiveSongLobbySeparatesStartRingsAndFocusesEachPosterOnEntry()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var game = CreateRoomGame();
+            var room = (RhythmRoom)typeof(RhythmGame).GetField("room", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(game);
+            void Tick(bool confirm = false) => room.Update(confirm, false, false, default);
+            game.head.SetPositionAndRotation(Vector3.up * 1.65f, Quaternion.identity);
+            Tick();
+            Tick(true); // Start, boundary guide, then three corners of a 9 m room.
+            Tick(true);
+            Tick(true);
+            game.head.position += Vector3.forward * 7;
+            Tick(true);
+            game.head.position += Vector3.right * 7;
+            Tick(true);
+            Tick(true);
+            Tick();
+
+            var root = game.transform.Find("Freeman Room (Runtime)");
+            var hall = root.Find("Song posters");
+            Assert.That(hall.childCount, Is.GreaterThanOrEqualTo(5));
+            var centers = new System.Collections.Generic.List<Vector3>();
+            foreach (Transform poster in hall)
+            {
+                var key = poster.name.Substring(0, poster.name.Length - " poster".Length);
+                var marker = root.Find(key + " position beacon");
+                foreach (var previous in centers)
+                    Assert.That(Vector3.Distance(previous, marker.position), Is.GreaterThanOrEqualTo(2 * RhythmRoomArea.StartRadius), key);
+                centers.Add(marker.position);
+
+                game.head.SetPositionAndRotation(marker.position + Vector3.up * 1.638f, poster.rotation);
+                Tick();
+                Assert.IsTrue(poster.Find("Focus frame").gameObject.activeInHierarchy, key);
+            }
+            yield return new ExitPlayMode();
+        }
+
         [TestCase(1f, 1.2f)]
         [TestCase(.4f, .5656854f)]
         public void OverlappingSongStartsSeparateWithinTheirOwnAnchorBounds(float span, float expectedDistance)

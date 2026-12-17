@@ -258,7 +258,6 @@ namespace Freeman
                 song.FocusFrame.SetActive(active);
                 song.Actions.gameObject.SetActive(active);
                 song.ActionBand.SetActive(active);
-                song.Poster.gameObject.SetActive(centeredSong == null || song == centeredSong);
             }
             if (editing && back) row = 0;
             if (settingsSong != null || globalSettings) ReadSettings(left, right, direction);
