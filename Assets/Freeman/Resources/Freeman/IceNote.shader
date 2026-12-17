@@ -53,11 +53,11 @@ Shader "Freeman/Pure Ice"
                 half d = saturate((_Ice.x - 1.1) * .25);
                 half progress = 1.0h - d;
                 half charge = pow(progress, 6.0h);
-                // Ease in below the linear ramp. Match the slope at 92% and
-                // settle with zero slope at contact, including late hits.
+                // From zero, raise brightness as progress^4. Over the last 8%
+                // cancel its final slope (4 * .08), keeping the peak at contact.
                 half finish = saturate((progress - .92h) / .08h);
-                half rim = .5h * progress * progress * (1.0h + progress)
-                    + .2h * finish * finish * (1.0h - finish);
+                half squared = progress * progress;
+                half rim = squared * squared + .32h * finish * finish * (1.0h - finish);
                 half white = _Ice.y * lerp(.94h, .90h, _BaseColor.a);
                 if (input.uv.y > 1.5)
                 {
@@ -89,8 +89,8 @@ Shader "Freeman/Pure Ice"
                         half key = saturate(dot(reflected, half3(-.56h,.67h,.49h)));
                         rgb += .13h * grazing * grazing + .17h * pow(key, 12.0h);
                     }
-                    // The bright bevel beneath this line shows through an alpha-only fade.
-                    if (input.uv.y < -.5) rgb *= lerp(.68h, 1.0h, rim);
+                    // Let the glass show through instead of drawing a dark stroke at entry.
+                    if (input.uv.y < -.5) alpha *= rim * rim;
                 }
                 // Keep the whole successful hit, including the halo, white as it fades.
                 rgb = lerp(rgb, half3(1,1,1), white);
