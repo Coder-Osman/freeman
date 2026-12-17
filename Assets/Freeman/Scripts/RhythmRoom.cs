@@ -245,7 +245,8 @@ namespace Freeman
                 new Song("UmiyuriKaiteitan", "UMIYURI KAITEITAN", ("constraint", "6"), ("freedom", "13")),
                 new Song("Meinichi", "MEINICHI", ("debug", "DEBUG")),
                 new Song("WarningWarningWarning", "WARNING WARNING WARNING", ("ver4", "VER4")),
-                new Song("Mousou", "MOUSOU", ("freedom", "FREEDOM"))
+                new Song("Mousou", "MOUSOU", ("freedom", "FREEDOM")),
+                new Song("Cthugha", "CTHUGHA", ("punch", "PUNCH TEST"))
             };
             presentation = new GameObject("Freeman Room (Runtime)");
             presentation.transform.SetParent(game.transform, false);

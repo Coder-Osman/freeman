@@ -17,6 +17,7 @@ namespace Freeman.Tests
         [TestCase("Meinichi", "debug")]
         [TestCase("WarningWarningWarning", "ver4")]
         [TestCase("Mousou", "freedom")]
+        [TestCase("Cthugha", "punch")]
         public void AutomaticHitsFollowAudioTimeAcrossFrameDrops(string song, string chart)
         {
             string path = "FreemanSongs/" + song + "/";
@@ -63,6 +64,9 @@ namespace Freeman.Tests
             var songTitle = selection.Find("Title").GetComponent<Text>();
             var difficulty = selection.Find("Difficulty").GetComponent<Text>();
             Click("Auto play selection/Previous", false);
+            Assert.That(songTitle.text, Is.EqualTo("Cthugha"));
+            Assert.That(difficulty.text, Does.Contain("PUNCH TEST"));
+            Click("Auto play selection/Previous", false);
             Assert.That(songTitle.text, Is.EqualTo("妄想感傷代償連盟"));
             Assert.That(difficulty.text, Does.Contain("FREEDOM"));
             Click("Auto play selection/Previous", false);
@@ -71,6 +75,8 @@ namespace Freeman.Tests
             Click("Auto play selection/Harder", false);
             Assert.That(difficulty.text, Does.Contain("VER4"));
             Click("Auto play selection/Next", false);
+            Click("Auto play selection/Next", false);
+            Assert.That(songTitle.text, Is.EqualTo("Cthugha"));
             Click("Auto play selection/Next", false);
             Assert.That(songTitle.text, Is.EqualTo("月光"));
             Click("Auto play selection/Free", true);

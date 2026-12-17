@@ -1,0 +1,17 @@
+{
+  "title": "Cthugha",
+  "artist": "USAO",
+  "cover": "Cover.png",
+  "music": "Cthugha.mp3",
+  "bpm": 213,
+  "offset": 0,
+  "start": 0,
+  "end": 559,
+  "preview": 84,
+  "x": 5.5,
+  "y": 5.5,
+  "o": 0,
+  "diffs": [
+    {"id": "punch", "name": "PUNCH", "diff": "TEST", "mapper": "Codex"}
+  ]
+}
