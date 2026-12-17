@@ -74,8 +74,6 @@ namespace Freeman.Editor
             EditorSceneManager.MarkSceneDirty(scene); AssetDatabase.SaveAssets();
             if (!EditorSceneManager.SaveScene(scene)) throw new InvalidOperationException("Scene save failed.");
             var otherScenes = EditorBuildSettings.scenes.Where(s => s.path != path).ToArray();
-            foreach (var entry in otherScenes)
-                if (entry.path == "Assets/Scenes/SampleScene.unity") entry.enabled = false;
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(path, true) }.Concat(otherScenes).ToArray();
             Selection.activeGameObject = game.gameObject;
             Debug.Log("Freeman configured and saved: " + path);

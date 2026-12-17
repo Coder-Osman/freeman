@@ -8,9 +8,6 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Freeman/Scenes/RhythmPrototype.unity
     guid: 60ba857c3ecfa48478c86af30835acb3
-  - enabled: 0
-    path: Assets/Scenes/SampleScene.unity
-    guid: 99c9720ab356a0642a771bea13969a05
   m_configObjects:
     ByteDance.PICO.XR.Settings: {fileID: 11400000, guid: ba7aab2324b259a4eaeb4f0247f97d97, type: 2}
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
