@@ -56,6 +56,7 @@ Shader "Freeman/Pure Ice"
                 {
                     // The closing rim is independent of the body's depth and specular response.
                     alpha *= _BaseColor.a * (.57h + .43h * charge);
+                    if (input.uv.y > 2.5) alpha *= .32h; // Soft shoulders only.
                 }
                 else if (input.uv.y > .5)
                 {
@@ -63,7 +64,7 @@ Shader "Freeman/Pure Ice"
                     // doesn't protrude beyond the bevel in a side view.
                     half3 axis = TransformObjectToWorldDir(half3(0, 0, 1));
                     half facing = abs(dot(axis, GetWorldSpaceNormalizeViewDir(positionWS)));
-                    alpha *= smoothstep(.05h, .82h, facing) * (1.0h + .22h * charge + .36h * _Ice.y * _Ice.z);
+                    alpha *= smoothstep(.05h, .82h, facing) * (.28h + .05h * charge + .04h * _Ice.y);
                 }
                 else
                 {

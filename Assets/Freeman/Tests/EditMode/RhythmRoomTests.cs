@@ -429,7 +429,7 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
-        public IEnumerator CorridorProtectsTheShrinkingFlickAndPrioritisesHeadsOverLongRibbons()
+        public IEnumerator CorridorProtectsOnlyTheFlickBodyAndPrioritisesHeadsOverLongRibbons()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             yield return new EnterPlayMode();
@@ -455,7 +455,7 @@ namespace Freeman.Tests
                 Assert.That(mat.GetInt("_TargetCount"), Is.EqualTo(32));
                 var masks = mat.GetVectorArray("_Targets");
                 Assert.That(Vector3.Distance(masks[0], field.TransformPoint(target)), Is.LessThan(.0001f));
-                Assert.That(masks[0].w, Is.InRange(.065f * 2.2f, .065f * frame.ApproachScale * 1.73f));
+                Assert.That(masks[0].w, Is.EqualTo(.065f * 1.06f).Within(.0001f));
                 Assert.That(Vector3.Distance(masks[1], field.TransformPoint(target + Vector3.up)), Is.LessThan(.0001f));
                 corridor.BeginFrame();
                 corridor.Render(map.BeatToSeconds(16), SessionState.Playing, false);

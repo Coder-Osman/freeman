@@ -94,15 +94,9 @@ namespace Freeman
         public void ProtectHead(Vector3 position, float radius, bool flick, RhythmNoteVisuals.Frame frame)
         {
             if (!frame.Visible || frame.Alpha <= .01f) return;
-            // Include the shrinking contour as it brightens. A flick's two
-            // rear corners extend sqrt(1 + 1.4^2) radii from the centre.
-            float extent = flick ? 2.1f : 1.5f;
-            if (frame.ApproachVisible)
-            {
-                float outline = frame.ApproachScale * (flick ? 1.73f : 1) + .16f;
-                extent = Mathf.Max(extent, outline * Mathf.SmoothStep(0, 1, frame.Alpha));
-            }
-            Protect(position, radius * extent);
+            // Keep the centre clear, but let the guide show through the translucent
+            // halo and the space between the body and the closing rail.
+            Protect(position, radius * (flick ? 1.06f : .87f));
         }
 
         // Keep note centres clear even when the viewer moves away from the

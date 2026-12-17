@@ -68,6 +68,8 @@ namespace Freeman.Tests
                 Assert.AreSame(target.GetComponent<MeshFilter>().sharedMesh, faded.GetComponent<MeshFilter>().sharedMesh);
                 Assert.AreSame(target.sharedMaterial, faded.sharedMaterial);
                 Assert.AreEqual(2, target.sharedMaterials.Length);
+                Assert.That(target.sharedMaterials[1].GetInt("_ZWrite"), Is.Zero, "The halo must not block the guide behind it");
+                Assert.That(a.Glyph.Find("Shrinking approach").GetComponent<Renderer>().sharedMaterial.GetInt("_ZWrite"), Is.Zero);
                 Assert.IsTrue(target.enabled);
                 Assert.IsFalse(faded.enabled);
                 Assert.IsFalse(b.Glyph.Find("Shrinking approach").GetComponent<Renderer>().enabled);
