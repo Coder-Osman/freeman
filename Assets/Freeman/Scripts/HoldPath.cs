@@ -13,7 +13,9 @@ namespace Freeman
         public double End => times[times.Length - 1];
         public bool Stationary => Length < .0001;
 
-        public HoldPath(Beatmap map, Beatmap.Note note, float reach, float stride)
+        public readonly HoldFlicks Flicks;
+
+        public HoldPath(Beatmap map, Beatmap.Note note, float reach, float stride, float flickRadius)
         {
             var stamps = new List<double> { map.BeatToSeconds(note.Beat) };
             var positions = new List<Vector3> { map.WorldPosition(note, note.Beat, reach, stride) };
@@ -32,6 +34,7 @@ namespace Freeman
             }
             points = positions.ToArray();
             times = stamps.ToArray();
+            if (!Stationary) Flicks = new HoldFlicks(points, times, Length, flickRadius);
         }
 
         int Segment(double time)
@@ -43,13 +46,8 @@ namespace Freeman
         Vector3 Position(int index, double time) => Vector3.Lerp(points[index], points[index + 1],
             (float)((time - times[index]) / (times[index + 1] - times[index])));
 
-        public bool Near(HandSample hand, double from, double to, float radius)
-        {
-            if (!hand.Tracked) return false;
-            for (int index = Segment(from); index < times.Length - 1 && times[index] <= to; index++)
-                if (RhythmJudge.DistanceToSegment(hand.Position, Position(index, from), Position(index, to)) <= radius) return true;
-            return false;
-        }
+        public bool NearStart(HandSample hand, float radius) =>
+            hand.Tracked && (hand.Position - points[0]).sqrMagnitude <= radius * radius;
 
         public void Draw(LineRenderer line, double from, double to, Vector3 origin)
         {
@@ -59,99 +57,127 @@ namespace Freeman
             for (int index = first + 1; index <= last; index++) line.SetPosition(index - first, points[index] - origin);
             line.SetPosition(last - first + 1, Position(last, to) - origin);
         }
+    }
 
-        public readonly struct Sweep
+    // One compact chain per moving Hold. Consumed is a prefix length, while
+    // struck records only actual contacts, including those inside that prefix.
+    internal sealed class HoldFlicks
+    {
+        readonly Vector3[] centers;
+        readonly double[] times;
+        readonly bool[] struck;
+        readonly float radiusSquared;
+        int firstLive;
+        public int Count => centers.Length;
+        public int Consumed { get; private set; }
+        public bool Complete => Consumed == Count;
+        // Keep a short cap visible when only the very last ball remains.
+        public double RibbonStart => Complete ? times[Count - 1] : Consumed == Count - 1
+            ? (times[Count - 2] + times[Count - 1]) * .5 : times[Consumed];
+        internal Vector3 Center(int index) => centers[index];
+        internal bool Struck(int index) => struck[index];
+
+        public HoldFlicks(Vector3[] path, double[] stamps, double length, float radius)
         {
-            readonly Vector3 start, motion;
-            readonly bool valid;
-            public Sweep(HandSample previous, HandSample current)
+            radiusSquared = radius * radius;
+            double spacing = radius / 6.0;
+            int last = Math.Max(1, (int)Math.Ceiling(length / spacing - 1e-6));
+            centers = new Vector3[last + 1];
+            times = new double[last + 1];
+            struck = new bool[last + 1];
+            centers[0] = path[0];
+            times[0] = stamps[0];
+            // Measure along the sampled world curve, carrying the remainder
+            // through every corner, tempo change and stationary interval.
+            int next = 1;
+            double distance = 0;
+            for (int i = 1; i < path.Length && next < last; i++)
             {
-                start = previous.Position;
-                motion = current.Position - start;
-                valid = previous.Tracked && current.Tracked && current.DeltaSeconds > 0 && current.DeltaSeconds < .1f;
-            }
-
-            public bool Intersect(Vector3 origin, Vector3 edge, double stamp, double duration, double lastTime,
-                double elapsed, double approach, float radius, double after, out double from, out double to, out double used)
-            {
-                from = to = used = 0;
-                float squared = edge.sqrMagnitude;
-                if (!valid || squared < 1e-14f) return false;
-                Vector3 offset = start - origin;
-                double initial = Vector3.Dot(offset, edge) / squared, advance = Vector3.Dot(motion, edge) / squared;
-                if (advance <= 1e-9) return false;
-                double lo = Math.Max(after, -initial / advance), hi = Math.Min(1, (1 - initial) / advance);
-                if (hi <= lo) return false;
-                var lateral = offset - edge * (float)initial;
-                var drift = motion - edge * (float)advance;
-                double aa = drift.sqrMagnitude, bb = Vector3.Dot(lateral, drift), cc = lateral.sqrMagnitude - radius * radius;
-                if (aa < 1e-14) { if (cc > 0) return false; }
-                else
+                double segment = Vector3.Distance(path[i - 1], path[i]);
+                if (segment == 0) continue;
+                while (next < last && next * spacing <= distance + segment)
                 {
-                    double determinant = bb * bb - aa * cc;
-                    if (determinant < 0) return false;
-                    double root = Math.Sqrt(determinant);
-                    lo = Math.Max(lo, (-bb - root) / aa);
-                    hi = Math.Min(hi, (-bb + root) / aa);
+                    double t = (next * spacing - distance) / segment;
+                    centers[next] = Vector3.Lerp(path[i - 1], path[i], (float)t);
+                    times[next] = stamps[i - 1] + (stamps[i] - stamps[i - 1]) * t;
+                    next++;
                 }
-                double lag = stamp + initial * duration - lastTime - approach;
-                double rate = advance * duration - elapsed;
-                if (rate > 1e-10) hi = Math.Min(hi, -lag / rate);
-                else if (rate < -1e-10) lo = Math.Max(lo, -lag / rate);
-                else if (lag > 1e-9) return false;
-                if (hi <= lo) return false;
-                from = Math.Max(0, initial + advance * lo);
-                to = Math.Min(1, initial + advance * hi);
-                used = hi;
-                return to > from;
+                distance += segment;
             }
+            centers[last] = path[path.Length - 1];
+            times[last] = stamps[stamps.Length - 1];
         }
 
-        public double TraceHands(double frontier, Sweep left, Sweep right, double previous, double now, double approach,
-            float radius, ref bool rightHand)
+        internal bool TryStrike(int index)
         {
-            double leftUsed = 0, rightUsed = 0;
-            for (int index = Segment(frontier); index < points.Length - 1 && times[index] < now + approach; index++)
-            {
-                double stamp = times[index], duration = times[index + 1] - stamp;
-                Vector3 edge = points[index + 1] - points[index];
-                if (edge.sqrMagnitude < 1e-14f)
-                {
-                    frontier = Math.Min(times[index + 1], now + approach);
-                    continue;
-                }
-                bool leftHit = left.Intersect(points[index], edge, stamp, duration, previous, now - previous, approach,
-                    radius, leftUsed, out double leftFrom, out double leftTo, out double leftEnd);
-                bool rightHit = right.Intersect(points[index], edge, stamp, duration, previous, now - previous, approach,
-                    radius, rightUsed, out double rightFrom, out double rightTo, out double rightEnd);
-                if (!leftHit && !rightHit) break;
-                bool? lastContributor = null;
-                if (leftHit && rightHit && rightFrom < leftFrom)
-                {
-                    Add(rightFrom, rightTo, true);
-                    Add(leftFrom, leftTo, false);
-                }
-                else
-                {
-                    if (leftHit) Add(leftFrom, leftTo, false);
-                    if (rightHit) Add(rightFrom, rightTo, true);
-                }
-                if (leftHit) leftUsed = leftEnd;
-                if (rightHit) rightUsed = rightEnd;
-                rightHand = lastContributor ?? rightHand;
-                if (frontier < times[index + 1]) break;
-
-                void Add(double from, double to, bool rightContributor)
-                {
-                    double cursor = (frontier - stamp) / duration;
-                    double fractionEpsilon = Math.Min(.05, .0001 / edge.magnitude);
-                    if (from > cursor + fractionEpsilon || to <= cursor) return;
-                    frontier = to >= 1 - fractionEpsilon && times[index + 1] <= now + approach
-                        ? times[index + 1] : stamp + to * duration;
-                    lastContributor = rightContributor;
-                }
-            }
-            return frontier;
+            if (index < firstLive || index > Consumed || Complete || struck[index]) return false;
+            struck[index] = true;
+            Consumed = Math.Min(Count, Math.Max(Consumed, index + 3));
+            while (firstLive < Count && struck[firstLive]) firstLive++;
+            return true;
         }
+
+        public void Start(HandSample hand, double seconds, double lead)
+        {
+            TryStrike(0);
+            // A single frame may contain both the head and the rest of a stroke.
+            Vector3 span = hand.Position - hand.Previous;
+            if (Complete || hand.DeltaSeconds <= 0 || hand.DeltaSeconds >= .1f || span.sqrMagnitude < 1e-12f) return;
+            float t = Mathf.Clamp01(Vector3.Dot(centers[0] - hand.Previous, span) / span.sqrMagnitude);
+            Vector3 point = hand.Previous + t * span;
+            Touch(new HandSample(true, point, point, 0), hand, seconds - (1 - t) * hand.DeltaSeconds, seconds, lead);
+        }
+
+        public void PlayUntil(double seconds)
+        {
+            while (!Complete && times[Consumed] <= seconds) TryStrike(Consumed);
+        }
+
+        // Resolve closest approaches in travel order so a fast stroke can
+        // cross several balls, but a single resting contact cannot cascade.
+        public bool Touch(HandSample previous, HandSample hand, double start, double end, double lead)
+        {
+            if (!hand.Tracked || Complete) return false;
+            bool sweep = previous.Tracked && hand.DeltaSeconds > 0 && hand.DeltaSeconds < .1f &&
+                end > start && end - start < .1;
+            Vector3 origin = sweep ? previous.Position : hand.Position;
+            Vector3 motion = hand.Position - origin;
+            float squared = motion.sqrMagnitude;
+            if (previous.Tracked && (hand.Position - previous.Position).sqrMagnitude < 1e-12f) return false;
+
+            int before = Consumed;
+            float after = 0;
+            while (!Complete && after < 1)
+            {
+                int best = -1;
+                float earliest = 1, nearest = float.PositiveInfinity;
+                for (int i = firstLive; i <= Consumed && times[i] <= end + lead; i++)
+                {
+                    if (struck[i]) continue;
+                    Vector3 delta = centers[i] - origin;
+                    float t = squared > 1e-12f ? Vector3.Dot(delta, motion) / squared : 1;
+                    if (t > 1)
+                    {
+                        // Contact at the leading edge of a sphere. Already
+                        // inside it? Wait for the center crossing, not jitter.
+                        if (delta.sqrMagnitude <= radiusSquared) continue;
+                        t = 1;
+                    }
+                    if (t <= after || t > earliest || times[i] > start + (end - start) * t + lead) continue;
+                    float distance = (delta - motion * t).sqrMagnitude;
+                    if (distance > radiusSquared || (t == earliest && distance >= nearest)) continue;
+                    best = i;
+                    earliest = t;
+                    nearest = distance;
+                }
+                if (best < 0) break;
+                TryStrike(best);
+                after = earliest;
+            }
+            return Consumed > before;
+        }
+
+        public bool Near(HandSample hand) => hand.Tracked && !Complete &&
+            (hand.Position - centers[Consumed]).sqrMagnitude <= radiusSquared;
     }
 }

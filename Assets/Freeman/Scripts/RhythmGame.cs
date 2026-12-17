@@ -497,7 +497,7 @@ namespace Freeman
 
         public AudioClip HitSoundFor(Beatmap.Note note, Judgement judgement)
         {
-            if (judgement != Judgement.Perfect && judgement != Judgement.Good) return null;
+            if (judgement != Judgement.Perfect && judgement != Judgement.Good && judgement != Judgement.HoldStart) return null;
             return note.Swing.HasValue ? flickHitSound : tapHitSound;
         }
 
@@ -506,7 +506,13 @@ namespace Freeman
             var clip = HitSoundFor(Map.Notes[index], judgement);
             if (!RecordingAutoplay && State == SessionState.Playing && clip && hitSoundVolume > 0)
                 hitAudioSource.PlayOneShot(clip, hitSoundVolume);
-            Feedback = judgement == Judgement.HoldComplete ? "HOLD COMPLETE" : judgement == Judgement.HoldBreak ? "HOLD BREAK" : judgement.ToString().ToUpperInvariant();
+            Feedback = judgement switch
+            {
+                Judgement.HoldStart => "HOLD",
+                Judgement.HoldComplete => "PERFECT",
+                Judgement.HoldBreak => "HOLD BREAK",
+                _ => judgement.ToString().ToUpperInvariant()
+            };
             feedbackUntil = Time.unscaledTime + .4f;
             double time = AutomaticHits ? Judge.JudgementSeconds : judging ? judgingSeconds : SongSeconds;
             stage.OnJudged(index, judgement, time);

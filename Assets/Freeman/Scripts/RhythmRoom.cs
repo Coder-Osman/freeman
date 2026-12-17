@@ -755,8 +755,8 @@ namespace Freeman
                 realityWeight == 0 ? "黑色网格" : realityWeight == 100 ? "现实透视" : "混合透视"),
             Setting.Brightness => ("亮度叠加", $"{realityWeight}%"),
             Setting.Prediction => ("点击预测时长", $"{TapPredictionSeconds(game.tapPredictionSeconds):0.00} 秒"),
-            Setting.Thickness => ("滑击判定厚度", $"{flickThicknessCentimetres} 厘米"),
-            Setting.HoldJudgement => ("长按判定厚度", $"{holdJudgementCentimetres} 厘米"),
+            Setting.Thickness => ("滑击与滑条厚度", $"{flickThicknessCentimetres} 厘米"),
+            Setting.HoldJudgement => ("原地长按厚度", $"{holdJudgementCentimetres} 厘米"),
             Setting.Angle => ("滑击方向容差", $"{flickAngleDegrees}°"),
             _ => throw new ArgumentOutOfRangeException(nameof(setting))
         };

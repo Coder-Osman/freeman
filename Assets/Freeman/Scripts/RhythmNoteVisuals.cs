@@ -138,7 +138,7 @@ namespace Freeman
                 if (!HasHeadResult)
                 {
                     HasHeadResult = true;
-                    Successful = judgement == Judgement.Perfect || judgement == Judgement.Good;
+                    Successful = judgement == Judgement.Perfect || judgement == Judgement.Good || judgement == Judgement.HoldStart;
                     HeadSeconds = songSeconds;
                 }
             }

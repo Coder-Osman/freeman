@@ -907,14 +907,14 @@ namespace Freeman.Tests
             for (int index = 0; index < 26; index++) { Tick(stick: Vector2.left); Tick(); }
             Assert.That(PlayerPrefs.GetInt(PredictionPreference), Is.Zero);
             Tick(stick: Vector2.down); Tick();
-            Assert.That(Shown(), Does.Contain("> 滑击判定厚度   25 厘米"));
+            Assert.That(Shown(), Does.Contain("> 滑击与滑条厚度   25 厘米"));
             Tick(stick: Vector2.right); Tick();
-            Assert.That(Shown(), Does.Contain("> 滑击判定厚度   26 厘米"));
+            Assert.That(Shown(), Does.Contain("> 滑击与滑条厚度   26 厘米"));
             Assert.That(PlayerPrefs.GetInt(FlickThicknessPreference), Is.EqualTo(26));
             Tick(stick: Vector2.down); Tick();
-            Assert.That(Shown(), Does.Contain("> 长按判定厚度   18 厘米"));
+            Assert.That(Shown(), Does.Contain("> 原地长按厚度   18 厘米"));
             Tick(stick: Vector2.right); Tick();
-            Assert.That(Shown(), Does.Contain("> 长按判定厚度   19 厘米"));
+            Assert.That(Shown(), Does.Contain("> 原地长按厚度   19 厘米"));
             Assert.That(PlayerPrefs.GetInt(HoldThicknessPreference), Is.EqualTo(19));
             Tick(stick: Vector2.down); Tick();
             Assert.That(Shown(), Does.Contain("> 滑击方向容差   60°"));
@@ -1483,15 +1483,16 @@ namespace Freeman.Tests
             var judge = game.Judge;
             int index = System.Array.FindIndex(map.Notes, note => !note.Swing.HasValue && note.Hold.Length == 2 &&
                 Vector3.Distance(map.WorldPosition(note, note.Beat, judge.Reach, judge.Stride),
-                    map.WorldPosition(note, note.EndBeat, judge.Reach, judge.Stride)) > .08f);
+                    map.WorldPosition(note, note.EndBeat, judge.Reach, judge.Stride)) > judge.FlickHitRadius);
             Assert.That(index, Is.GreaterThanOrEqualTo(0));
             var hold = map.Notes[index];
             Vector3 Point(double beat) => map.WorldPosition(hold, beat, judge.Reach, judge.Stride);
             var origin = Point(hold.Beat);
-            var halfway = Point((hold.Beat + hold.EndBeat) / 2);
+            var chain = judge.Path(index).Flicks;
+            var firstStep = chain.Center(1);
             double start = map.BeatToSeconds(hold.Beat), end = map.BeatToSeconds(hold.EndBeat);
             judge.Step(start, new HandSample(true, origin, origin, .02f, true), default);
-            judge.Step(start + .04, new HandSample(true, halfway, origin, .04f), default);
+            judge.Step(start + .04, new HandSample(true, firstStep, origin, .04f), default);
             judge.Step(end + .1, default, default);
             stage.Render(default, default, end + .1);
             Assert.AreEqual(NoteState.Holding, judge.States[index]);
@@ -1500,7 +1501,8 @@ namespace Freeman.Tests
             var bright = root.Find("Hold ribbon").GetComponent<LineRenderer>();
             Assert.That(root.Find("Covered ribbon"), Is.Null);
             Assert.That(bright.enabled, Is.True);
-            Assert.That(Vector3.Distance(bright.GetPosition(0), halfway - origin), Is.LessThan(.005f));
+            Assert.That(chain.Consumed, Is.EqualTo(4));
+            Assert.That(Vector3.Distance(bright.GetPosition(0), chain.Center(chain.Consumed) - origin), Is.LessThan(.005f));
             Assert.That(Vector3.Distance(root.Find("Hold cursor").localPosition, Point(hold.EndBeat) - origin), Is.LessThan(.005f));
         }
 

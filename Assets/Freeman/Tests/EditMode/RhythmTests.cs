@@ -94,9 +94,10 @@ namespace Freeman.Tests
             judge.Judged+=(index,result)=>events.Add((index,result,judge.JudgementSeconds));
             judge.StepAutoplay(.379); Assert.IsEmpty(events);
             judge.StepAutoplay(2); judge.StepAutoplay(2); judge.StepAutoplay(1);
-            CollectionAssert.AreEqual(new[]{(0,Judgement.Perfect,.38),(1,Judgement.Perfect,.38),
+            CollectionAssert.AreEqual(new[]{(0,Judgement.HoldStart,.38),(1,Judgement.Perfect,.38),
                 (0,Judgement.HoldComplete,.88),(2,Judgement.Perfect,.88)},events);
             Assert.AreEqual(3500,judge.Score); Assert.AreEqual(1,judge.HoldsCompleted);
+            Assert.IsTrue(judge.Path(0).Flicks.Complete);
             Assert.AreEqual(1,judge.HoldPerfect); Assert.AreEqual(1,judge.FlickPerfect); Assert.AreEqual(1,judge.TapPerfect);
             Assert.AreEqual(0,judge.HoldGood+judge.FlickGood+judge.TapGood);
             var manual=new RhythmJudge(map,.7f); manual.Step(2,Off,Off);
@@ -104,7 +105,7 @@ namespace Freeman.Tests
             Assert.AreEqual(1,manual.HoldMiss); Assert.AreEqual(1,manual.FlickMiss); Assert.AreEqual(1,manual.TapMiss);
         }
 
-        [Test] public void OuterWindowCountsFlickAsPerfectAndTapAndFlickHoldAsGood()
+        [Test] public void OuterWindowCountsFlickAsPerfectAndTapAsGoodButDoesNotAwardABrokenHold()
         {
             var map = Parse("[{\"t\":0,\"x\":0,\"y\":0},{\"t\":4,\"x\":0,\"y\":0,\"swing\":90},{\"t\":8,\"x\":0,\"y\":0,\"swing\":90,\"hold\":[{\"t\":12,\"x\":0,\"y\":0}]}]");
             var judge = new RhythmJudge(map, .7f);
@@ -120,11 +121,13 @@ namespace Freeman.Tests
             Assert.AreEqual(1, judge.TapGood);
             Assert.AreEqual(1, judge.FlickPerfect);
             Assert.Zero(judge.FlickGood);
-            Assert.AreEqual(1, judge.HoldGood);
+            Assert.Zero(judge.HoldGood);
             Assert.AreEqual(1, judge.HoldsBroken);
-            Assert.Zero(judge.HoldMiss);
+            Assert.AreEqual(1, judge.HoldMiss);
+            Assert.AreEqual(1, judge.Misses);
             Assert.AreEqual(1, judge.Perfect);
-            Assert.AreEqual(2, judge.Good);
+            Assert.AreEqual(1, judge.Good);
+            Assert.AreEqual(1600, judge.Score);
         }
 
         [Test] public void RealStandardRetainsAllNotesHoldsAndCrossHandAssignment()
@@ -400,7 +403,7 @@ namespace Freeman.Tests
         [TestCase(-.066, 600, 1000, 0)] [TestCase(.066, 600, 1000, 0)]
         [TestCase(-.065, 1000, 1000, 0)] [TestCase(.065, 1000, 1000, 0)]
         [TestCase(-.101, 0, 0, 1)] [TestCase(.101, 0, 0, 1)]
-        public void NoteHeadTimingBoundaries(double offset, int tapOrHoldScore, int flickScore, int expectedMisses)
+        public void NoteHeadTimingBoundaries(double offset, int tapScore, int flickScore, int expectedMisses)
         {
             foreach (string extra in new[] { "", ",\"swing\":0", ",\"hold\":[{\"t\":4,\"x\":0,\"y\":0}]" })
             {
@@ -411,7 +414,9 @@ namespace Freeman.Tests
                 var hand = new HandSample(true, target, target - Vector3.up * .03f, .02f);
                 judge.Step(beatTime + offset, hand, Off);
                 judge.Step(beatTime + .101, Off, Off);
-                Assert.AreEqual(map.Notes[0].Swing.HasValue ? flickScore : tapOrHoldScore, judge.Score, extra);
+                bool hold = map.Notes[0].Hold.Length > 1;
+                Assert.AreEqual(hold ? 0 : map.Notes[0].Swing.HasValue ? flickScore : tapScore, judge.Score, extra);
+                if (hold) Assert.AreEqual(expectedMisses == 0 ? NoteState.Holding : NoteState.Miss, judge.States[0]);
                 Assert.AreEqual(expectedMisses, judge.Misses, extra);
             }
         }
@@ -536,6 +541,126 @@ namespace Freeman.Tests
             Assert.AreEqual(2000,j.Score); Assert.AreEqual(2,j.Combo);
         }
 
+        [Test] public void HoldFlicksCarrySpacingAroundCornersAndIncludeTheExactTail()
+        {
+            var corner = Vector3.right * .07f;
+            var tail = corner + Vector3.up * .06f;
+            var chain = new HoldFlicks(new[] { Vector3.zero, corner, corner, tail }, new[] { 0d, .2, .8, 1d }, .13, .24f);
+            Assert.That(chain.Count, Is.EqualTo(5));
+            Assert.That(chain.Center(0), Is.EqualTo(Vector3.zero));
+            Assert.That(Vector3.Distance(chain.Center(1), Vector3.right * .04f), Is.LessThan(1e-6f));
+            Assert.That(Vector3.Distance(chain.Center(2), corner + Vector3.up * .01f), Is.LessThan(1e-6f));
+            Assert.That(Vector3.Distance(chain.Center(3), corner + Vector3.up * .05f), Is.LessThan(1e-6f));
+            Assert.That(chain.Center(4), Is.EqualTo(tail));
+        }
+
+        [Test] public void OnlyLiveConsumedFlicksAndTheFirstUnconsumedOneCanStrike()
+        {
+            var chain = new HoldFlicks(new[] { Vector3.zero, Vector3.right * .36f }, new[] { 0d, 1d }, .36, .24f);
+            Assert.AreEqual(10, chain.Count);
+            Assert.IsFalse(chain.TryStrike(1));
+            Assert.IsTrue(chain.TryStrike(0));
+            Assert.AreEqual(3, chain.Consumed);
+            Assert.IsFalse(chain.TryStrike(0));
+            Assert.IsTrue(chain.Struck(0));
+            Assert.IsFalse(chain.Struck(1));
+            Assert.IsFalse(chain.TryStrike(4));
+            Assert.IsTrue(chain.TryStrike(2));
+            Assert.AreEqual(5, chain.Consumed);
+            Assert.IsTrue(chain.TryStrike(1)); // Earlier contact cannot retract or add to the prefix.
+            Assert.AreEqual(5, chain.Consumed);
+            Assert.IsFalse(chain.TryStrike(2));
+            Assert.IsTrue(chain.TryStrike(5));
+            Assert.AreEqual(8, chain.Consumed);
+            Assert.IsFalse(chain.TryStrike(9));
+            Assert.IsTrue(chain.TryStrike(8));
+            Assert.AreEqual(10, chain.Consumed);
+            Assert.IsTrue(chain.Complete);
+            Assert.IsFalse(chain.Struck(9));
+        }
+
+        [TestCase(.12f)] [TestCase(.25f)] [TestCase(.5f)]
+        public void HoldFlickSpacingAndContactUseTheConfiguredFlickRadius(float radius)
+        {
+            var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f, flickHitRadius: radius, holdJudgementRadius: .05f, approachSeconds: 1);
+            var chain = judge.Path(0).Flicks;
+            Assert.That(chain.Count, Is.EqualTo(1 + Math.Ceiling(judge.Path(0).Length * 6 / radius)));
+            Assert.That(Vector3.Distance(chain.Center(0), chain.Center(1)), Is.EqualTo(radius / 6).Within(1e-5f));
+            double time = map.BeatToSeconds(0);
+            judge.Step(time, At(chain.Center(0) + Vector3.up * (radius + .001f), false), Off);
+            Assert.AreEqual(0, chain.Consumed);
+            var touch = At(chain.Center(0) + Vector3.up * (radius - .001f), false);
+            judge.Step(time + .01, touch, Off);
+            judge.Step(time + .02, touch, Off);
+            Assert.AreEqual(3, chain.Consumed);
+            Assert.AreEqual(0, judge.Perfect);
+            Assert.AreEqual(0, judge.Score);
+        }
+
+        [Test] public void LateTouchThenCompleteGrantsExactlyOnePerfectAndNoIntermediateScore()
+        {
+            var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f, approachSeconds: 1);
+            var chain = judge.Path(0).Flicks;
+            double time = map.BeatToSeconds(0) + .09;
+            judge.Step(time, At(chain.Center(0), false), Off);
+            Assert.AreEqual(3, chain.Consumed);
+            Assert.Zero(judge.HoldPerfect + judge.HoldGood + judge.HoldMiss);
+            Assert.Zero(judge.Score);
+            judge.Step(time + .01, Off, At(chain.Center(2), false));
+            Assert.AreEqual(5, chain.Consumed);
+            judge.Step(time + .02, Off, At(chain.Center(chain.Count - 1), false));
+            Assert.IsTrue(chain.Complete);
+            Assert.AreEqual(1, judge.HoldPerfect);
+            Assert.AreEqual(1, judge.Perfect);
+            Assert.AreEqual(1, judge.Combo);
+            Assert.AreEqual(0, judge.Good);
+            Assert.AreEqual(1500, judge.Score);
+            Assert.IsTrue(judge.LastContactWasRight(0));
+        }
+
+        [Test] public void SingleRemainingFlickStaysVisibleAndIncompleteUntilContact()
+        {
+            var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f, approachSeconds: 2);
+            var chain = judge.Path(0).Flicks;
+            double time = map.BeatToSeconds(0);
+            for (int i = 0; i <= chain.Count - 4; i++)
+                judge.Step(time + i * .01, At(chain.Center(i), false), Off);
+            Assert.AreEqual(chain.Count - 1, chain.Consumed);
+            Assert.Less(judge.HoldFrontier(0), judge.Path(0).End);
+            Assert.Zero(judge.Perfect);
+            judge.Step(time + chain.Count * .01, Off, At(chain.Center(chain.Count - 1), false));
+            Assert.IsTrue(chain.Complete);
+            Assert.AreEqual(1, judge.HoldPerfect);
+        }
+
+        [Test] public void FastStrokeCanCrossHeadAndTailInOneTrackedFrame()
+        {
+            var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f, approachSeconds: 2);
+            var chain = judge.Path(0).Flicks;
+            var head = chain.Center(0);
+            var tail = chain.Center(chain.Count - 1);
+            judge.Step(map.BeatToSeconds(0), new HandSample(true, tail, head - (tail - head) * .25f, .02f), Off);
+            Assert.IsTrue(chain.Complete);
+            Assert.AreEqual(1, judge.HoldPerfect);
+            Assert.AreEqual(1500, judge.Score);
+        }
+
+        [Test] public void ShortMovingHoldCanFinishInTheFirstThreeFlicks()
+        {
+            var map = Single(",\"hold\":[{\"t\":4,\"x\":2,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f);
+            var chain = judge.Path(0).Flicks;
+            Assert.That(chain.Count, Is.InRange(2, 3));
+            judge.Step(map.BeatToSeconds(0), At(chain.Center(0), false), Off);
+            Assert.IsTrue(chain.Complete);
+            Assert.AreEqual(1, judge.HoldPerfect);
+            Assert.AreEqual(1, judge.HoldsCompleted);
+        }
+
         [Test] public void HoldMustBeFollowedAndAwardsCompletionOnce()
         {
             var m = Single(",\"hold\":[{\"t\":1,\"x\":0,\"y\":30}]"); var j = new RhythmJudge(m,.7f);
@@ -543,8 +668,8 @@ namespace Freeman.Tests
             Assert.AreEqual(1,j.HoldsCompleted); Assert.AreEqual(1500,j.Score); Assert.AreEqual(0,j.HoldsBroken);
         }
 
-        [TestCase(.75, false)] [TestCase(.99, false)] [TestCase(1, true)]
-        public void SliderScoresExactlyTheForwardLengthAndCompletesImmediately(double fraction, bool complete)
+        [TestCase(.75, false)] [TestCase(.99, true)] [TestCase(1, true)]
+        public void SliderCompletesWhenTheFinalGroupCoversTheTail(double fraction, bool complete)
         {
             var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
             var judge = new RhythmJudge(map, .7f, approachSeconds: 1);
@@ -588,7 +713,7 @@ namespace Freeman.Tests
         [Test] public void HandSwitchTrackingLossAndResumeDoNotFillGaps()
         {
             var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
-            var judge = new RhythmJudge(map, .7f, approachSeconds: 1);
+            var judge = new RhythmJudge(map, .7f, flickHitRadius: .05f, approachSeconds: 1);
             double start = map.BeatToSeconds(0);
             Vector3 Point(double ratio) => map.WorldPosition(map.Notes[0], 4 * ratio, .7f);
             judge.Step(start, At(Point(0)), Off);
@@ -606,12 +731,12 @@ namespace Freeman.Tests
         [Test] public void SkippedSliderSectionMustBeTracedBeforeTheTail()
         {
             var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
-            var judge = new RhythmJudge(map, .7f, approachSeconds: 1);
+            var judge = new RhythmJudge(map, .7f, flickHitRadius: .05f, approachSeconds: 1);
             double start = map.BeatToSeconds(0);
             Vector3 Point(double ratio) => map.WorldPosition(map.Notes[0], 4 * ratio, .7f);
             judge.Step(start, At(Point(0)), Off);
             judge.Step(start + .01, At(Point(.20)), Off);
-            judge.Step(start + .02, Off, At(Point(.25)));
+            judge.Step(start + .02, Off, At(Point(.75)));
             judge.Step(start + .03, Off, At(Point(1)));
             Assert.Zero(judge.HoldsCompleted);
             Assert.AreEqual(NoteState.Holding, judge.States[0]);
@@ -707,7 +832,7 @@ namespace Freeman.Tests
             judge.Step(tailTime, Off, At(target, false));
             Assert.IsEmpty(events);
             judge.Step(beatTime + .055, Off, Off);
-            CollectionAssert.AreEqual(new[] { (Judgement.Perfect, beatTime - .05, false), (Judgement.HoldComplete, tailTime, true) }, events);
+            CollectionAssert.AreEqual(new[] { (Judgement.HoldStart, beatTime - .05, false), (Judgement.HoldComplete, tailTime, true) }, events);
             Assert.AreEqual(1500, judge.Score);
             Assert.AreEqual(NoteState.Hit, judge.States[0]);
         }

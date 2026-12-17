@@ -216,7 +216,7 @@ namespace Freeman
         public bool OnJudged(int index, Judgement judgement, double seconds, bool? rightHand = null, double? completionBeat = null)
         {
             if (disposed || index < 0 || index >= events.Length) return false;
-            bool head = judgement == Judgement.Perfect || judgement == Judgement.Good || judgement == Judgement.Miss;
+            bool head = judgement == Judgement.HoldStart || judgement == Judgement.Perfect || judgement == Judgement.Good || judgement == Judgement.Miss;
             bool complete = judgement == Judgement.HoldComplete;
             if ((head && (events[index] & HeadResolved) != 0) || (!head && (events[index] & HoldResolved) != 0))
             { DuplicateEvents++; return false; }
@@ -224,7 +224,7 @@ namespace Freeman
             else if (complete || judgement == Judgement.HoldBreak) events[index] |= HoldResolved;
             if (judgement == Judgement.Miss || judgement == Judgement.HoldBreak) return false;
             if (complete && ((events[index] & HeadSuccess) == 0 || map.Notes[index].Hold.Length < 2)) return false;
-            if (judgement != Judgement.Perfect && judgement != Judgement.Good && !complete) return false;
+            if (!head && !complete) return false;
             if (head) events[index] |= HeadSuccess;
             Advance(seconds); // Old particles first; new particles begin at age zero exactly once.
             var request = BuildRequest(map, index, judgement, seconds, reach, stageRoot, tapColor, flickColor, stride, rightHand, completionBeat);

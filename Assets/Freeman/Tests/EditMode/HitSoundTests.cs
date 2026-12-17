@@ -47,7 +47,10 @@ namespace Freeman.Tests
             var map = Beatmap.Parse(game.songMetadata.text, game.beatmapJson.text);
             Assert.IsTrue(map.Notes.Any(note => note.Hold.Length > 1 && note.Swing.HasValue));
             foreach (var note in map.Notes)
-                Assert.AreSame(note.Swing.HasValue ? game.flickHitSound : game.tapHitSound, game.HitSoundFor(note, judgement));
+            {
+                var head = note.Hold.Length > 1 ? Judgement.HoldStart : judgement;
+                Assert.AreSame(note.Swing.HasValue ? game.flickHitSound : game.tapHitSound, game.HitSoundFor(note, head));
+            }
         }
 
         [TestCase(Judgement.Miss)]

@@ -112,29 +112,23 @@ namespace Freeman.Tests
             Assert.AreEqual(chartRight, haptics.Calls[1].right);
         }
 
-        [Test] public void DeferredHeadOnlyTriggersFeedbackForTheWinningHand()
+        [Test] public void EarlyMovingHoldHeadCannotBeTriggeredAgainByTheOtherHand()
         {
             var note = map.Notes[0];
             var judge = new RhythmJudge(map, .7f);
             double beatTime = map.BeatToSeconds(note.Beat);
-            double frameTime = beatTime - .045;
             var position = map.WorldPosition(note, note.Beat, .7f);
-            var hand = new HandSample(true, position, position, .02f, true);
-            judge.Judged += (index, result) => feedback.OnJudged(index, result, frameTime, judge.LastContactWasRight(index));
-
-            judge.Step(frameTime, hand, default);
-            frameTime = beatTime - .005;
-            judge.Step(frameTime, default, hand);
+            var hand = new HandSample(true, position, position, .02f);
+            judge.Judged += (index, result) => feedback.OnJudged(index, result, judge.JudgementSeconds, judge.LastContactWasRight(index));
+            judge.Step(beatTime - .045, hand, default);
             feedback.FlushHaptics();
-            Assert.AreEqual(0, feedback.HeadBursts);
-            Assert.IsEmpty(haptics.Calls);
-
-            frameTime = beatTime + .006;
-            judge.Step(frameTime, default, default);
+            Assert.AreEqual(1, haptics.Calls.Count);
+            Assert.IsFalse(haptics.Calls[0].right);
+            judge.Step(beatTime, default, hand);
             feedback.FlushHaptics();
             Assert.AreEqual(1, feedback.HeadBursts);
             Assert.AreEqual(1, haptics.Calls.Count);
-            Assert.IsTrue(haptics.Calls[0].right);
+            Assert.Zero(judge.HoldPerfect);
         }
 
         [Test] public void HoldSustainFollowsLiveContactAndPreservesHeadAndTailImpulses()
@@ -153,11 +147,8 @@ namespace Freeman.Tests
                 feedback.FlushHaptics(seconds, judge.LeftOnHold, judge.RightOnHold);
             }
 
-            Follow(-.05, true, false, true);
             Follow(0, true, false);
-            Assert.IsEmpty(haptics.Calls);
-            Follow(.051, true, false);
-            Follow(.07, true, false);
+            Follow(.02, true, false);
             CollectionAssert.AreEqual(new[] { (false, .60f, .035f) }, haptics.Calls);
 
             Follow(.09, true, false);
