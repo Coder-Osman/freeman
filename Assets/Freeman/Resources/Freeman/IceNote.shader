@@ -51,16 +51,21 @@ Shader "Freeman/Pure Ice"
                 half3 rgb = input.color.rgb;
                 half alpha = input.color.a * _BaseColor.a;
                 half d = saturate((_Ice.x - 1.1) * .25);
-                half charge = pow(1.0h - d, 6.0h);
-                // Ease in the outer white edge. Keep the final closure and misses unchanged.
-                half entry = smoothstep(.08h, .65h, d);
+                half progress = 1.0h - d;
+                half charge = pow(progress, 6.0h);
+                // Ease in below the linear ramp. Match the slope at 92% and
+                // settle with zero slope at contact, including late hits.
+                half finish = saturate((progress - .92h) / .08h);
+                half rim = .5h * progress * progress * (1.0h + progress)
+                    + .2h * finish * finish * (1.0h - finish);
                 half white = _Ice.y * lerp(.94h, .90h, _BaseColor.a);
                 if (input.uv.y > 1.5)
                 {
-                    // The closing rim is independent of the body's depth and specular response.
-                    alpha *= _BaseColor.a * (.57h + .43h * charge);
+                    // Square the display-space gain once for linear blending.
+                    // Respect a shortened entry window after seeking or restarting.
+                    half rail = min(rim, _BaseColor.a);
+                    alpha = input.color.a * rail * rail;
                     if (input.uv.y > 2.5) alpha *= .32h; // Soft shoulders only.
-                    else alpha *= 1.0h - .45h * entry;
                 }
                 else if (input.uv.y > .5)
                 {
@@ -85,7 +90,7 @@ Shader "Freeman/Pure Ice"
                         rgb += .13h * grazing * grazing + .17h * pow(key, 12.0h);
                     }
                     // The bright bevel beneath this line shows through an alpha-only fade.
-                    if (input.uv.y < -.5) rgb *= 1.0h - .32h * entry;
+                    if (input.uv.y < -.5) rgb *= lerp(.68h, 1.0h, rim);
                 }
                 // Keep the whole successful hit, including the halo, white as it fades.
                 rgb = lerp(rgb, half3(1,1,1), white);
