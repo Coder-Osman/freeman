@@ -84,6 +84,19 @@ namespace Freeman
                 || (index + 1 < Notes.Length && Notes[index + 1].Beat == beat);
         }
 
+        // A Tap or Flick can sit between two Hold heads at the same beat.
+        // Check the entire group once at stage creation, ignoring overlapping tails.
+        internal bool IsPairedHold(int index)
+        {
+            var note = Notes[index];
+            if (note.Hold.Length < 2) return false;
+            for (int i = index - 1; i >= 0 && Notes[i].Beat == note.Beat; i--)
+                if (Notes[i].Hold.Length > 1) return true;
+            for (int i = index + 1; i < Notes.Length && Notes[i].Beat == note.Beat; i++)
+                if (Notes[i].Hold.Length > 1) return true;
+            return false;
+        }
+
         public double BeatToSeconds(double beat) => OffsetSeconds + beat * 60 / Bpm;
         public double SecondsToBeat(double seconds) => (seconds - OffsetSeconds) * Bpm / 60;
 

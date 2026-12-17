@@ -21,6 +21,26 @@ namespace Freeman.Tests
             Assert.IsFalse(Map().IsChordHead(0));
         }
 
+        [Test] public void GoldRibbonsRequireTwoHoldHeadsAtTheSameBeat()
+        {
+            var map = Beatmap.Parse(@"{'bpm':120,'offset':0}",
+                @"{'ar':700,'notes':[
+                    {'t':1,'x':0,'y':0,'hold':[{'t':3,'x':0,'y':10}]},
+                    {'t':1,'x':10,'y':0},
+                    {'t':2,'x':10,'y':0,'hold':[{'t':4,'x':0,'y':0}]},
+                    {'t':2,'x':0,'y':0,'swing':90},
+                    {'t':3,'x':10,'y':0,'hold':[{'t':4,'x':10,'y':0}]},
+                    {'t':4,'x':-10,'y':0,'hold':[{'t':5,'x':0,'y':0}]},
+                    {'t':4,'x':0,'y':0},
+                    {'t':4,'x':10,'y':0,'swing':90,'hold':[{'t':6,'x':10,'y':10}]}
+                ]}");
+            for (int i = 0; i < map.Notes.Length; i++)
+            {
+                Assert.AreEqual(i != 4, map.IsChordHead(i), $"Head {i}");
+                Assert.AreEqual(i == 5 || i == 7, map.IsPairedHold(i), $"Ribbon {i}");
+            }
+        }
+
         [TestCase(false, false)] [TestCase(false, true)]
         [TestCase(true, false)] [TestCase(true, true)]
         public void IceMeshHasCompleteNonDegenerateTriangles(bool flick, bool rail)
