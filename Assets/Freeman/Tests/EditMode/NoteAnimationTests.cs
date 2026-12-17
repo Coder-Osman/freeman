@@ -35,6 +35,29 @@ namespace Freeman.Tests
             Assert.AreEqual(1f, mesh.UV[mesh.UV.Count - 1].x);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BothBevelsShareTheGlassRampAndTheClosingRailIsIndependent(bool flick)
+        {
+            var rail = new IceNoteGeometry(flick, true);
+            Assert.IsTrue(rail.UV.TrueForAll(uv => uv.y == 2 || uv.y == 3));
+            var body = new IceNoteGeometry(flick, false);
+            // UV.x == 1 marks the seam of each complete band, excluding
+            // the arrow, centre marks and individual crystal flecks.
+            bool outer = false, inner = false, middle = false;
+            for (int i = 0; i < body.Points.Count; ++i)
+            {
+                if (body.UV[i].x != 1 || body.UV[i].y == 1) continue;
+                var p = body.Points[i];
+                if (p.y < .60f) continue;
+                Assert.AreEqual(-1, body.UV[i].y);
+                if (p.z > -.117f) middle = true;
+                else if (p.y > (flick ? 1f : .86f)) outer = true;
+                else inner = true;
+            }
+            Assert.IsTrue(outer && middle && inner);
+        }
+
         [TestCase(false, .078f)] [TestCase(true, .065f)]
         public void PureResizesOnlyTapAndClosesOnItsVisibleEdge(bool flick, float display)
         {
