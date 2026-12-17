@@ -29,6 +29,9 @@ namespace Freeman
             cover.rectTransform.sizeDelta = new Vector2(322, 322);
             cover.raycastTarget = false;
             title = Label("Title", "", 16, 158, 318, 42, Ink, true);
+            title.resizeTextForBestFit = true;
+            title.resizeTextMaxSize = 42;
+            title.resizeTextMinSize = 24;
             metadata = Label("Details", "", -72, 98, 498, 24, Muted, true);
             difficulty = Label("Difficulty", "", 16, 28, 318, 28, Ink, true);
             for (int i = 0; i < 4; i++)

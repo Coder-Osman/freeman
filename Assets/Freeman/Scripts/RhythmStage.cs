@@ -173,9 +173,13 @@ namespace Freeman
             resultHoldStatus = MakeResultText("Hold path summary", resultsRect, 0, -258, 900, 23, new Color(.83f,.86f,.92f));
             var resultActions = MakeResultText("Result actions", resultsRect, 0, -320, 900, 22, new Color(.68f,.78f,.88f));
             resultActions.text = game.UsesRoom ? "A AT START MARK: REPLAY     /     B: SONG SELECT" : "ENTER / A: REPLAY";
+            // Built-in songs also have CJK titles in the HUD, pause and results views.
+            var songFont = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
+            title.font = resultSong.font = songFont;
+            resultSong.supportRichText = title.supportRichText = false;
             if (game.AutoPlaying || game.Map.AudioEnd.HasValue)
             {
-                var font = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
+                var font = songFont;
                 title.font = resultSong.font = resultActions.font = hint.font = message.font = font;
                 resultActions.text = game.AutoPlaying ? "A  再播一次        B  返回选曲" : "A 重试    /    B 返回工坊";
                 if (game.AutoPlaying)

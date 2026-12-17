@@ -33,6 +33,7 @@ namespace Freeman
         internal const float PreviewVolume = .55f;
         const long MaxFileSize = 128L * 1024 * 1024;
         readonly RhythmGame game;
+        readonly Func<string, string> musicTitle;
         internal readonly RhythmRoomArea Area;
         readonly WorkshopLibrary library;
         readonly WorkshopPanel panel;
@@ -67,9 +68,10 @@ namespace Freeman
         public bool CanLeave => !busy && !saveFailed;
 
         public RhythmWorkshop(RhythmGame game, RhythmRoomArea area, Func<Beatmap, AudioClip, bool> test,
-            WorkshopLibrary library = null, float initialRadius = .7f)
+            WorkshopLibrary library = null, float initialRadius = .7f, Func<string, string> musicTitle = null)
         {
             this.game = game;
+            this.musicTitle = musicTitle;
             Area = area;
             this.test = test;
             this.library = library ?? new WorkshopLibrary(Path.Combine(Application.persistentDataPath, "Workshop"));
@@ -692,7 +694,7 @@ namespace Freeman
                 importFolder = library.NewFolder();
                 string name = "audio" + Path.GetExtension(source).ToLowerInvariant();
                 File.Copy(source, Path.Combine(importFolder, name));
-                LoadAudio(importFolder, NewSong(SafeTitle(Path.GetFileNameWithoutExtension(source)), name), true);
+                LoadAudio(importFolder, NewSong(ImportedTitle(source), name), true);
 #else
                 message = "请在 PICO 或 Unity 编辑器里导入本地音乐";
 #endif
@@ -723,7 +725,7 @@ namespace Freeman
             else if (result.status == "exported") message = "已导出 JSON，音乐单独保留";
             else if (result.status == "transfer") message = "文件读写失败，请检查权限和文件大小";
             else if (result.status == "ok")
-                LoadAudio(importFolder, NewSong(SafeTitle(Path.GetFileNameWithoutExtension(result.name)), result.audio), true);
+                LoadAudio(importFolder, NewSong(ImportedTitle(result.name), result.audio), true);
             else
             {
                 message = result.status switch
@@ -756,6 +758,12 @@ namespace Freeman
                 message = "无法打开本地谱面";
                 Debug.LogWarning(error.Message);
             }
+        }
+
+        string ImportedTitle(string file)
+        {
+            var stem = Path.GetFileNameWithoutExtension(file);
+            return SafeTitle(musicTitle?.Invoke(stem) ?? stem);
         }
 
         static string SafeTitle(string raw)
