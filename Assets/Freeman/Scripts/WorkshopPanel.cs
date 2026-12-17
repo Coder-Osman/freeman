@@ -162,7 +162,6 @@ namespace Freeman
             Fill(root, "Status divider", 0, -201, 876, 2, Divider);
             status = Label(root, "Status", -438, -229, 668, 42, 21, Ink);
             Label(editor, "Shortcuts", 227, -229, 211, 42, 19, Subtle, TextAnchor.MiddleRight).text = "X 试听    Y 显隐";
-            Label(welcome, "Recall", 227, -229, 211, 42, 19, Subtle, TextAnchor.MiddleRight).text = "按下左摇杆召回窗口";
             editor.gameObject.SetActive(false);
 
             pointer = Glyph(root, Icon.Disc, 0, 0, 10, Ink);
@@ -194,8 +193,8 @@ namespace Freeman
         public void AddWelcome(Action import, Action open, Action exit, string homeHint)
         {
             Add(welcome, Icon.Home, homeHint, 402, 198, 78, 56, 35, exit);
-            Add(welcome, Icon.Import, "导入本地音乐", -132, 17, 211, 161, 87, import, primary: true);
-            Add(welcome, Icon.Library, "打开上次保存的谱面", 132, 17, 211, 161, 77, open, tint: Accent);
+            Add(welcome, Icon.Import, null, -132, 17, 211, 161, 87, import, primary: true);
+            Add(welcome, Icon.Library, null, 132, 17, 211, 161, 77, open, tint: Accent);
             Label(welcome, "Import caption", -238, -104, 212, 44, 25, Ink, TextAnchor.MiddleCenter).text = "导入音乐";
             Label(welcome, "Library caption", 26, -104, 212, 44, 25, Ink, TextAnchor.MiddleCenter).text = "打开谱面";
         }
@@ -255,7 +254,7 @@ namespace Freeman
 
         public void AddSpeed(Action change)
         {
-            var button = Add(editor, Icon.Play, "切换试听倍速，跟随录制固定为 1 倍", 300, -2, 96, 56, 1, change);
+            var button = Add(editor, Icon.Play, null, 300, -2, 96, 56, 1, change);
             button.Tile.name = "Speed";
             button.Glyph.enabled = false;
             speedLabel = Label(button.Tile.rectTransform, "Playback speed", -48, 0, 96, 48, 24, Accent, TextAnchor.MiddleCenter);
@@ -414,7 +413,7 @@ namespace Freeman
             Hover(null, false);
         }
 
-        void Hover(Button button, bool header, string timelineHint = null)
+        void Hover(Button button, bool header)
         {
             if (hovered != button)
             {
@@ -423,9 +422,10 @@ namespace Freeman
                 RefreshButtons();
             }
             handle.color = header ? Accent : Unplayed;
-            hint = timelineHint ?? (header ? "按住左扳机拖动窗口，推拉左摇杆调整远近" :
-                button == null || button == pressed ? null :
-                button.Icon == Icon.Play && button.Selected?.Invoke() == true ? "暂停试听" : button.Hint);
+            // Give unlabeled icons a name on hover. The rest of the panel
+            // already displays its value, caption or drag feedback.
+            hint = button == null || button == pressed || button.Caption || button.Hint == null ? null :
+                button.Icon == Icon.Play && button.Selected?.Invoke() == true ? "暂停试听" : button.Hint;
             status.text = hint ?? feedback;
             status.color = hint == null ? Ink : Accent;
         }
@@ -489,12 +489,7 @@ namespace Freeman
                 Mathf.Abs(local.y - TimelineY) <= TimelineHeight / 2 + 7;
             bool onRuler = canSeek && Ruler.Contains(local);
             bool onWave = canSeek && Timeline.Contains(local);
-            string timelineHint = drag == Drag.Wave ? "向左正放，向右倒放，拖得越快播放越快" :
-                drag == Drag.WavePress ? "左右拖动波形试听，松开定位" :
-                drag == Drag.Time ? "向右正放，向左倒放，松开定位" :
-                onStamp || onLine || onRuler ? "拖动刻度尺或金色指针变速试听" :
-                onWave ? "轻点跳转，按住左扳机拖动试听" : null;
-            Hover(over, header, timelineHint);
+            Hover(over, header);
             if (left.Pressed && header)
             {
                 drag = Drag.Window;

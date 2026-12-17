@@ -727,6 +727,7 @@ namespace Freeman.Tests
                 room.UpdateWorkshop(default, press, false, false, Vector2.zero, false, false);
                 Assert.That(project.notes.Count, Is.EqualTo(1));
                 Assert.That(project.notes[0].kind, Is.EqualTo(NoteKind.Flick));
+                Assert.That(root.Find("Status").GetComponent<Text>().text, Is.Empty);
                 var cursor = GameObject.Find("Workshop right placement cursor").GetComponent<LineRenderer>();
                 Assert.That(cursor.positionCount, Is.EqualTo(RhythmNoteVisuals.Outline(true).Length));
                 Assert.That(project.notes[0].time, Is.EqualTo(1).Within(.001));

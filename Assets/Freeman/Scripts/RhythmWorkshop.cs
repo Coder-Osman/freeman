@@ -63,7 +63,7 @@ namespace Freeman
         bool busy, picking, visible = true, controlsVisible = true, playing, dirty = true, saveFailed;
         Coroutine load, waveform;
         UnityWebRequest request;
-        string message = "支持 MP3、WAV 和 OGG，谱面自动保存在头显中";
+        string message = "";
         public bool ExitRequested { get; private set; }
         public bool CanLeave => !busy && !saveFailed;
 
@@ -121,18 +121,18 @@ namespace Freeman
             panel.AddTransport(Icon.Back, "后退 0.01 秒", -401, () => Seek(time - Frame));
             panel.AddTransport(Icon.Play, "试听", -312, TogglePlay, () => playing);
             panel.AddTransport(Icon.Forward, "前进 0.01 秒", -223, () => Seek(time + Frame));
-            panel.AddTransport(Icon.TrimStart, "把当前时间设为裁剪起点", -119, () => SetTrim(true));
-            panel.AddTransport(Icon.TrimEnd, "把当前时间设为裁剪终点", 201, () => SetTrim(false));
+            panel.AddTransport(Icon.TrimStart, "设为裁剪起点", -119, () => SetTrim(true));
+            panel.AddTransport(Icon.TrimEnd, "设为裁剪终点", 201, () => SetTrim(false));
             panel.AddSpeed(CycleSpeed);
-            panel.AddTransport(Icon.Zoom, "缩放时间轴    全曲 / 30 秒 / 5 秒", 402, Zoom);
+            panel.AddTransport(Icon.Zoom, "缩放时间轴", 402, Zoom);
 
             var notes = WorkshopPanel.Section.Notes;
-            AddMode(Icon.Tap, "点击音符  ·  右扳机放置", notes, 0, Tool.Tap);
-            AddMode(Icon.Flick, "滑击音符  ·  右扳机放置", notes, 1, Tool.Flick);
-            AddMode(Icon.Hold, "长条音符  ·  依次放置起点和终点", notes, 2, Tool.Hold);
+            AddMode(Icon.Tap, "点击音符", notes, 0, Tool.Tap);
+            AddMode(Icon.Flick, "滑击音符", notes, 1, Tool.Flick);
+            AddMode(Icon.Hold, "长条音符", notes, 2, Tool.Hold);
             AddMode(Icon.Select, "选中音符", notes, 3, Tool.Select);
             AddMode(Icon.Move, "移动音符", notes, 4, Tool.Move);
-            panel.AddTool(Icon.Facing, "查看当前球心的距离和方向", notes, 5, LocateCenter);
+            panel.AddTool(Icon.Facing, "定位球心", notes, 5, LocateCenter);
             AddMode(Icon.Strike, "设置滑击的打击方向", notes, 6, Tool.Strike);
             panel.AddTool(Icon.Jump, "跳到选中音符的时间", notes, 7, () => { if (selected != null) Seek(selected.time); });
             panel.AddTool(Icon.Retime, "将选中的音符移到此时", notes, 8, Retiming);
@@ -146,7 +146,7 @@ namespace Freeman
             AddMode(Icon.AttachFlick, "在长条上附加滑击", path, 4, Tool.AttachFlick);
             panel.AddTool(Icon.HoldEnd, "设置长条终点时间", path, 5, RetimeHoldEnd);
             panel.AddTool(Icon.DeletePoint, "删除轨迹点", path, 6, RemovePoint);
-            panel.AddTool(Icon.Cancel, "取消当前操作", path, 7, () => { Choose(Tool.Select); message = "已取消当前操作"; });
+            panel.AddTool(Icon.Cancel, "取消当前操作", path, 7, () => Choose(Tool.Select));
 
             var projectTools = WorkshopPanel.Section.Project;
             panel.AddTool(Icon.Previous, "上个谱面", projectTools, 0, () => OpenProject(-1));
@@ -169,7 +169,7 @@ namespace Freeman
             if (drawing.Count > 0 && (back || !inArea || !right.Tracked || toggleControls || recallPanel))
             {
                 drawing.Clear();
-                message = "已取消手绘";
+                message = "";
                 back = false;
             }
             if (UpdateFollow(followHeld, inArea && right.Tracked, back))
@@ -244,7 +244,7 @@ namespace Freeman
             if (panel.ShowingSphere) canEdit = false;
             else if (canEdit && !ProjectToSurface(ref position, out facing))
             {
-                if (right.Pressed) message = "请把右手移离球心，选择方向";
+                if (right.Pressed) message = "右手过于靠近球心";
                 canEdit = false;
             }
             placementCursor.enabled = canEdit && Inside(Area, position);
@@ -466,7 +466,7 @@ namespace Freeman
             Advance();
             speedIndex = (speedIndex + 1) % Speeds.Length;
             if (playing) PlayAt(PreviewSpeed);
-            message = $"试听速度  {PreviewSpeed:0.##}×  ·  跟随录制固定为 1×";
+            message = "";
             dirty = true;
         }
 
@@ -498,7 +498,7 @@ namespace Freeman
             Pause();
             if (!project.SetRange(first ? time : project.start, first ? project.end : time, Duration))
             { message = "裁剪起止至少相隔 0.10 秒"; return; }
-            message = "裁剪范围已更新，范围外的音符保留在草稿中";
+            message = "";
             Save();
         }
 
@@ -550,7 +550,7 @@ namespace Freeman
             if (!pendingDeletion.HasValue) return;
             pendingDeletion = null;
             panel.CloseDeleteConfirmation();
-            message = "已取消删除";
+            message = "";
             dirty = true;
         }
 
@@ -730,7 +730,7 @@ namespace Freeman
             {
                 message = result.status switch
                 {
-                    "cancel" => "已取消导入",
+                    "cancel" => "",
                     "picker" => "头显没有可用的文件选择器",
                     "format" => "请选择 MP3、WAV 或 OGG",
                     "size" => "音频不能超过 128 MB",
@@ -829,7 +829,6 @@ namespace Freeman
                     saveFailed = false;
                     Choose(Tool.Tap);
                     if (fresh) panel.SetSection(WorkshopPanel.Section.Notes);
-                    message = "站进球心蓝圈，长按右摇杆跟随行走，右扳机放置音符";
                     panel.SetWaveform(null);
                     waveform = game.StartCoroutine(ReadWaveform(clip));
                 }
@@ -911,29 +910,18 @@ namespace Freeman
             };
             RhythmNoteVisuals.SetOutline(placementCursor, next is Tool.Flick or Tool.AttachFlick, .027f);
             RhythmNoteVisuals.SetOpacity(placementCursor, cursor, .9f, tint);
-            message = tool switch
-            {
-                Tool.Tap => "右手选择球面方位，按扳机放置点击",
-                Tool.Flick => "滑击默认向上，放置后可单独设置打击方向",
-                Tool.Hold => "在当前时间放起点，拖到稍后的时间再放终点",
-                Tool.Select => "把手柄尖端靠近音符或长条，按扳机选中",
-                Tool.Point => "选中长条并拖到目标时间，按扳机移动或添加轨迹点",
-                Tool.AttachTap or Tool.AttachFlick => "选中长条，将手柄尖端靠近轨迹，再按扳机吸附音符",
-                Tool.Move => "按右扳机移动音符，朝向自动对齐",
-                Tool.Strike => "将手柄指向想要的打击方向，按扳机应用",
-                Tool.Draw => "选中长条并定位一段，按住扳机画线，松开结束",
-                _ => ""
-            };
+            message = "";
         }
 
         void Place(Vector3 position, double? attachment)
         {
             deleteCandidate = null;
+            message = "";
             if (tool == Tool.Select) { Select(position); return; }
 
             if (tool == Tool.Strike)
             {
-                if (selected?.kind != NoteKind.Flick) { message = "请先选中一个滑击音符"; return; }
+                if (selected?.kind != NoteKind.Flick) { message = "未选中滑击音符"; return; }
                 SetSwing();
                 return;
             }
@@ -945,13 +933,13 @@ namespace Freeman
 
             if (!Inside(Area, position))
             {
-                message = Area.IsUnbounded ? "请把手柄尖端移到地面上方" : "请把手柄尖端移回校准区域内";
+                message = Area.IsUnbounded ? "手柄低于地面" : "手柄超出校准区域";
                 return;
             }
             if (tool == Tool.Move)
             {
                 if (selected == null || !string.IsNullOrEmpty(selected.parent))
-                { message = "请选中一个独立音符，附加音符会跟随长条"; return; }
+                { message = "仅可移动独立音符"; return; }
                 selected.angles = Track.Angles(selected.time, position);
                 Save();
                 return;
@@ -959,12 +947,12 @@ namespace Freeman
             if (tool == Tool.Point)
             {
                 if (selected?.SetPoint(time, position) != true)
-                { message = "请选择长条时间范围内的时刻"; return; }
+                { message = "超出长条时间范围"; return; }
                 Save();
                 return;
             }
             if (time < project.start || time > project.end)
-            { message = "请将时间移到裁剪范围内"; return; }
+            { message = "超出裁剪范围"; return; }
 
             switch (tool)
             {
@@ -975,7 +963,7 @@ namespace Freeman
                     {
                         if (project.notes.Count >= MaximumNotes) { message = "已达到音符数量上限"; return; }
                         pendingHold = MakeNote(NoteKind.Hold, time, position);
-                        message = "已放长条起点，请拖到稍后的时间并放终点";
+                        message = "长条 · 终点";
                     }
                     else if (time <= pendingHold.time + .01) message = "终点必须晚于起点";
                     else
@@ -983,7 +971,6 @@ namespace Freeman
                         pendingHold.path.Add(new Point { position = position, time = time, angles = Track.Angles(time, position) });
                         project.notes.Add(selected = pendingHold);
                         pendingHold = null;
-                        message = "已完成长条，可插断点或手绘其中一段";
                         Save();
                     }
                     break;
@@ -1003,21 +990,19 @@ namespace Freeman
             selected = MakeNote(kind, stamp, position);
             selected.parent = parent;
             project.notes.Add(selected);
-            message = "已添加" + KindName(kind);
             Save();
         }
 
         void Attach(double? attachment, Vector3 position)
         {
-            if (selected?.kind != NoteKind.Hold) { message = "请先选中长条"; return; }
-            if (attachment is not double stamp) { message = "请把手柄尖端靠近选中的长条"; return; }
+            if (selected?.kind != NoteKind.Hold) { message = "未选中长条"; return; }
+            if (attachment is not double stamp) { message = "超出长条吸附范围"; return; }
             var hold = selected;
             if (stamp < project.start || stamp > project.end) { message = "此处超出裁剪范围"; return; }
             Add(tool == Tool.AttachTap ? NoteKind.Tap : NoteKind.Flick, stamp, position, hold.id);
             if (selected?.parent == hold.id)
             {
                 selected = hold;
-                if (!saveFailed) message = "音符已附加，沿长条移动后可继续添加";
             }
         }
 
@@ -1067,22 +1052,21 @@ namespace Freeman
             if (nearest == null) { message = "附近没有可选音符"; return; }
             selected = nearest;
             Seek(stamp);
-            message = "已选中" + KindName(nearest.kind);
         }
 
         void Split()
         {
             if (!HasMusic || busy || selected?.kind != NoteKind.Hold ||
                 time <= selected.time + MinimumGap || time >= selected.End - MinimumGap)
-            { message = "先选中长条，再把时间移到要切分的位置"; return; }
+            { message = "未选中可切分的长条段"; return; }
             if (!selected.SetPoint(time, selected.Sample(time))) { message = "轨迹点已达到上限"; return; }
-            message = "已插入断点，两侧可以分段编辑";
+            message = "";
             Save();
         }
 
         void StartDrawing(Vector3 grip)
         {
-            if (selected?.kind != NoteKind.Hold || !Inside(Area, grip)) { message = "先选中长条并定位要手绘的区段"; return; }
+            if (selected?.kind != NoteKind.Hold || !Inside(Area, grip)) { message = "未选中可手绘的长条段"; return; }
             double previous = selected.time;
             foreach (var point in selected.path)
             {
@@ -1094,12 +1078,12 @@ namespace Freeman
                     drawTo = point.time;
                     drawing.Add(grip);
                     nextStroke = Time.unscaledTimeAsDouble;
-                    message = "正在手绘，松开扳机保存这一段";
+                    message = "手绘中";
                     return;
                 }
                 previous = point.time;
             }
-            message = "请把时间放到长条某一段的内部";
+            message = "当前时间不在轨迹段内";
         }
 
         void FinishDrawing()
@@ -1116,7 +1100,7 @@ namespace Freeman
                     selected.SetPoint(stamp, Track.Position(stamp, Track.Angles(drawTime, drawing[sample])));
             }
             drawing.Clear();
-            message = "已保存手绘段，两端断点和其他段保留";
+            message = "";
             Save();
         }
 
@@ -1124,7 +1108,7 @@ namespace Freeman
         {
             if (!HasMusic || busy || selected == null) return;
             if (!project.MoveTime(selected, time)) { message = "移动后会超出裁剪范围或附加长条"; return; }
-            message = "已移到当前时间";
+            message = "";
             Save();
         }
 
@@ -1132,7 +1116,7 @@ namespace Freeman
         {
             if (!HasMusic || busy || selected == null) return;
             if (!project.SetHoldEnd(selected, time)) { message = "终点须晚于最后一个断点及附加音符"; return; }
-            message = "已更新长条终点时间";
+            message = "";
             Save();
         }
 
@@ -1148,9 +1132,9 @@ namespace Freeman
                 closest = i;
                 gap = distance;
             }
-            if (closest < 0) { message = "请先把时间移到要删除的内部轨迹点"; return; }
+            if (closest < 0) { message = "当前时间没有内部轨迹点"; return; }
             selected.path.RemoveAt(closest);
-            message = "已删除轨迹点";
+            message = "";
             Save();
         }
 
@@ -1166,7 +1150,7 @@ namespace Freeman
             project.Remove(selected);
             scrubHits.Clear();
             selected = deleteCandidate = null;
-            message = "已删除音符";
+            message = "";
             Save();
         }
 

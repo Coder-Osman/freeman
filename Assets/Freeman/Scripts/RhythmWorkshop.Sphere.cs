@@ -22,18 +22,15 @@ namespace Freeman
         void AddSphereTools()
         {
             var tab = WorkshopPanel.Section.Sphere;
-            panel.OnSection = section =>
+            panel.OnSection = _ =>
             {
-                if (section == tab)
-                    message = "走进球心，外壳变蓝后长按右摇杆，松开停止";
-                else
-                    message = pendingHold == null ? "移动右手选择球面落点，按右扳机确认" : "请继续放置长条终点";
+                message = pendingHold == null ? "" : "长条 · 终点";
                 dirty = true;
             };
-            panel.AddTool(Icon.Pin, "查看球心的距离和方向", tab, 0, LocateCenter);
-            panel.AddTool(Icon.Point, "在此刻插入关键帧，保持当前球心位置", tab, 1,
+            panel.AddTool(Icon.Pin, "定位球心", tab, 0, LocateCenter);
+            panel.AddTool(Icon.Point, "插入球心关键帧", tab, 1,
                 () => Turn(0), () => Track != null && Track.Find(time) >= 0);
-            panel.AddTool(Icon.Facing, "保持位置，记录我面朝的方向", tab, 2, SetHeading);
+            panel.AddTool(Icon.Facing, "记录朝向", tab, 2, SetHeading);
             panel.AddTool(Icon.Back, "球面向左转 15°", tab, 3, () => Turn(-15));
             panel.AddTool(Icon.Forward, "球面向右转 15°", tab, 4, () => Turn(15));
             panel.AddTool(Icon.ZoomOut, "全曲半径缩小 5 厘米", tab, 5, () => Resize(-.05f));
@@ -50,7 +47,7 @@ namespace Freeman
             Vector3 local = game.head.InverseTransformDirection(scene.TransformDirection(delta));
             float turn = Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg;
             message = WorkshopFollow.Centered(Eye, Track.At(time).Center)
-                ? "已在球心，长按右摇杆录制行走"
+                ? "已在球心"
                 : $"球心在{(turn < 0 ? "左" : "右")}侧 {Mathf.Abs(turn):0}°，距离 {delta.magnitude:0.00} 米";
             dirty = true;
         }
@@ -74,7 +71,7 @@ namespace Freeman
         {
             Pause();
             if (!Track.Set(time, center, heading)) { message = "球心关键帧已达上限"; return; }
-            message = "已记录球心和朝向，拖动时间轴可预览";
+            message = "";
             Save();
         }
 
@@ -82,7 +79,7 @@ namespace Freeman
         {
             Track.Radius = Mathf.Clamp(Mathf.Round((Track.Radius + delta) * 100) / 100,
                 WorkshopSphere.MinRadius, Mathf.Min(WorkshopSphere.MaxRadius, Track.Height));
-            message = $"全曲球面半径  {Track.Radius:0.00} 米";
+            message = "";
             Save();
         }
 
@@ -96,11 +93,11 @@ namespace Freeman
         void DeleteKey()
         {
             int k = Track.Find(time);
-            if (k < 0) { message = "请先跳到需要删除的关键帧"; return; }
-            if (Track.Keys.Count == 1) { message = "请保留至少一个球心关键帧"; return; }
+            if (k < 0) { message = "当前时间没有关键帧"; return; }
+            if (Track.Keys.Count == 1) { message = "至少需要一个球心关键帧"; return; }
             Pause();
             Track.Keys.RemoveAt(k);
-            message = "已删除球心关键帧，音符角度保留";
+            message = "";
             Save();
         }
 
@@ -129,7 +126,7 @@ namespace Freeman
             }
             if (!WorkshopFollow.Centered(Eye, Track.At(time).Center))
             {
-                message = "请走到球心，外壳变蓝后重新长按右摇杆";
+                message = "超出球心录制范围";
                 waitForRelease = true;
                 dirty = true;
                 return false;
@@ -141,7 +138,7 @@ namespace Freeman
             Advance();
             if (time < project.start || time >= project.end - MinimumGap)
             {
-                message = "请先将时间轴移到裁剪区间内";
+                message = "超出裁剪范围";
                 dirty = true;
                 return false;
             }
@@ -150,7 +147,7 @@ namespace Freeman
             panel.ClearPointer();
             follow = new WorkshopFollow(Track, time, Eye);
             if (!playing || preview.pitch != 1) PlayAt(1);
-            message = "正在跟随行走  ·  1×  ·  松开右摇杆结束";
+            message = "跟随录制中  ·  1×";
             dirty = true;
             return true;
         }
@@ -163,7 +160,7 @@ namespace Freeman
             Pause();
             preview.pitch = PreviewSpeed;
             dirty = true;
-            message = error ?? (save ? "已记录球心轨迹" : "已停止跟随");
+            message = error ?? "";
             if (save) Save();
         }
 
@@ -184,7 +181,7 @@ namespace Freeman
         void SetSwing()
         {
             var axis = Quaternion.Inverse(selected.facing) * scene.InverseTransformDirection(game.rightController.forward);
-            if (axis.x * axis.x + axis.y * axis.y < .003f) { message = "请沿球面指向滑击方向"; return; }
+            if (axis.x * axis.x + axis.y * axis.y < .003f) { message = "滑击方向无效"; return; }
             selected.swing = Mathf.Repeat(Mathf.Atan2(axis.x, axis.y) * Mathf.Rad2Deg, 360);
             message = $"滑击方向  {selected.swing:0}°";
             Save();
