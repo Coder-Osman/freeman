@@ -23,11 +23,16 @@ namespace Freeman
 
         static class Props
         {
+            internal static readonly int Gold = Shader.PropertyToID("_Gold");
             internal static readonly int Ice = Shader.PropertyToID("_Ice");
             internal static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
         }
         internal static readonly Color Blue = new Color32(0, 201, 255, 255);
         internal static readonly Color Pink = new Color32(255, 41, 138, 255);
+        internal static readonly Color Gold = new Color32(255, 168, 17, 255);
+        internal static readonly Color Champagne = new Color32(255, 244, 155, 255);
+        internal static readonly Color GoldRibbon = new Color32(255, 189, 68, 255);
+        internal static readonly Color GoldCursor = new Color32(255, 223, 123, 255);
 
         public static IceNoteSkin Create(bool enabled)
         {
@@ -57,6 +62,7 @@ namespace Freeman
                 mesh.SetVertices(data.Points);
                 mesh.SetColors(data.Colors);
                 mesh.SetUVs(0, data.UV);
+                mesh.SetUVs(1, data.GoldColors);
                 if (rail) mesh.SetTriangles(data.Triangles, 0);
                 else
                 {
@@ -98,15 +104,17 @@ namespace Freeman
             return scale - gap * (1 - t * t * (3 - 2 * t));
         }
 
-        public static void Draw(Renderer body, Renderer rail, bool flick, float radius,
+        public static void Draw(Renderer body, Renderer rail, bool flick, bool gold, float radius,
             RhythmNoteVisuals.Frame frame, MaterialPropertyBlock block)
         {
-            var color = flick ? Pink : Blue;
+            var color = gold ? Gold : flick ? Pink : Blue;
+            if (frame.White) color = gold ? Champagne : Color.white;
             color.a = frame.Alpha;
             block.Clear();
             block.SetVector(Props.Ice, new Vector4(frame.ApproachScale, frame.White ? 1 : 0,
                 frame.WidthScale, radius));
-            block.SetColor(Props.BaseColor, frame.White ? new Color(1, 1, 1, frame.Alpha) : color);
+            block.SetColor(Props.BaseColor, color);
+            block.SetFloat(Props.Gold, gold ? 1 : 0);
             // A fully transparent shell must never occlude another note.
             body.enabled = frame.Alpha > 0;
             body.SetPropertyBlock(block);

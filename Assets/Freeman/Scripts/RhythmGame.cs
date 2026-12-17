@@ -21,6 +21,8 @@ namespace Freeman
         public Shader handDotShader;
         [Tooltip("Pure ice notes. Disable before entering play mode to use the original outlines.")]
         public bool useIceNotes = true;
+        [Tooltip("Show simultaneous Pure ice note heads in gold. Set before loading a chart.")]
+        public bool goldChords = true;
         [Tooltip("Show the x -> x + k·v Tap prediction segment in the playfield.")]
         public bool showTapPredictionRay;
         [Header("Hit feedback")]
@@ -516,7 +518,7 @@ namespace Freeman
             feedbackUntil = Time.unscaledTime + .4f;
             double time = AutomaticHits ? Judge.JudgementSeconds : judging ? judgingSeconds : SongSeconds;
             stage.OnJudged(index, judgement, time);
-            HitFeedback.OnJudged(index, judgement, time, Judge.LastContactWasRight(index));
+            HitFeedback.OnJudged(index, judgement, time, Judge.LastContactWasRight(index), gold: stage.IsGold(index));
         }
     }
 }

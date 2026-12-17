@@ -11,6 +11,7 @@ namespace Freeman
     {
         public readonly List<Vector3> Points = new List<Vector3>();
         public readonly List<Color32> Colors = new List<Color32>();
+        public readonly List<Vector3> GoldColors = new List<Vector3>();
         public readonly List<Vector2> UV = new List<Vector2>();
         public readonly List<int> Triangles = new List<int>();
 
@@ -87,10 +88,22 @@ namespace Freeman
             return new Vector3(p.x, p.y, -z);
         }
 
+        // A second vertex palette keeps both skins on the same four shared meshes.
+        // Shade the rear wall and smoke the lens without dimming the closing rail.
+        int GoldTone(int rgb, int layer, float z)
+        {
+            if (rgb == light) return 0xfff49b;
+            if (rgb == ice) return layer >= 2 ? 0xffcb2b : 0xffe463;
+            if (rgb == deep) return layer == 0 || z > 0 ? 0x341602 : 0xa65104;
+            return layer == -1 && z > 0 ? 0xdd7f07 : 0xffa811;
+        }
+
         int Vertex(Vector3 p, int rgb, int alpha = 255, float u = 0, int layer = 0)
         {
             Points.Add(p);
             Colors.Add(new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, (byte)alpha));
+            int gold = GoldTone(rgb, layer, p.z);
+            GoldColors.Add(new Vector3(gold >> 16, (gold >> 8) & 255, gold & 255) / 255f);
             UV.Add(new Vector2(u, layer));
             return Points.Count - 1;
         }
@@ -165,7 +178,7 @@ namespace Freeman
                     Vertex(Point(i + rng.Next(1, 4), e, .103f), deep, 0));
             }
 
-            // Blue/pink bloom is confined to the rim, including its inner lip.
+            // Bloom is confined to the rim, including its inner lip.
             Band(-.35f, -.075f, .032f, .082f, tint, tint, 0, 28, 1);
             Band(-.075f, .048f, .082f, .116f, tint, ice, 28, 145, 1);
             Band(.048f, .152f, .116f, .116f, tint, tint, 203, 54, 1);

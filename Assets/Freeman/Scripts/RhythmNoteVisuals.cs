@@ -27,6 +27,7 @@ namespace Freeman
         internal sealed class Head
         {
             public readonly Transform Glyph;
+            public readonly bool Gold;
             readonly Renderer target, approach;
             readonly bool crystal;
             readonly Renderer dot;
@@ -35,7 +36,7 @@ namespace Freeman
             float radius;
             public float DisplayRadius => crystal ? IceNoteSkin.DisplayRadius(radius, flick) : radius;
 
-            public Head(Transform parent, Material material, bool flick, float radius, IceNoteSkin skin)
+            public Head(Transform parent, Material material, bool flick, float radius, IceNoteSkin skin, bool gold = false)
             {
                 this.flick = flick;
                 this.radius = radius;
@@ -43,6 +44,7 @@ namespace Freeman
                 Glyph = new GameObject(flick ? "Flick silhouette" : "Tap circle").transform;
                 Glyph.SetParent(parent, false);
                 crystal = skin != null;
+                Gold = crystal && gold;
                 if (crystal)
                 {
                     target = skin.Part("Hit target", Glyph, flick, false);
@@ -78,7 +80,7 @@ namespace Freeman
                 Glyph.gameObject.SetActive(frame.Visible);
                 if (crystal)
                 {
-                    IceNoteSkin.Draw(target, approach, flick, radius, frame, properties);
+                    IceNoteSkin.Draw(target, approach, flick, Gold, radius, frame, properties);
                     return;
                 }
                 var tint = frame.White ? Color.white : color;

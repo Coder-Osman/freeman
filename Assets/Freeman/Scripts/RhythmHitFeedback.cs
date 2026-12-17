@@ -213,7 +213,8 @@ namespace Freeman
             UpdateCounts();
         }
 
-        public bool OnJudged(int index, Judgement judgement, double seconds, bool? rightHand = null, double? completionBeat = null)
+        public bool OnJudged(int index, Judgement judgement, double seconds, bool? rightHand = null,
+            double? completionBeat = null, bool gold = false)
         {
             if (disposed || index < 0 || index >= events.Length) return false;
             bool head = judgement == Judgement.HoldStart || judgement == Judgement.Perfect || judgement == Judgement.Good || judgement == Judgement.Miss;
@@ -227,9 +228,10 @@ namespace Freeman
             if (!head && !complete) return false;
             if (head) events[index] |= HeadSuccess;
             Advance(seconds); // Old particles first; new particles begin at age zero exactly once.
-            var request = BuildRequest(map, index, judgement, seconds, reach, stageRoot, tapColor, flickColor, stride, rightHand, completionBeat);
+            var request = BuildRequest(map, index, judgement, seconds, reach, stageRoot,
+                gold ? IceNoteSkin.Gold : tapColor, gold ? IceNoteSkin.Gold : flickColor, stride, rightHand, completionBeat);
             QueueHaptic(request);
-            if (settings.particlesEnabled) Spawn(request);
+            if (settings.particlesEnabled) Spawn(request, gold);
             return true;
         }
 
@@ -271,7 +273,7 @@ namespace Freeman
             }
         }
 
-        void Spawn(Request request)
+        void Spawn(Request request, bool gold)
         {
             Slot slot = null;
             for (int i = 0; i < slots.Length; i++)
@@ -308,7 +310,9 @@ namespace Freeman
                     radial = FlickAlong * along + FlickAcross * (radial - along);
                 }
                 float diameter = (request.Complete ? .018f : Mathf.Lerp(.026f,.044f,Next(ref random))) * .7f;
-                var color = request.Complete || i % 3 != 2 ? Color.white : request.Color;
+                // Vary the gold without advancing the random stream used by shard motion.
+                var color = gold ? Color.Lerp(request.Color, IceNoteSkin.Champagne, (i * 5 % 9) / 8f)
+                    : request.Complete || i % 3 != 2 ? Color.white : request.Color;
                 color.a = request.Judgement == Judgement.Good ? .75f : 1;
                 slot.Seeds[i] = new Seed
                 {
