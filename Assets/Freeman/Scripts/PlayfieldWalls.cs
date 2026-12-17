@@ -53,9 +53,9 @@ namespace Freeman
                     continue;
                 }
                 Label("Score label", -112, 56, 34, new Color(.61f, .81f, .96f)).text = "得 分";
-                Label("Combo label", 168, 56, 34, mint).text = "连 击";
+                Label("Combo label", 180, 62, 38, mint).text = "连 击";
                 scores[i] = Label("Score", -112, -16, 79, ice);
-                combos[i] = Label("Combo", 168, -16, 79, mint);
+                combos[i] = Label("Combo", 180, -16, 112, mint);
                 feedback[i] = Label("Judgement", 0, -106, 32, new Color(1, .84f, .46f));
 
                 Text Label(string name, int x, int y, int size, Color color)
@@ -140,7 +140,12 @@ namespace Freeman
             if (lastCombo != judge.Combo)
             {
                 lastCombo = judge.Combo;
-                Set(combos, lastCombo.ToString("00"));
+                string digits = lastCombo.ToString("00");
+                foreach (var combo in combos)
+                {
+                    combo.fontSize = Mathf.Min(112, 410 / digits.Length);
+                    combo.text = digits;
+                }
             }
             if (lastFeedback != judgement)
             {
