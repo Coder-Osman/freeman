@@ -49,6 +49,7 @@ namespace Freeman
         public bool PlayThroughAudio { get; set; }
         public bool RecordingAutoplay => recordingTrack != null;
         internal bool AutoPlaying { get; private set; }
+        internal bool TutorialPlaying { get; private set; }
         internal bool FreeView { get; private set; }
         internal bool AutomaticHits => AutoPlaying || RecordingAutoplay;
         public double? RecordingFrameSeconds { get; set; }
@@ -239,7 +240,7 @@ namespace Freeman
                 throw new InvalidOperationException("The chart extends beyond the audio clip.");
             if (!UsesRoom) DisplayTitle = map.Title;
             Map = map; music = clip; audioSource.clip = clip;
-            NoteApproachSeconds = map.ApproachSeconds / RhythmRoom.ScrollSpeed;
+            NoteApproachSeconds = map.ApproachSeconds / (TutorialPlaying ? 1 : RhythmRoom.ScrollSpeed);
             if (clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
             stage = new RhythmStage(this);
             var shards = stage.IceParticles;
@@ -252,7 +253,7 @@ namespace Freeman
         }
 
         internal bool StartRoomChart(Beatmap map, AudioClip clip, string title, float stepMetres, float armLength,
-            RhythmRoomArea area, Vector2 anchor, float eyeHeight)
+            RhythmRoomArea area, Vector2 anchor, float eyeHeight, bool tutorial = false)
         {
             if (clip.loadState != AudioDataLoadState.Loaded)
             {
@@ -260,6 +261,7 @@ namespace Freeman
                 return false;
             }
             stride = stepMetres; reach = armLength; DisplayTitle = title;
+            TutorialPlaying = tutorial;
             LoadChart(map, clip);
             stage.Place(area.PlayfieldPose(map, anchor, stride, eyeHeight), area);
             ScheduleSong();
@@ -292,6 +294,7 @@ namespace Freeman
             HitFeedback?.Dispose(); HitFeedback = null;
             stage?.Dispose(); stage = null;
             AutoPlaying = FreeView = false;
+            TutorialPlaying = false;
             Map = null;
         }
 
@@ -423,11 +426,13 @@ namespace Freeman
                     HitFeedback.FlushHaptics(Time.unscaledTimeAsDouble, Judge.LeftOnHold, Judge.RightOnHold);
                 }
                 else HitFeedback.ClearPendingHaptics();
-                if (time > Map.BeatToSeconds(Map.EndBeat) + .65 && (!PlayThroughAudio || time >= music.length))
+                if (time > Map.BeatToSeconds(Map.EndBeat) + .65 && (TutorialPlaying || !PlayThroughAudio || time >= music.length))
                 {
-                    frozenSeconds = time; audioSource.Stop(); State = SessionState.Finished;
+                    frozenSeconds = time;
+                    if (!TutorialPlaying) audioSource.Stop();
+                    State = SessionState.Finished;
                     Feedback = "CHART COMPLETE";
-                    room?.RecordPerformance();
+                    if (!TutorialPlaying) room?.RecordPerformance();
                 }
                 else if (Time.unscaledTime > feedbackUntil) Feedback = time < Map.OffsetSeconds ? "GET READY" : "";
             }

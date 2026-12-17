@@ -426,6 +426,8 @@ namespace Freeman
                 ResetCalibration();
                 confirm = back = false;
             }
+            if (TutorialActive && (game.State == SessionState.Ready || game.State == SessionState.Finished))
+                return UpdateTutorialMenu(confirm, back, tracked);
             if (game.State == SessionState.Finished)
             {
                 if (back)
@@ -455,11 +457,16 @@ namespace Freeman
                 if (game.State == SessionState.Playing && (!inside || pause)) game.TogglePause();
                 else if (game.State == SessionState.Paused)
                 {
-                    if (back) { game.LeaveRoomChart(); RestorePosters(); return false; }
+                    if (back)
+                    {
+                        if (game.TutorialPlaying) LeaveTutorial();
+                        else { game.LeaveRoomChart(); RestorePosters(); }
+                        return false;
+                    }
                     if (inside && pause) game.TogglePause();
                 }
                 bool stopped = game.State == SessionState.Paused;
-                if (!stopped) UpdatePosterExit(Time.unscaledDeltaTime);
+                if (!game.TutorialPlaying && !stopped) UpdatePosterExit(Time.unscaledDeltaTime);
                 else posters.SetActive(false);
                 Show(stopped, "已暂停", !tracked ? "正在等待位置追踪" : inside ? game.DisplayTitle : "请返回已校准的区域",
                     "X 恢复    B 返回大厅");
@@ -536,6 +543,11 @@ namespace Freeman
 
         internal bool ModeShortcut()
         {
+            if (TutorialActive)
+            {
+                if (!applicationPaused) LeaveTutorial();
+                return true;
+            }
             if (atHome) return OpenAutoPlay();
             if (applicationPaused || AutoPlayActive || WorkshopActive || game.State != SessionState.Ready) return false;
             ReturnHome();
@@ -955,6 +967,12 @@ namespace Freeman
             {
                 confirmedArea = area;
                 EnterLobby();
+                if (PlayerPrefs.GetInt(RhythmTutorial.InvitationPreference) == 0)
+                {
+                    tutorialInvitation = true;
+                    HideTutorialLobby();
+                    ShowTutorialInvitation();
+                }
                 return;
             }
             else if (confirm)
@@ -1269,6 +1287,7 @@ namespace Freeman
 
         void ResetCalibration()
         {
+            ClearTutorial();
             StopPreview();
             CloseSettings();
             RemoveLobby();
@@ -1489,6 +1508,7 @@ namespace Freeman
 
         public void Dispose()
         {
+            ClearTutorial();
             home.Dispose();
             grid.Dispose();
             autoMenu?.Dispose();

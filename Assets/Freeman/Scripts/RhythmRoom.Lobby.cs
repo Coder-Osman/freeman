@@ -14,7 +14,8 @@ namespace Freeman
         Vector2 exitPoint;
         bool exitArmed;
 
-        internal bool InLobby => locked && !atHome && !WorkshopActive && !AutoPlayActive && game.State == SessionState.Ready;
+        internal bool InLobby => locked && !atHome && !WorkshopActive && !AutoPlayActive &&
+            !TutorialActive && game.State == SessionState.Ready;
 
         sealed class LobbyExit : RoomCard
         {
@@ -93,6 +94,7 @@ namespace Freeman
             RhythmNoteVisuals.SetOpacity(pointer, Accent, .94f, new MaterialPropertyBlock());
             RhythmNoteVisuals.SetOpacity(targetDot.GetComponent<Renderer>(), Color.white, 1, new MaterialPropertyBlock());
             BuildBoards();
+            tutorialPoster = new TutorialPoster(Canvas("Tutorial poster", lobby.transform, 680, 430), title.font);
         }
 
         Transform exitPad;
@@ -128,6 +130,11 @@ namespace Freeman
                 }
             }
             exit.Rect.SetPositionAndRotation(area.ToWorld(wall, 1.06f), area.Rotation * facing);
+            var towardExit = RhythmRoomArea.Horizontal(facing * Vector3.forward);
+            float halfDepth = Vector2.Dot(area.Area.size * .5f, new Vector2(Mathf.Abs(towardExit.x), Mathf.Abs(towardExit.y)));
+            var tutorialWall = area.Area.center - towardExit * (halfDepth - .08f);
+            tutorialPoster.Rect.SetPositionAndRotation(area.ToWorld(tutorialWall, Mathf.Max(.85f, eyeHeight - .13f)),
+                area.Rotation * facing * Quaternion.Euler(0, 180, 0));
             exitPad.position = area.ToWorld(exitPoint, .018f);
             exitArmed = Vector2.Distance(area.ToRoom(game.head.position), exitPoint) > ExitRadius;
         }
@@ -150,17 +157,23 @@ namespace Freeman
             if (distance > ExitRadius) exitArmed = true;
             if (exitArmed && distance <= ExitRadius && centeredSong == null && !editing) return true;
             if (distance <= ExitRadius) exitArmed = false;
+            bool selected = CheckWallCard(exit.Rect, left, right, out bool hit);
+            exit.Hover(hit);
+            return selected;
+        }
+
+        bool CheckWallCard(RectTransform card, MenuRay left, MenuRay right, out bool hit)
+        {
             var first = right.Pressed ? right : left;
             var second = right.Pressed ? left : right;
-            bool hit = Point(first, out var pressed) || Point(second, out pressed);
-            exit.Hover(hit);
+            hit = Point(first, out var pressed) || Point(second, out pressed);
             return hit && pressed;
 
             bool Point(MenuRay hand, out bool clicked)
             {
                 clicked = hand.Pressed;
-                if (!Project(exit.Rect, hand.Ray, out _, out float d)) return false;
-                // A ray over a foreground button cannot activate the exit through it.
+                if (!Project(card, hand.Ray, out _, out float d)) return false;
+                // Foreground controls take priority over wall cards.
                 if (Project(settingsBoard.Rect, hand.Ray, out _, out var front) && front < d ||
                     Project(rankBoard.Rect, hand.Ray, out _, out front) && front < d) return false;
                 foreach (var song in songs)
@@ -186,6 +199,8 @@ namespace Freeman
             lobby.SetActive(false);
             lobbyWalls.Dispose();
             exit.Dispose();
+            tutorialPoster.Dispose();
+            tutorialPoster = null;
             settingsBoard.Dispose();
             rankBoard.Dispose();
             Object.Destroy(lobby);
