@@ -87,6 +87,24 @@ namespace Freeman
             public GameObject FocusFrame;
             public Image Flash;
             public CanvasGroup PosterGroup;
+            bool showingBack;
+            public Graphic[] PosterSurface;
+
+            public void ShowBack(bool behind)
+            {
+                if (showingBack == behind) return;
+                showingBack = behind;
+                PosterGroup.alpha = behind ? .5f : 1;
+                // The base and the white wash each cover the poster once. With
+                // the group at 50%, (1 - 1/3) * (1 - 1/4) transmits exactly half.
+                foreach (var part in PosterSurface)
+                {
+                    var color = part.color;
+                    color.a = behind ? 2f / 3 : 1;
+                    part.color = color;
+                }
+                Flash.color = behind ? new Color(1, 1, 1, .5f) : Color.clear;
+            }
             public Rect Footprint;
             public GameObject DifficultyOptions;
             public RhythmPositionBeacon Beacon;
@@ -1020,7 +1038,9 @@ namespace Freeman
         void PlacePosters()
         {
             var interior = area.Interior;
-            var axis = interior.width >= interior.height ? Vector2.right : Vector2.up;
+            // Put neighbouring covers side by side. Spacing along their gaze
+            // axis can put the back of one song in front of the next.
+            var axis = RhythmRoomArea.Horizontal(songs[0].Facing * Vector3.right);
             posters = new GameObject("Song posters");
             posters.transform.SetParent(presentation.transform, false);
             for (int index = 0; index < songs.Length; index++)
@@ -1117,6 +1137,7 @@ namespace Freeman
         {
             foreach (var song in songs)
             {
+                song.ShowBack(false);
                 song.Flash.color = Color.clear;
                 song.PosterGroup.alpha = 1;
                 song.Poster.localScale = Vector3.one * PosterScale;
@@ -1194,11 +1215,9 @@ namespace Freeman
             }
             foreach (var song in songs)
             {
-                // The player can walk behind a poster. Flip its face for reading only,
-                // leaving its world direction and authored start pose untouched.
-                bool behind = Vector3.Dot(game.head.position - song.Poster.position, song.Poster.forward) > 0;
-                if (behind != (song.Poster.localScale.x < 0))
-                    song.Poster.localScale = new Vector3(behind ? -PosterScale : PosterScale, PosterScale, PosterScale);
+                // Keep the panel fixed. Viewing the same canvas from behind
+                // naturally reverses the artwork and text.
+                song.ShowBack(Vector3.Dot(game.head.position - song.Poster.position, song.Poster.forward) > 0);
                 song.Beacon.SetFloorPosition(area.ToWorld(song.Anchor, .012f));
                 song.Beacon.UpdateLobby(Vector2.Distance(player, song.Anchor), deltaTime, song == centeredSong);
             }
@@ -1288,7 +1307,23 @@ namespace Freeman
             song.PosterGroup = canvas.gameObject.AddComponent<CanvasGroup>();
             var font = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
             var ink = new Color(.045f, .067f, .097f);
-            PosterOverlay("Card", canvas, Vector2.zero, Vector2.one, Vector2.zero, ink);
+            // A single layer per pixel avoids stacking two translucent rectangles
+            // behind the cover when the player is on the wrong side.
+            float ratio = (float)song.Cover.width / song.Cover.height;
+            Vector2 size = ratio >= 1 ? new Vector2(512, 512 / ratio) : new Vector2(512 * ratio, 512);
+            var half = new Vector2(size.x / 1024, size.y / 1460);
+            var centre = new Vector2(.5f, 410f / 730);
+            var min = centre - half;
+            var max = centre + half;
+            var surfaces = new List<Graphic>(5);
+            void Fill(Vector2 a, Vector2 b)
+            {
+                if (b.x > a.x && b.y > a.y) surfaces.Add(PosterOverlay("Card", canvas, a, b, Vector2.zero, ink));
+            }
+            Fill(Vector2.zero, new Vector2(1, min.y));
+            Fill(new Vector2(0, max.y), Vector2.one);
+            Fill(new Vector2(0, min.y), new Vector2(min.x, max.y));
+            Fill(new Vector2(max.x, min.y), new Vector2(1, max.y));
             var number = RhythmStage.MakeText("Track", canvas, new Vector2(-124, 334), 20, Accent);
             number.font = font;
             number.text = $"FREEMAN   /   {Array.IndexOf(songs, song) + 1:00}";
@@ -1298,10 +1333,12 @@ namespace Freeman
             var cover = new GameObject("Cover", typeof(RectTransform), typeof(RawImage));
             cover.transform.SetParent(canvas, false);
             var rect = cover.GetComponent<RectTransform>();
-            float ratio = (float)song.Cover.width / song.Cover.height;
-            rect.sizeDelta = ratio >= 1 ? new Vector2(512, 512 / ratio) : new Vector2(512 * ratio, 512);
+            rect.sizeDelta = size;
             rect.anchoredPosition = new Vector2(0, 45);
-            cover.GetComponent<RawImage>().texture = song.Cover;
+            var artwork = cover.GetComponent<RawImage>();
+            artwork.texture = song.Cover;
+            surfaces.Add(artwork);
+            song.PosterSurface = surfaces.ToArray();
             song.Label = RhythmStage.MakeText("Song", canvas, new Vector2(0, -245), 32, Color.white);
             song.Label.font = font;
             song.Label.rectTransform.sizeDelta = new Vector2(500, 44);

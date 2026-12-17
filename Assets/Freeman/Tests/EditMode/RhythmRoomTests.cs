@@ -1473,6 +1473,12 @@ namespace Freeman.Tests
             Assert.That(gekkouBeacon.gameObject.activeSelf, Is.True);
             Assert.That(umiyuriBeacon.gameObject.activeSelf, Is.True);
             Assert.That(poster.gameObject.activeInHierarchy, Is.True);
+            // Returning from the far corner places the player behind the poster.
+            Assert.That(Vector3.Dot(game.head.position - poster.position, poster.forward), Is.Positive);
+            Assert.That(group.alpha, Is.EqualTo(.5f));
+            Assert.That(flash.color.a, Is.EqualTo(.5f));
+            game.head.position = poster.position - poster.forward;
+            Tick();
             Assert.That(group.alpha, Is.EqualTo(1));
             Assert.That(flash.color.a, Is.Zero);
         }

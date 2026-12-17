@@ -192,13 +192,31 @@ namespace Freeman.Tests
                     if (attempt == 0)
                     {
                         var poster = root.Find("Song posters/GEKKOU poster");
-                        head.position = poster.position + poster.forward;
-                        Tick();
-                        Assert.That(poster.localScale.x, Is.LessThan(0), "Titles must read correctly from behind");
+                        var fixedPose = new Pose(poster.position, poster.rotation);
+                        var fixedScale = poster.localScale;
+                        var group = poster.GetComponent<CanvasGroup>();
+                        var wash = poster.Find("Start flash").GetComponent<Image>();
+                        Assert.That(poster.Find("Back hint"), Is.Null);
+                        Assert.That(door.Find("Hint"), Is.Null);
+                        Assert.IsFalse(hall.GetComponentsInChildren<Text>().Any(t => t.text == "走进圆心" || t.text == "看向海报"));
+                        head.SetPositionAndRotation(poster.position + poster.forward, Quaternion.LookRotation(-poster.forward));
+                        Tick(true);
+                        Assert.That(poster.localScale, Is.EqualTo(fixedScale));
+                        Assert.That(poster.position, Is.EqualTo(fixedPose.position));
+                        Assert.That(poster.rotation, Is.EqualTo(fixedPose.rotation));
+                        Assert.That(group.alpha, Is.EqualTo(.5f));
+                        Assert.That(wash.color, Is.EqualTo(new Color(1, 1, 1, .5f)));
+                        var cover = poster.Find("Cover").GetComponent<RawImage>();
+                        Assert.That((1 - group.alpha * cover.color.a) * (1 - group.alpha * wash.color.a),
+                            Is.EqualTo(.5f).Within(.0001f));
+                        Assert.That(game.State, Is.EqualTo(SessionState.Ready));
                         var mark = root.Find("GEKKOU position beacon");
                         head.SetPositionAndRotation(mark.position + Vector3.up * 1.638f, poster.rotation);
                         Tick();
                         Assert.That(poster.localScale.x, Is.GreaterThan(0));
+                        Assert.That(group.alpha, Is.EqualTo(1));
+                        Assert.That(cover.color.a, Is.EqualTo(1));
+                        Assert.That(wash.color.a, Is.Zero);
                         var settings = hall.Find("Performance settings");
                         var history = hall.Find("Score history");
                         Assert.That(settings.GetComponent<CanvasGroup>().alpha, Is.Zero);
