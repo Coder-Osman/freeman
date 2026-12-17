@@ -25,6 +25,7 @@ namespace Freeman
         readonly LineRenderer baseRing;
         readonly MaterialPropertyBlock shaftProperties = new MaterialPropertyBlock();
         bool visible;
+        float fullScale = 1;
         float riseTime;
         float flow;
 
@@ -74,6 +75,19 @@ namespace Freeman
 
         public void SetFloorPosition(Vector3 position) => root.transform.position = position;
 
+        public void CenterShaftAt(float worldY)
+        {
+            fullScale = Mathf.Max(.01f, 2 * (worldY - root.transform.position.y) / Height);
+            ScaleShaft();
+        }
+
+        void ScaleShaft()
+        {
+            float rise = Mathf.SmoothStep(0, 1, riseTime / RiseSeconds);
+            shaftRenderer.enabled = rise > 0;
+            shaftRenderer.transform.localScale = new Vector3(1, fullScale * rise, 1);
+        }
+
         public void SetVisible(bool value)
         {
             if (visible == value) return;
@@ -90,9 +104,7 @@ namespace Freeman
             riseTime = showShaft ? Mathf.Min(RiseSeconds, riseTime + deltaTime) : 0;
             flow = showShaft ? (flow + deltaTime * .5f) % 1 : 0;
             float opacity = OpacityAtDistance(playerDistance);
-            float rise = Mathf.SmoothStep(0, 1, riseTime / RiseSeconds);
-            shaftRenderer.enabled = rise > 0;
-            shaftRenderer.transform.localScale = new Vector3(1, rise, 1);
+            ScaleShaft();
             shaftRenderer.GetPropertyBlock(shaftProperties);
             shaftProperties.SetColor(BaseColor, new Color(Accent.r, Accent.g, Accent.b, opacity));
             shaftProperties.SetFloat(Flow, flow);

@@ -1,12 +1,16 @@
 using System;
 using UnityEngine;
+using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
 namespace Freeman
 {
     internal sealed class RhythmSettingsPreview : IDisposable
     {
-        const double Interval = 1.5;
+        readonly Beatmap map;
+        readonly int beatsPerTap;
+        double previousTime = double.NaN;
+        int firstSequence;
         const int Corners = 4;
         const float RevealSeconds = .25f;
         const float ReachSphereLineOpacity = .14f;
@@ -17,10 +21,19 @@ namespace Freeman
         {
             public int Sequence = -1;
             public double HitTime;
+            public double? BestOffset;
             public RhythmNoteVisuals.Animation Entry;
             public RhythmNoteVisuals.Head Head;
         }
 
+        readonly RhythmGame game;
+        readonly HandVelocityAverage[] velocities = { new HandVelocityAverage(), new HandVelocityAverage() };
+        readonly LineRenderer burst;
+        readonly Text timing;
+        readonly RectTransform feedback;
+        double feedbackAt = double.NegativeInfinity;
+        Color hitColor;
+        float prediction, noteRadius;
         readonly PreviewTap[] taps;
         readonly double authoredSeconds;
         double revealedAt;
@@ -29,23 +42,28 @@ namespace Freeman
         readonly IceNoteSkin skin;
         readonly MaterialPropertyBlock properties = new MaterialPropertyBlock();
         readonly Transform sphere, stance, playerMarker;
-        readonly LineRenderer stepGuide;
         readonly LineRenderer[] sphereLines;
         readonly float floorY;
         double lead;
         public Transform Root { get; }
 
-        public RhythmSettingsPreview(Transform parent, Pose pose, Material tapMaterial, double authoredSeconds,
-            float radius, float floorHeight, bool useIceNotes)
+        public RhythmSettingsPreview(RhythmGame game, Transform parent, Pose pose, Beatmap map,
+            float radius, float floorHeight)
         {
-            this.authoredSeconds = authoredSeconds;
-            skin = IceNoteSkin.Create(useIceNotes);
+            this.game = game;
+            this.map = map;
+            authoredSeconds = map.ApproachSeconds;
+            // Fast charts encode subdivisions as beats. Use the same grid at
+            // every scroll speed and leave time for alternating hands.
+            beatsPerTap = Math.Max(1, (int)Math.Ceiling(map.Bpm / 150));
+            double interval = beatsPerTap * 60 / map.Bpm;
+            skin = IceNoteSkin.Create(game.useIceNotes);
             Root = new GameObject("Common settings preview").transform;
             Root.gameObject.SetActive(false);
             Root.SetParent(parent, false);
             Root.SetPositionAndRotation(pose.position, pose.rotation * Quaternion.Euler(0, 180, 0));
             floorY = floorHeight + .015f - pose.position.y;
-            material = RhythmNoteVisuals.TransparentMaterial(tapMaterial);
+            material = RhythmNoteVisuals.TransparentMaterial(game.leftMaterial);
             sphere = new GameObject("Reach sphere").transform;
             sphere.SetParent(Root, false);
             for (int longitude = 0; longitude < 6; longitude++)
@@ -64,10 +82,22 @@ namespace Freeman
             playerMarker = Ring("Player floor position", Root, .035f, 1).transform;
             playerMarker.localScale = Vector3.one * .10f;
             playerMarker.localRotation = Quaternion.Euler(90, 0, 0);
-            stepGuide = Guide("Half-step from start", Root, .009f, .65f);
-            stepGuide.positionCount = 2;
+            burst = Ring("Practice pulse", Root, .012f, 1);
+            burst.enabled = false;
+            feedback = new GameObject("Practice feedback", typeof(RectTransform), typeof(Canvas)).GetComponent<RectTransform>();
+            feedback.SetParent(Root, false);
+            feedback.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+            feedback.sizeDelta = new Vector2(410, 72);
+            feedback.localScale = Vector3.one * .0008f;
+            timing = RhythmStage.MakeText("Timing", feedback, Vector2.zero, 42, Color.white);
+            timing.font = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
+            timing.fontStyle = FontStyle.Bold;
+            var shadow = timing.gameObject.AddComponent<Outline>();
+            shadow.effectColor = new Color(.01f, .025f, .05f, .9f);
+            shadow.effectDistance = new Vector2(2, -2);
+            feedback.gameObject.SetActive(false);
             double longest = authoredSeconds / RhythmRoom.MinimumScrollSpeed + authoredSeconds * RhythmNoteVisuals.ExitFraction;
-            taps = new PreviewTap[Corners * Math.Max(1, (int)Math.Ceiling(longest / (Corners * Interval)))];
+            taps = new PreviewTap[Corners * Math.Max(1, (int)Math.Ceiling(longest / (Corners * interval)))];
             for (int slot = 0; slot < taps.Length; slot++)
             {
                 int corner = slot % Corners;
@@ -107,34 +137,37 @@ namespace Freeman
             return line;
         }
 
-        public void Configure(float stride, float reach, float radius, float height, double speed, double now)
+        public void Configure(float reach, float radius, float height, double speed)
         {
-            double nextLead = authoredSeconds / speed;
-            Vector3 station = Vector3.forward * .5f;
-            sphere.localPosition = station * stride + Vector3.up * height;
+            noteRadius = radius;
+            prediction = RhythmRoom.TapPredictionSeconds(game.tapPredictionSeconds);
+            lead = authoredSeconds / speed;
+            sphere.localPosition = Vector3.up * height;
             sphere.localScale = Vector3.one * reach;
-            stance.localPosition = station * stride + Vector3.up * floorY;
-            stepGuide.SetPosition(0, Vector3.up * floorY);
-            stepGuide.SetPosition(1, stance.localPosition);
+            stance.localPosition = Vector3.up * floorY;
             foreach (var tap in taps)
             {
-                if (tap.Sequence >= 0 && tap.HitTime > now && lead != nextLead)
-                {
-                    double ratio = nextLead / lead;
-                    tap.HitTime = now + (tap.HitTime - now) * ratio;
-                    double window = (tap.Entry.EntryWindow ?? lead) * ratio;
-                    tap.Entry = default;
-                    tap.Entry.BeginApproach(window);
-                }
                 var head = tap.Head;
                 head.Resize(radius);
-                var direction = head.Glyph.localRotation * Vector3.forward;
-                head.Glyph.localPosition = Beatmap.TargetPosition(station, direction, stride, reach) + Vector3.up * height;
+                head.Glyph.localPosition = sphere.localPosition + head.Glyph.localRotation * Vector3.forward * reach;
             }
-            lead = nextLead;
         }
 
-        public void Render(double now, Transform head)
+        void ResetTaps()
+        {
+            previousTime = double.NaN;
+            feedbackAt = double.NegativeInfinity;
+            feedback.gameObject.SetActive(false);
+            burst.enabled = false;
+            foreach (var v in velocities) v.Reset();
+            foreach (var tap in taps)
+            {
+                tap.Sequence = -1;
+                tap.Head.Glyph.gameObject.SetActive(false);
+            }
+        }
+
+        public void Render(double frameTime, Transform head, double? songSeconds)
         {
             bool visible = Root.gameObject.activeSelf;
             var heading = Vector3.ProjectOnPlane(head.forward, Vector3.up);
@@ -146,40 +179,119 @@ namespace Freeman
             }
             if (!visible)
             {
-                revealedAt = now;
-                foreach (var tap in taps)
-                {
-                    tap.Sequence = -1;
-                    tap.Head.Glyph.gameObject.SetActive(false);
-                }
+                revealedAt = frameTime;
+                ResetTaps();
                 Root.gameObject.SetActive(true);
             }
             Vector3 position = Root.InverseTransformPoint(head.position);
             playerMarker.localPosition = new Vector3(position.x, floorY + .004f, position.z);
-            float visibility = Mathf.SmoothStep(0, 1, (float)(now - revealedAt) / RevealSeconds);
+            float visibility = Mathf.SmoothStep(0, 1, (float)(frameTime - revealedAt) / RevealSeconds);
             if (visibility != guideVisibility)
             {
                 guideVisibility = visibility;
                 foreach (var line in sphereLines) RhythmNoteVisuals.SetOpacity(line, GuideColor, ReachSphereLineOpacity * visibility, properties);
                 RhythmNoteVisuals.SetOpacity(stance.GetComponent<LineRenderer>(), GuideColor, .9f * visibility, properties);
                 RhythmNoteVisuals.SetOpacity(playerMarker.GetComponent<LineRenderer>(), PlayerColor, visibility, properties);
-                RhythmNoteVisuals.SetOpacity(stepGuide, GuideColor, .65f * visibility, properties);
             }
-            int newest = (int)Math.Floor((now - revealedAt) / Interval);
-            for (int sequence = Math.Max(0, newest - taps.Length + 1); sequence <= newest; sequence++)
+            if (!songSeconds.HasValue)
+            {
+                if (!double.IsNaN(previousTime)) ResetTaps();
+                return;
+            }
+
+            // Sample the playing clip, including the source offset and preview seek.
+            // Head turns, frame drops and speed changes never retime a beat.
+            double now = songSeconds.Value;
+            if (now < previousTime) ResetTaps();
+            if (double.IsNaN(previousTime))
+                firstSequence = Math.Max(0, (int)Math.Ceiling(map.SecondsToBeat(now + .15) / beatsPerTap));
+            previousTime = now;
+            var left = Sample(0, game.leftController, frameTime);
+            var right = Sample(1, game.rightController, frameTime);
+            int newest = (int)Math.Floor(map.SecondsToBeat(now + lead) / beatsPerTap);
+            foreach (var tap in taps)
+                if (tap.Sequence > newest || tap.Sequence <= newest - taps.Length)
+                {
+                    tap.Sequence = -1;
+                    if (tap.Head.Glyph.gameObject.activeSelf) tap.Head.Glyph.gameObject.SetActive(false);
+                }
+            for (int sequence = Math.Max(firstSequence, newest - taps.Length + 1); sequence <= newest; sequence++)
             {
                 var tap = taps[sequence % taps.Length];
                 if (tap.Sequence != sequence)
                 {
                     tap.Sequence = sequence;
-                    tap.HitTime = revealedAt + sequence * Interval + lead;
+                    tap.BestOffset = null;
+                    tap.HitTime = map.BeatToSeconds(sequence * beatsPerTap);
                     tap.Entry = default;
-                    tap.Entry.BeginApproach(Math.Max(0, tap.HitTime - now));
                 }
                 double until = tap.HitTime - now;
-                if (until < 0) tap.Entry.OnJudged(Judgement.Miss, tap.HitTime);
-                tap.Head.Draw(RhythmNoteVisuals.Evaluate(until, authoredSeconds, now, tap.Entry, false, lead), properties);
+                if (!tap.Entry.HasHeadResult) Judge(tap, now, left, right);
+                // Keep the original fade-out while the late window is still open.
+                var animation = tap.Entry;
+                if (until < 0 && !animation.HasHeadResult) animation.OnJudged(Judgement.Miss, tap.HitTime);
+                tap.Head.Draw(RhythmNoteVisuals.Evaluate(until, authoredSeconds, now, animation, false, lead), properties);
             }
+            DrawHit(now, head);
+        }
+
+        HandSample Sample(int hand, Transform controller, double now)
+        {
+            if (!game.PreviewTracked(hand, controller))
+            {
+                velocities[hand].Reset();
+                return default;
+            }
+            var point = controller.TransformPoint(Vector3.forward * .08f);
+            return new HandSample(true, point, point, 0, velocities[hand].Add(now, point, true));
+        }
+
+        void Judge(PreviewTap tap, double now, HandSample left, HandSample right)
+        {
+            const double epsilon = 1e-9;
+            double offset = now - tap.HitTime;
+            var target = tap.Head.Glyph;
+            if (Math.Abs(offset) <= RhythmJudge.HitWindow + epsilon &&
+                (!tap.BestOffset.HasValue || Math.Abs(offset) < Math.Abs(tap.BestOffset.Value)) &&
+                (RhythmJudge.TryTap(left, target.position, prediction, out _) ||
+                 RhythmJudge.TryTap(right, target.position, prediction, out _)))
+                tap.BestOffset = offset;
+
+            if (!tap.BestOffset.HasValue)
+            {
+                if (offset > RhythmJudge.HitWindow + epsilon) tap.Entry.OnJudged(Judgement.Miss, tap.HitTime);
+                return;
+            }
+            // Like live play, keep the closest contact while a more accurate one is possible.
+            double best = tap.BestOffset.Value;
+            if (offset + epsilon < Math.Abs(best)) return;
+            bool perfect = Math.Abs(best) <= RhythmJudge.PerfectWindow + epsilon;
+            tap.Entry.OnJudged(perfect ? Judgement.Perfect : Judgement.Good, now);
+            timing.text = perfect ? "Perfect" : best < 0 ? "Early" : "Late";
+            hitColor = perfect ? new Color(1,.88f,.43f) : best < 0 ? WorkshopIcons.Blue : WorkshopIcons.Coral;
+            burst.transform.SetPositionAndRotation(target.position, target.rotation);
+            feedbackAt = now;
+            game.PlayPracticeHit();
+        }
+
+        void DrawHit(double now, Transform head)
+        {
+            float age = (float)(now - feedbackAt);
+            burst.enabled = age < .28f;
+            if (burst.enabled)
+            {
+                float p = age / .28f;
+                burst.transform.localScale = Vector3.one * (noteRadius + .16f * p);
+                burst.widthMultiplier = Mathf.Lerp(.018f, .002f, p);
+                RhythmNoteVisuals.SetOpacity(burst, hitColor, 1 - p, properties);
+            }
+            bool show = age < .58f;
+            if (feedback.gameObject.activeSelf != show) feedback.gameObject.SetActive(show);
+            if (!show) return;
+            var label = burst.transform.position + Vector3.up * (noteRadius * 1.2f + .068f + age * .11f);
+            if ((label - head.position).sqrMagnitude > .0001f)
+                feedback.SetPositionAndRotation(label, Quaternion.LookRotation(label - head.position));
+            timing.color = new Color(hitColor.r, hitColor.g, hitColor.b, Mathf.Clamp01((.58f - age) / .19f));
         }
 
         public void Dispose()

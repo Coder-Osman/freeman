@@ -9,7 +9,7 @@ namespace Freeman
         internal const int HalfArc = 6, SideSamples = 2 * (HalfArc + 1);
         const float MaxCosine = .35f;
         public const float StartRadius = .50f;
-        internal const float CenterEntryRadius = .23f, CenterExitRadius = .30f;
+        internal const float CenterEntryRadius = .23f;
         internal const int GroundCells = 7;
         public const float PosterDistance = .75f;
         public const float PosterHalfWidth = .28f;

@@ -21,9 +21,9 @@ namespace Freeman
         int lastScore = -1, lastCombo = -1;
         string lastFeedback;
 
-        public PlayfieldWalls(Transform parent)
+        public PlayfieldWalls(Transform parent, bool lobby = false)
         {
-            root = new GameObject("Playfield walls").transform;
+            root = new GameObject(lobby ? "Lobby walls" : "Playfield walls").transform;
             root.SetParent(parent, false);
             material = new Material(Resources.Load<Shader>("Freeman/WallGrid"));
             var font = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
@@ -38,12 +38,20 @@ namespace Freeman
                 grids[i] = RhythmStage.MakePrimitive("Grid", PrimitiveType.Quad, material, wall);
                 renderers[i] = grids[i].GetComponent<Renderer>();
                 renderers[i].sortingOrder = -2;
-                var board = boards[i] = new GameObject("Scoreboard", typeof(RectTransform), typeof(Canvas)).GetComponent<RectTransform>();
+                var board = boards[i] = new GameObject(lobby ? "Selection guide" : "Scoreboard", typeof(RectTransform), typeof(Canvas)).GetComponent<RectTransform>();
                 board.SetParent(wall, false);
                 board.sizeDelta = new Vector2(640, 210);
                 var canvas = board.GetComponent<Canvas>();
                 canvas.renderMode = RenderMode.WorldSpace;
                 canvas.sortingOrder = -1;
+                if (lobby)
+                {
+                    Label("Title", -107, 2, 51, ice).text = "选曲大厅";
+                    Label("Step 1", 175, 28, 30, mint).text = "走进圆心";
+                    Label("Step 2", 175, -24, 30, ice).text = "看向海报";
+                    Label("Controls", 0, -106, 24, ice).text = "B  设置      X  重新标定      Y  主菜单";
+                    continue;
+                }
                 Label("Score label", -112, 56, 34, new Color(.61f, .81f, .96f)).text = "得 分";
                 Label("Combo label", 168, 56, 34, mint).text = "连 击";
                 scores[i] = Label("Score", -112, -16, 79, ice);

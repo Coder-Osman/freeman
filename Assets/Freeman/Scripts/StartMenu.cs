@@ -166,8 +166,9 @@ namespace Freeman
             arrows[index] = Icon(id + " arrow", WorkshopIcon.Next, 321, y, 38, Ink);
         }
 
-        public void SetTracking(bool tracked)
+        public void SetTracking(bool tracked, bool calibrated)
         {
+            captions[Start].text = calibrated ? "继续选曲" : "标定场地后选曲";
             hint.text = tracked ? controls : "等待地面追踪恢复，仍可选择 Auto Play";
             hint.color = tracked ? Ink : Amber;
         }

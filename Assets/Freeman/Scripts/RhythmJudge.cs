@@ -248,10 +248,7 @@ namespace Freeman
                 float distance;
                 if (isTap)
                 {
-                    if (velocity.magnitude < MinimumTapPredictionSpeed) continue;
-                    var predictedPosition = hand.Position + velocity * TapPredictionSeconds;
-                    distance = DistanceToSegment(target, hand.Position, predictedPosition);
-                    if (distance > HitRadius) continue;
+                    if (!TryTap(hand, target, TapPredictionSeconds, out distance)) continue;
                 }
                 else
                 {
@@ -388,6 +385,14 @@ namespace Freeman
                 if (entry.tail) EndHold(entry.index, Judgement.HoldComplete, entry.seconds);
                 else HitHead(entry.index, true, entry.seconds, Map.Notes[entry.index].RightHand);
             }
+        }
+
+        internal static bool TryTap(HandSample hand, Vector3 target, float prediction, out float distance)
+        {
+            distance = float.PositiveInfinity;
+            if (!hand.Tracked || hand.Velocity.magnitude < MinimumTapPredictionSpeed) return false;
+            distance = DistanceToSegment(target, hand.Position, hand.Position + hand.Velocity * prediction);
+            return distance <= HitRadius;
         }
 
         public static float DistanceToSegment(Vector3 p, Vector3 a, Vector3 b)

@@ -37,7 +37,7 @@ namespace Freeman
         internal bool RoomPreview => Application.isEditor && previewRoom;
         internal bool UsesRoom => room != null;
         internal float Stride => UsesRoom ? stride : reach;
-        internal string DisplayTitle { get; private set; } = "KAITEITAN";
+        internal string DisplayTitle { get; private set; }
 
         public SessionState State { get; private set; } = SessionState.Ready;
         public Beatmap Map { get; private set; }
@@ -231,6 +231,7 @@ namespace Freeman
         {
             if (map.AudioEnd is double cutEnd ? cutEnd > clip.length : map.BeatToSeconds(map.EndBeat) >= clip.length)
                 throw new InvalidOperationException("The chart extends beyond the audio clip.");
+            if (!UsesRoom) DisplayTitle = map.Title;
             Map = map; music = clip; audioSource.clip = clip;
             NoteApproachSeconds = map.ApproachSeconds / RhythmRoom.ScrollSpeed;
             if (clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
@@ -357,10 +358,10 @@ namespace Freeman
                         leftInputReady && workshopRecall.WasPressedThisFrame(),
                         rightInputReady && workshopFollow.IsPressed())) return;
                 }
-                else if (room.MenuVisible)
+                else if (room.MenuVisible || room.InLobby)
                 {
-                    var stick = menuStick.ReadValue<Vector2>();
-                    var other = workshopStick.ReadValue<Vector2>();
+                    var stick = rightInputReady ? menuStick.ReadValue<Vector2>() : Vector2.zero;
+                    var other = leftInputReady ? workshopStick.ReadValue<Vector2>() : Vector2.zero;
                     var leftRay = Pointer(0, leftController);
                     var rightRay = Pointer(1, rightController);
 #if UNITY_EDITOR
@@ -369,8 +370,9 @@ namespace Freeman
                         rightRay = new MenuRay(head.GetComponent<Camera>().ScreenPointToRay(mouse.position.ReadValue()),
                             mouse.leftButton.wasPressedThisFrame);
 #endif
-                    if (!room.UpdateWithRays(start.WasPressedThisFrame() || menuClick.WasPressedThisFrame(), restart.WasPressedThisFrame(),
-                        false, other.sqrMagnitude > stick.sqrMagnitude ? other : stick, leftRay, rightRay)) return;
+                    if (!room.UpdateWithRays(rightInputReady && start.WasPressedThisFrame() ||
+                        room.MenuVisible && menuClick.WasPressedThisFrame(), rightInputReady && restart.WasPressedThisFrame(),
+                        room.InLobby && leftInputReady && pause.WasPressedThisFrame(), other.sqrMagnitude > stick.sqrMagnitude ? other : stick, leftRay, rightRay)) return;
                 }
                 else if (!room.Update(rightInputReady && start.WasPressedThisFrame(), rightInputReady && restart.WasPressedThisFrame(),
                     leftInputReady && pause.WasPressedThisFrame(), rightInputReady ? menuStick.ReadValue<Vector2>() : Vector2.zero)) return;
@@ -420,6 +422,7 @@ namespace Freeman
                 {
                     frozenSeconds = time; audioSource.Stop(); State = SessionState.Finished;
                     Feedback = "CHART COMPLETE";
+                    room?.RecordPerformance();
                 }
                 else if (Time.unscaledTime > feedbackUntil) Feedback = time < Map.OffsetSeconds ? "GET READY" : "";
             }
@@ -449,6 +452,15 @@ namespace Freeman
 
         bool ControllerTracked(int index, Transform controller) => controller.gameObject.activeInHierarchy &&
             tracked[index].ReadValue<float>() > .5f && (trackingState[index].ReadValue<int>() & 1) != 0;
+
+        internal bool PreviewTracked(int index, Transform controller) =>
+            controller && controller.gameObject.activeInHierarchy && (RoomPreview || ControllerTracked(index, controller));
+
+        internal void PlayPracticeHit()
+        {
+            if (State == SessionState.Ready && !RecordingAutoplay && tapHitSound && hitSoundVolume > 0)
+                hitAudioSource.PlayOneShot(tapHitSound, hitSoundVolume);
+        }
 
         MenuRay Pointer(int index, Transform controller)
         {
