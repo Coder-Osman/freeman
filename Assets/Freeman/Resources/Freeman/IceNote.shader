@@ -52,16 +52,21 @@ Shader "Freeman/Pure Ice"
                 half alpha = input.color.a * _BaseColor.a;
                 half d = saturate((_Ice.x - 1.1) * .25);
                 half charge = pow(1.0h - d, 6.0h);
+                // Ease in the outer white edge. Keep the final closure and misses unchanged.
+                half entry = smoothstep(.08h, .65h, d);
+                half white = _Ice.y * lerp(.94h, .90h, _BaseColor.a);
                 if (input.uv.y > 1.5)
                 {
                     // The closing rim is independent of the body's depth and specular response.
                     alpha *= _BaseColor.a * (.57h + .43h * charge);
                     if (input.uv.y > 2.5) alpha *= .32h; // Soft shoulders only.
+                    else alpha *= 1.0h - .45h * entry;
                 }
                 else if (input.uv.y > .5)
                 {
                     // Fade the halo at grazing angles so its flat outer skirt
                     // doesn't protrude beyond the bevel in a side view.
+                    white *= .78h; // A faint blue/pink halo keeps Tap and Flick distinct.
                     half3 axis = TransformObjectToWorldDir(half3(0, 0, 1));
                     half facing = abs(dot(axis, GetWorldSpaceNormalizeViewDir(positionWS)));
                     alpha *= smoothstep(.05h, .82h, facing) * (.28h + .05h * charge + .04h * _Ice.y);
@@ -79,8 +84,11 @@ Shader "Freeman/Pure Ice"
                         half key = saturate(dot(reflected, half3(-.56h,.67h,.49h)));
                         rgb += .13h * grazing * grazing + .17h * pow(key, 12.0h);
                     }
-                    rgb = lerp(rgb, half3(1,1,1), saturate(_Ice.y * (.48h + .16h * _Ice.z)));
+                    // The bright bevel beneath this line shows through an alpha-only fade.
+                    if (input.uv.y < -.5) rgb *= 1.0h - .32h * entry;
                 }
+                // Keep the whole successful hit, including the halo, white as it fades.
+                rgb = lerp(rgb, half3(1,1,1), white);
                 #if !defined(UNITY_COLORSPACE_GAMMA)
                     rgb = SRGBToLinear(saturate(rgb));
                 #endif

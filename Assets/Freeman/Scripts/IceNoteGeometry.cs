@@ -5,8 +5,8 @@ using UnityEngine;
 namespace Freeman
 {
     // Coordinates in target radii. A negative Z faces the player.
-    // UV.x measures distance around the rim. UV.y distinguishes glass, highlights,
-    // approach rail and soft skirts. RGB is authored in display space.
+    // UV.x measures distance around the rim. UV.y selects the outer highlight (-1),
+    // glass (0), halo (1), closing rail (2) or rail halo (3). RGB is in display space.
     internal sealed class IceNoteGeometry
     {
         public readonly List<Vector3> Points = new List<Vector3>();
@@ -172,8 +172,8 @@ namespace Freeman
             Band(.152f, .248f, .116f, .116f, tint, tint, 54, 168, 1);
             Band(.248f, .32f, .116f, .085f, ice, tint, 138, 66, 1);
             Band(.32f, .58f, .085f, .02f, tint, tint, 66, 0, 1);
-            Band(.024f, .062f, .118f, .118f, ice, light);
-            Band(.062f, .078f, .118f, .118f, light, ice);
+            Band(.024f, .062f, .118f, .118f, ice, light, layer: -1);
+            Band(.062f, .078f, .118f, .118f, light, ice, layer: -1);
             Band(.232f, .254f, .118f, .118f, ice, light);
             Band(.254f, .268f, .118f, .118f, light, ice);
             if (flick)
