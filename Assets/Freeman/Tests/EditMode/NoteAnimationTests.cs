@@ -35,6 +35,25 @@ namespace Freeman.Tests
             Assert.AreEqual(1f, mesh.UV[mesh.UV.Count - 1].x);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void EntryBlurIsConfinedToTheTransparentTargetMesh(bool flick)
+        {
+            var rail = new IceNoteGeometry(flick, true);
+            Assert.IsTrue(rail.UV.TrueForAll(uv => uv.y == 2 || uv.y == 3));
+            var body = new IceNoteGeometry(flick, false);
+            bool soft = false, bevel = false;
+            for (int i = 0; i < body.Triangles.Count; i++)
+            {
+                float layer = body.UV[body.Triangles[i]].y;
+                if (layer >= 0) continue;
+                Assert.GreaterOrEqual(i, body.SolidIndexCount);
+                soft |= layer == -2;
+                bevel |= layer == -1;
+            }
+            Assert.IsTrue(soft && bevel);
+        }
+
         [TestCase(false, .078f)] [TestCase(true, .065f)]
         public void PureResizesOnlyTapAndClosesOnItsVisibleEdge(bool flick, float display)
         {

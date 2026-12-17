@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Freeman
 {
     // Coordinates in target radii. A negative Z faces the player.
-    // UV.x measures distance around the rim. UV.y selects the outer highlight (-1),
+    // UV.x measures distance around the rim. UV.y selects the soft profile (-2), outer highlight (-1),
     // glass (0), halo (1), closing rail (2) or rail halo (3). RGB is in display space.
     internal sealed class IceNoteGeometry
     {
@@ -182,6 +182,73 @@ namespace Freeman
                 Chevron(.062f, .065f, ice);
             }
             else TapCentre();
+            SoftProfile();
+        }
+
+        // The headset has no full-screen blur pass. Sample the softened cross section
+        // once, in target radii, on the same 3D contour as the bevel. The two broad
+        // peaks follow its outer and inner lips. Keep these strips on the lens submesh.
+        void SoftProfile()
+        {
+            const float sigma = .043f;
+            float Gaussian(float d) => Mathf.Exp(-.5f * d * d / (sigma * sigma));
+            int Opacity(float x) => Mathf.RoundToInt(255 * (
+                .62f * Gaussian(x - .054f) + .23f * Gaussian(x - .15f) + .76f * Gaussian(x - .245f)));
+            // Adjacent bands share samples. The blurred contour needs only half
+            // the angular resolution of the hard Tap edge. Keep Flick corners intact.
+            int stride = flick ? 1 : 2;
+            int row = edge.Count / stride;
+            for (int i = -2; i <= 10; ++i)
+            {
+                float x = i * .04f;
+                int alpha = Opacity(x);
+                int first = Points.Count;
+                for (int j = 0; j < row; ++j)
+                    Vertex(Point(j * stride, x, .119f), ice, alpha, layer: -2);
+                if (i == -2) continue;
+                for (int j = 0; j < row; ++j)
+                {
+                    int a = first + j, b = first + (j + 1) % row;
+                    Quad(a - row, b - row, b, a);
+                }
+            }
+            if (flick)
+            {
+                SoftChevron(.37f, .125f, light);
+                SoftChevron(.062f, .065f, ice);
+            }
+            else
+            {
+                int centre = Vertex(new Vector3(0, 0, -.172f), light, layer: -2);
+                for (int i = 0; i <= edge.Count; i += 4)
+                {
+                    int v = Vertex(Point(i, .90f, .172f), ice, 112, layer: -2);
+                    Vertex(Point(i, .80f, .172f), ice, 0, layer: -2);
+                    if (i == 0) continue;
+                    Tri(centre, v - 2, v);
+                    Quad(v - 2, v - 1, v + 1, v);
+                }
+            }
+        }
+
+        void SoftChevron(float top, float height, int color)
+        {
+            // Feather the arrow in its own plane so a tilted Flick stays legible.
+            foreach (int side in new[] { -1, 1 })
+            {
+                int start = Points.Count;
+                for (int i = -2; i <= 2; ++i)
+                {
+                    float y = top - .5f * height + i * (.25f * height + .032f);
+                    int alpha = i == 0 ? 220 : Math.Abs(i) == 1 ? 95 : 0;
+                    int a = Vertex(new Vector3(0, y, -.092f), color, alpha, layer: -2);
+                    int b = Vertex(new Vector3(side * .39f, y - .235f, -.063f), color, alpha, layer: -2);
+                    int c = Vertex(new Vector3(side * .46f, y - .277f, -.058f), color, 0, layer: -2);
+                    if (a == start) continue;
+                    Quad(a - 3, b - 3, b, a);
+                    Quad(b - 3, c - 3, c, b);
+                }
+            }
         }
 
         // Depth-test the centre with the rim so the rear facets stay hidden

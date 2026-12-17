@@ -53,19 +53,23 @@ Shader "Freeman/Pure Ice"
                 half d = saturate((_Ice.x - 1.1) * .25);
                 half progress = 1.0h - d;
                 half charge = pow(progress, 6.0h);
-                // From zero, raise brightness as progress^4. Over the last 8%
-                // cancel its final slope (4 * .08), keeping the peak at contact.
+                // Only the target bevel follows this ramp. At 50% and 75% it
+                // reaches .1875 and .4921875. Ease the last 8% to a level finish.
                 half finish = saturate((progress - .92h) / .08h);
-                half squared = progress * progress;
-                half rim = squared * squared + .32h * finish * finish * (1.0h - finish);
+                half rim = .5h * progress * progress * (1.0h + progress)
+                    + .2h * finish * finish * (1.0h - finish);
+                half blur = 1.0h - smoothstep(.1h, .9h, progress);
                 half white = _Ice.y * lerp(.94h, .90h, _BaseColor.a);
                 if (input.uv.y > 1.5)
                 {
-                    // Square the display-space gain once for linear blending.
-                    // Respect a shortened entry window after seeking or restarting.
-                    half rail = min(rim, _BaseColor.a);
-                    alpha = input.color.a * rail * rail;
+                    // Preserve the original exposure and sharpness of the closing line.
+                    alpha *= _BaseColor.a * (.57h + .43h * charge);
                     if (input.uv.y > 2.5) alpha *= .32h; // Soft shoulders only.
+                }
+                else if (input.uv.y < -1.5)
+                {
+                    // The soft profile shares the lens draw and never writes depth.
+                    alpha *= blur;
                 }
                 else if (input.uv.y > .5)
                 {
@@ -89,7 +93,8 @@ Shader "Freeman/Pure Ice"
                         half key = saturate(dot(reflected, half3(-.56h,.67h,.49h)));
                         rgb += .13h * grazing * grazing + .17h * pow(key, 12.0h);
                     }
-                    // Let the glass show through instead of drawing a dark stroke at entry.
+                    // Trade the prefiltered profile for the original facets before contact.
+                    alpha *= 1.0h - blur * (_ZWrite > .5 ? .9h : 1.0h);
                     if (input.uv.y < -.5) alpha *= rim * rim;
                 }
                 // Keep the whole successful hit, including the halo, white as it fades.
