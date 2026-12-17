@@ -53,23 +53,17 @@ Shader "Freeman/Pure Ice"
                 half d = saturate((_Ice.x - 1.1) * .25);
                 half progress = 1.0h - d;
                 half charge = pow(progress, 6.0h);
-                // Only the target bevel follows this ramp. At 50% and 75% it
+                // Both lips of the target share one ramp. At 50% and 75% it
                 // reaches .1875 and .4921875. Ease the last 8% to a level finish.
                 half finish = saturate((progress - .92h) / .08h);
                 half rim = .5h * progress * progress * (1.0h + progress)
                     + .2h * finish * finish * (1.0h - finish);
-                half blur = 1.0h - smoothstep(.1h, .9h, progress);
                 half white = _Ice.y * lerp(.94h, .90h, _BaseColor.a);
                 if (input.uv.y > 1.5)
                 {
                     // Preserve the original exposure and sharpness of the closing line.
                     alpha *= _BaseColor.a * (.57h + .43h * charge);
                     if (input.uv.y > 2.5) alpha *= .32h; // Soft shoulders only.
-                }
-                else if (input.uv.y < -1.5)
-                {
-                    // The soft profile shares the lens draw and never writes depth.
-                    alpha *= blur;
                 }
                 else if (input.uv.y > .5)
                 {
@@ -79,6 +73,8 @@ Shader "Freeman/Pure Ice"
                     half3 axis = TransformObjectToWorldDir(half3(0, 0, 1));
                     half facing = abs(dot(axis, GetWorldSpaceNormalizeViewDir(positionWS)));
                     alpha *= smoothstep(.05h, .82h, facing) * (.28h + .05h * charge + .04h * _Ice.y);
+                    // Delay the bright halo peaks over the two lips as well.
+                    alpha *= lerp(.08h, 1.0h, rim);
                 }
                 else
                 {
@@ -93,9 +89,17 @@ Shader "Freeman/Pure Ice"
                         half key = saturate(dot(reflected, half3(-.56h,.67h,.49h)));
                         rgb += .13h * grazing * grazing + .17h * pow(key, 12.0h);
                     }
-                    // Trade the prefiltered profile for the original facets before contact.
-                    alpha *= 1.0h - blur * (_ZWrite > .5 ? .9h : 1.0h);
-                    if (input.uv.y < -.5) alpha *= rim * rim;
+                    // Start with one colour across the trim and underlying glass.
+                    // The solid shell keeps its coverage. Fade in the thin inlays
+                    // to avoid blending the same translucent base colour twice.
+                    if (input.uv.y < -.5 && rim < 1.0h)
+                    {
+                        if (_ZWrite < .5h) alpha *= rim;
+                        half3 glass = _BaseColor.r > _BaseColor.b
+                            ? half3(.49h, .08h, .245h) : half3(.055h, .29h, .47h);
+                        half face = smoothstep(-.06h, .095h, -input.vertex.z);
+                        rgb = lerp(glass * (.70h + .30h * face), saturate(rgb), rim);
+                    }
                 }
                 // Keep the whole successful hit, including the halo, white as it fades.
                 rgb = lerp(rgb, half3(1,1,1), white);
