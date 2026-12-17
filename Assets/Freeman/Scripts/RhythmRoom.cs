@@ -243,7 +243,9 @@ namespace Freeman
             songs = new[] {
                 new Song("Gekkou", "GEKKOU", ("freedom", "13+")),
                 new Song("UmiyuriKaiteitan", "UMIYURI KAITEITAN", ("constraint", "6"), ("freedom", "13")),
-                new Song("Meinichi", "MEINICHI", ("debug", "DEBUG"))
+                new Song("Meinichi", "MEINICHI", ("debug", "DEBUG")),
+                new Song("WarningWarningWarning", "WARNING WARNING WARNING", ("ver4", "VER4")),
+                new Song("Mousou", "MOUSOU", ("freedom", "FREEDOM"))
             };
             presentation = new GameObject("Freeman Room (Runtime)");
             presentation.transform.SetParent(game.transform, false);
@@ -1059,7 +1061,6 @@ namespace Freeman
         void UpdateSongPositions()
         {
             // Resizing the playfield must not move the ring under a standing player.
-            // Reflow all three anchors together after leaving the ring.
             pendingLayout = centeredSong != null;
             foreach (var song in songs)
             {
@@ -1081,8 +1082,16 @@ namespace Freeman
             }
 
             if (pendingLayout) return;
-            RhythmRoomArea.SeparateAnchors(songs[0].AnchorBounds, songs[1].AnchorBounds, SongStartSpacing,
-                ref songs[0].Anchor, ref songs[1].Anchor);
+            for (int index = 1; index < songs.Length; index++)
+            {
+                var current = songs[index];
+                for (int previous = 0; previous < index; previous++)
+                {
+                    var other = songs[previous];
+                    RhythmRoomArea.SeparateAnchors(other.AnchorBounds, current.AnchorBounds, SongStartSpacing,
+                        ref other.Anchor, ref current.Anchor);
+                }
+            }
 
             foreach (var song in songs)
             {

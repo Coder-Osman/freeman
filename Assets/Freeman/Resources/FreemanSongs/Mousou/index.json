@@ -1,0 +1,17 @@
+{
+    "title": "妄想感傷代償連盟",
+    "artist": "DECO*27",
+    "cover": "Mousou.png",
+    "music": "Mousou.mp3",
+    "bpm": 110,
+    "offset": 0,
+    "start": 0,
+    "end": 264,
+    "preview": 108,
+    "x": 3.5,
+    "y": 3.5,
+    "o": 0,
+    "diffs": [
+        {"id": "freedom", "name": "FREEDOM", "diff": "😶", "mapper": "丁教授"}
+    ]
+}

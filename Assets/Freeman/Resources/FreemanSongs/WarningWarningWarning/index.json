@@ -1,0 +1,22 @@
+{
+    "title": "WARNING×WARNING×WARNING",
+    "artist": "暁Records",
+    "cover": "WarningWarningWarning.png",
+    "music": "WarningWarningWarning.mp3",
+    "bpm": 172.0,
+    "offset": -20,
+    "start": 0,
+    "end": 422,
+    "preview": 163,
+    "x": 3.5,
+    "y": 3.5,
+    "o": 0.0,
+    "diffs": [
+        {
+            "id": "ver4",
+            "name": "VER4",
+            "diff": "🚫",
+            "mapper": "丁教授"
+        }
+    ]
+}
