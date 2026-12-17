@@ -81,6 +81,8 @@ namespace Freeman
         bool judging;
         float feedbackUntil;
 
+        internal IRhythmHapticOutput Haptics { get; set; }
+
         void Awake()
         {
             try
@@ -89,6 +91,8 @@ namespace Freeman
                     throw new InvalidOperationException("Assign the HMD and both controller transforms.");
                 if (!leftMaterial || !rightMaterial || !neutralMaterial || !floorMaterial)
                     throw new InvalidOperationException("Assign the four Freeman stage materials.");
+                Haptics = new XriRhythmHapticOutput(leftController.GetComponent<HapticImpulsePlayer>(),
+                    rightController.GetComponent<HapticImpulsePlayer>());
                 audioSource = GetComponent<AudioSource>();
                 audioSource.playOnAwake = false; audioSource.loop = false;
                 audioSource.spatialBlend = 0; audioSource.volume = .65f;
@@ -240,8 +244,7 @@ namespace Freeman
             HitFeedback = new RhythmHitFeedback(Map, reach, stage.Root, transform, shards ? shards : hitParticleMaterial,
                 stage.UsesIce ? IceNoteSkin.Blue : leftMaterial.GetColor("_BaseColor"),
                 stage.UsesIce ? IceNoteSkin.Pink : rightMaterial.GetColor("_BaseColor"), hitFeedbackSettings,
-                AutoPlaying ? null : new XriRhythmHapticOutput(leftController.GetComponent<HapticImpulsePlayer>(),
-                    rightController.GetComponent<HapticImpulsePlayer>()), Stride, stageLocal: AutoPlaying, iceShards: shards != null);
+                AutoPlaying ? null : Haptics, Stride, stageLocal: AutoPlaying, iceShards: shards != null);
             ResetJudge();
             frozenSeconds = -countdownSeconds;
         }
@@ -456,10 +459,14 @@ namespace Freeman
         internal bool PreviewTracked(int index, Transform controller) =>
             controller && controller.gameObject.activeInHierarchy && (RoomPreview || ControllerTracked(index, controller));
 
-        internal void PlayPracticeHit()
+        internal void PlayPracticeHit(bool right, bool perfect)
         {
-            if (State == SessionState.Ready && !RecordingAutoplay && tapHitSound && hitSoundVolume > 0)
-                hitAudioSource.PlayOneShot(tapHitSound, hitSoundVolume);
+            if (State != SessionState.Ready || RecordingAutoplay) return;
+            if (tapHitSound && hitSoundVolume > 0) hitAudioSource.PlayOneShot(tapHitSound, hitSoundVolume);
+            var settings = hitFeedbackSettings;
+            float amplitude = settings.Amplitude(settings.tapAmplitude, !perfect);
+            float duration = Mathf.Clamp(settings.tapDuration, 0, .05f);
+            if (amplitude > 0 && duration > 0) Haptics?.Send(right, amplitude, duration);
         }
 
         MenuRay Pointer(int index, Transform controller)

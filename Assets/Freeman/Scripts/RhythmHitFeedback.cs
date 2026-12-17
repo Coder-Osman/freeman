@@ -51,6 +51,9 @@ namespace Freeman
             [Range(0, 1)] public float holdCompleteAmplitude = .25f;
             [Range(0, .05f)] public float holdCompleteDuration = .025f;
             public bool particlesEnabled = true;
+
+            internal float Amplitude(float value, bool good) => hapticsEnabled
+                ? Mathf.Clamp01(value * Mathf.Clamp(masterStrength, 0, 2) * (good ? .75f : 1)) : 0;
         }
 
         public readonly struct Request
@@ -235,7 +238,7 @@ namespace Freeman
             if (!settings.hapticsEnabled) return;
             float amplitude = request.Complete ? settings.holdCompleteAmplitude : request.Note.Swing.HasValue ? settings.flickAmplitude : settings.tapAmplitude;
             float duration = request.Complete ? settings.holdCompleteDuration : request.Note.Swing.HasValue ? settings.flickDuration : settings.tapDuration;
-            amplitude = Mathf.Clamp01(amplitude * Mathf.Clamp(settings.masterStrength, 0, 2) * (request.Judgement == Judgement.Good ? .75f : 1));
+            amplitude = settings.Amplitude(amplitude, request.Judgement == Judgement.Good);
             duration = Mathf.Clamp(duration, 0, .05f);
             if (amplitude <= 0 || duration <= 0) return;
             int hand = request.RightHand ? 1 : 0;

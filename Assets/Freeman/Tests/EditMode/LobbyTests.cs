@@ -51,9 +51,29 @@ namespace Freeman.Tests
             yield return new ExitPlayMode();
         }
 
+        sealed class PracticeHaptics : IRhythmHapticOutput
+        {
+            public int Count;
+            public bool Right;
+            public float Amplitude, Duration;
+            public bool Send(bool right, float amplitude, float duration)
+            {
+                Count++;
+                Right = right;
+                Amplitude = amplitude;
+                Duration = duration;
+                return true;
+            }
+        }
+
         static void VerifyPractice()
         {
             var game = RhythmRoomTests.CreateRoomGame();
+            var output = new PracticeHaptics();
+            game.Haptics = output;
+            game.hitFeedbackSettings.masterStrength = 1;
+            game.hitFeedbackSettings.hapticsEnabled = true;
+            game.hitSoundVolume = 0;
             game.tapHitSound = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Freeman/Content/HitSounds/Tap.wav");
             Assert.That(game.tapHitSound, Is.Not.Null);
             game.head.position = Vector3.up * 1.65f;
@@ -67,6 +87,7 @@ namespace Freeman.Tests
             int index = 0;
             void Hit(Transform hand, double offset, string expected, bool moving = true)
             {
+                int before = output.Count;
                 double start = index++ * 4;
                 double when = start + 1 + offset;
                 void At(double seconds) => trial.Render(seconds, game.head, seconds);
@@ -86,6 +107,13 @@ namespace Freeman.Tests
                 At(when + .83);
                 Assert.That(timing.gameObject.activeInHierarchy, Is.False);
                 Assert.That(ring.enabled, Is.False);
+                bool pulse = expected != null && game.hitFeedbackSettings.hapticsEnabled && game.hitFeedbackSettings.masterStrength > 0;
+                Assert.That(output.Count, Is.EqualTo(before + (pulse ? 1 : 0)));
+                if (!pulse) return;
+                Assert.That(output.Right, Is.EqualTo(hand == game.rightController));
+                Assert.That(output.Amplitude, Is.EqualTo(expected == "Perfect" ? .6f : .45f).Within(.0001f));
+                Assert.That(output.Duration, Is.EqualTo(.035f));
+
             }
             Hit(game.leftController, 0, null, false);
             Hit(game.leftController, -.08, "Early");
@@ -93,6 +121,11 @@ namespace Freeman.Tests
             Hit(game.rightController, .065, "Perfect");
             Hit(game.leftController, .09, "Late");
             Hit(game.rightController, .12, null);
+            game.hitFeedbackSettings.masterStrength = 0;
+            Hit(game.rightController, 0, "Perfect");
+            game.hitFeedbackSettings.hapticsEnabled = false;
+            game.hitFeedbackSettings.masterStrength = 1;
+            Hit(game.leftController, 0, "Perfect");
             Assert.That(game.Judge, Is.Null);
             Assert.That(game.State, Is.EqualTo(SessionState.Ready));
         }

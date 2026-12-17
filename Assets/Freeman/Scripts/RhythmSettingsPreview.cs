@@ -22,6 +22,7 @@ namespace Freeman
             public int Sequence = -1;
             public double HitTime;
             public double? BestOffset;
+            public bool BestRight;
             public RhythmNoteVisuals.Animation Entry;
             public RhythmNoteVisuals.Head Head;
         }
@@ -252,10 +253,16 @@ namespace Freeman
             double offset = now - tap.HitTime;
             var target = tap.Head.Glyph;
             if (Math.Abs(offset) <= RhythmJudge.HitWindow + epsilon &&
-                (!tap.BestOffset.HasValue || Math.Abs(offset) < Math.Abs(tap.BestOffset.Value)) &&
-                (RhythmJudge.TryTap(left, target.position, prediction, out _) ||
-                 RhythmJudge.TryTap(right, target.position, prediction, out _)))
-                tap.BestOffset = offset;
+                (!tap.BestOffset.HasValue || Math.Abs(offset) < Math.Abs(tap.BestOffset.Value)))
+            {
+                bool l = RhythmJudge.TryTap(left, target.position, prediction, out float dl);
+                bool r = RhythmJudge.TryTap(right, target.position, prediction, out float dr);
+                if (l || r)
+                {
+                    tap.BestOffset = offset;
+                    tap.BestRight = r && (!l || dr < dl);
+                }
+            }
 
             if (!tap.BestOffset.HasValue)
             {
@@ -271,7 +278,7 @@ namespace Freeman
             hitColor = perfect ? new Color(1,.88f,.43f) : best < 0 ? WorkshopIcons.Blue : WorkshopIcons.Coral;
             burst.transform.SetPositionAndRotation(target.position, target.rotation);
             feedbackAt = now;
-            game.PlayPracticeHit();
+            game.PlayPracticeHit(tap.BestRight, perfect);
         }
 
         void DrawHit(double now, Transform head)
