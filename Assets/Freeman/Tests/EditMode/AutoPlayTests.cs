@@ -105,6 +105,8 @@ namespace Freeman.Tests
             var home = entry.Find("Start menu");
             Assert.IsTrue(home.gameObject.activeInHierarchy);
             Assert.That(home.Find("Title").GetComponent<Text>().text, Is.EqualTo("FREEMAN"));
+            Assert.That(home.Find("Controls"), Is.Null);
+            Assert.That(home.Find("Tracking").GetComponent<Text>().enabled, Is.False);
             Assert.That(Vector3.Distance(home.position, initial + head.forward * 1.65f - Vector3.up * .14f), Is.LessThan(.0001));
             var originalPose = new Pose(home.position, home.rotation);
             head.SetPositionAndRotation(initial + Vector3.right, Quaternion.Euler(15, 108, 10));

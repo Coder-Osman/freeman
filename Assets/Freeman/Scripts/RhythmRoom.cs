@@ -285,7 +285,7 @@ namespace Freeman
             grid = new SpaceGrid(entry, false);
             grid.Place(new Rect(-3, -3, 6, 6));
             startPanel = MenuCanvas("Start menu", 860, 620);
-            home = new StartMenu(startPanel, roomFont, game.neutralMaterial, game.RoomPreview);
+            home = new StartMenu(startPanel, roomFont, game.neutralMaterial);
             ResetCalibration();
         }
 

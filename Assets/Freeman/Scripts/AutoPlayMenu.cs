@@ -7,7 +7,7 @@ namespace Freeman
     {
         internal enum Action { Previous, Next, Easier, Harder, Follow, Free, Back, Play }
         readonly RawImage cover;
-        readonly Text track, title, metadata, difficulty, play, motion;
+        readonly Text track, title, metadata, difficulty, play;
         readonly Text[] captions = new Text[8];
         readonly Image[] arrows = new Image[4];
         readonly bool editor;
@@ -43,7 +43,7 @@ namespace Freeman
             }
             Choice(Action.Follow, "跟随视角", 43, -83, 250);
             Choice(Action.Free, "自由视角", 307, -83, 250);
-            motion = Label("Motion notice", "", -440, -163, 880, 24, Amber, true);
+            Label("Motion notice", "原地观看", -440, -163, 880, 24, Amber, true);
             Choice(Action.Back, editor ? "F5   返回" : "B   返回", -306, -245, 250);
             play = Choice(Action.Play, "", 138, -245, 588);
             focus = (int)Action.Play;
@@ -107,7 +107,6 @@ namespace Freeman
             }
             captions[4].text = free ? "跟随视角" : "●  跟随视角";
             captions[5].text = free ? "●  自由视角" : "自由视角";
-            motion.text = free ? "请留在原地，自动移动和打击，转头控制朝向" : "请留在原地，自动移动、转向和打击";
         }
     }
 }

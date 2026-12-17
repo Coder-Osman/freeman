@@ -133,12 +133,11 @@ namespace Freeman
     internal sealed class StartMenu : FloatingMenu
     {
         internal const int Start = 0, Auto = 1, Workshop = 2;
-        readonly Text[] labels = new Text[3], captions = new Text[3];
+        readonly Text[] labels = new Text[3];
         readonly Image[] symbols = new Image[3], arrows = new Image[3];
-        readonly Text hint;
-        readonly string controls;
+        readonly Text trackingWarning;
 
-        public StartMenu(RectTransform root, Font font, Material material, bool editor) : base(root, font, material)
+        public StartMenu(RectTransform root, Font font, Material material) : base(root, font, material)
         {
             var logo = Label("Title", "FREEMAN", -213, 221, 535, 100, Ink, true);
             logo.fontStyle = FontStyle.BoldAndItalic;
@@ -146,31 +145,28 @@ namespace Freeman
             for (int i = 0; i < bars.Length; i++)
                 Tile("Wave", -278 + i * 19, 221, 13, bars[i], Mint).rectTransform.localRotation = Quaternion.Euler(0, 0, -12);
 
-            Add(Start, "Start", WorkshopIcon.Tap, "开始游戏", "标定场地后选曲");
-            Add(Auto, "Auto Play", WorkshopIcon.Play, "Auto Play", "自动演奏");
-            Add(Workshop, "Workshop", WorkshopIcon.Draw, "创意工坊", "导入音乐与制谱");
-            controls = editor ? "方向键选择    回车确认    或用鼠标点击" : "摇杆选择   A 确认      或用射线指向并扣动扳机";
-            hint = Label("Controls", controls, -400, -249, 800, 26, Ink, true);
+            Add(Start, "Start", WorkshopIcon.Tap, "开始游戏");
+            Add(Auto, "Auto Play", WorkshopIcon.Play, "Auto Play");
+            Add(Workshop, "Workshop", WorkshopIcon.Draw, "创意工坊");
+            trackingWarning = Label("Tracking", "地面追踪中断，仍可使用 Auto Play", -400, -265, 800, 25, Amber, true);
+            trackingWarning.enabled = false;
         }
 
-        void Add(int index, string id, WorkshopIcon icon, string text, string caption)
+        void Add(int index, string id, WorkshopIcon icon, string text)
         {
-            int y = 69 - index * 118;
+            int y = 62 - index * 126;
             Tile("Edge", 0, y, 754, 104, new Color(.19f,.26f,.32f));
             Button(id, 0, y, 750, 100);
             symbols[index] = Icon(id + " icon", icon, -308, y, 58, Mint);
-            labels[index] = Label(id + " label", text, -246, y, 285, 43, Ink);
+            labels[index] = Label(id + " label", text, -236, y, 490, 43, Ink);
             labels[index].fontStyle = FontStyle.Bold;
-            captions[index] = Label(id + " detail", caption, 55, y, 212, 26, Muted);
-            captions[index].alignment = TextAnchor.MiddleRight;
             arrows[index] = Icon(id + " arrow", WorkshopIcon.Next, 321, y, 38, Ink);
         }
 
         public void SetTracking(bool tracked, bool calibrated)
         {
-            captions[Start].text = calibrated ? "继续选曲" : "标定场地后选曲";
-            hint.text = tracked ? controls : "等待地面追踪恢复，仍可选择 Auto Play";
-            hint.color = tracked ? Ink : Amber;
+            labels[Start].text = calibrated ? "继续选曲" : "开始游戏";
+            trackingWarning.enabled = !tracked;
         }
 
         protected override int Navigate(Vector2Int step) => (focus + step.x - step.y + 3) % 3;
@@ -181,7 +177,7 @@ namespace Freeman
                 bool on = i == focus;
                 buttons[i].color = on ? Mint : Surface;
                 labels[i].color = on ? Dark : Ink;
-                captions[i].color = arrows[i].color = on ? Dark : Muted;
+                arrows[i].color = on ? Dark : Muted;
                 symbols[i].color = on ? Dark : Mint;
             }
         }

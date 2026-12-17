@@ -189,7 +189,7 @@ namespace Freeman
                     heading.text = "自动演奏结束";
                     resultCells[0, 0].text = "点击";
                     resultCells[1, 0].text = "滑击";
-                    resultCells[2, 0].text = "长按起点";
+                    resultCells[2, 0].text = "长按";
                     if (game.RoomPreview) resultActions.text = "回车  再播一次        F5  返回选曲";
                 }
             }
@@ -394,16 +394,14 @@ namespace Freeman
             if (game.AutoPlaying)
             {
                 bool paused = game.State == SessionState.Paused;
-                message.text = paused ? "自动演奏已暂停" : $"即将开始   {System.Math.Ceiling(-seconds)}";
-                hint.text = game.RoomPreview
-                    ? (paused ? "P  继续        F5  返回选曲" : "P  暂停        F5  返回选曲")
-                    : (paused ? "X  继续        B  返回选曲" : "X  暂停        B  返回选曲");
+                message.text = paused ? "自动演奏已暂停" : System.Math.Ceiling(-seconds).ToString();
+                hint.text = paused ? (game.RoomPreview ? "P  继续        F5  返回选曲" : "X  继续        B  返回选曲") : "";
                 return;
             }
             if (game.State == SessionState.Ready)
             {
                 message.text = "ENTER / A TO START";
-                hint.text = (UsesIce ? "BLUE = TAP   /   PINK = FLICK" : "BLUE = TAP   /   RED = FLICK") + "\nStrike as the outer outline reaches its smallest size.";
+                hint.text = "";
             }
             else if (game.State == SessionState.Paused)
             {
@@ -412,8 +410,8 @@ namespace Freeman
             }
             else
             {
-                message.text = $"READY  {System.Math.Ceiling(-seconds)}";
-                hint.text = game.UsesRoom ? "X  PAUSE" : "P / X = PAUSE     F5 / B = RESTART";
+                message.text = System.Math.Ceiling(-seconds).ToString();
+                hint.text = "";
             }
         }
 
