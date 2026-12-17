@@ -668,20 +668,34 @@ namespace Freeman.Tests
             Assert.AreEqual(1,j.HoldsCompleted); Assert.AreEqual(1500,j.Score); Assert.AreEqual(0,j.HoldsBroken);
         }
 
-        [TestCase(.75, false)] [TestCase(.99, true)] [TestCase(1, true)]
-        public void SliderCompletesWhenTheFinalGroupCoversTheTail(double fraction, bool complete)
+        [TestCase(.25f, .75, false, false)]
+        [TestCase(.40f, .50, false, false)]
+        [TestCase(.40f, .75, false, true)]
+        [TestCase(.40f, .99, true, true)]
+        [TestCase(.40f, 1, true, true)]
+        public void SliderCompletesWhenTheFinalGroupCoversTheTail(float radius, double fraction, bool first, bool second)
         {
             var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
-            var judge = new RhythmJudge(map, .7f, approachSeconds: 1);
+            var judge = new RhythmJudge(map, .7f, flickHitRadius: radius, approachSeconds: 1);
             double start = map.BeatToSeconds(0);
             Vector3 Point(double ratio) => map.WorldPosition(map.Notes[0], 4 * ratio, .7f);
             judge.Step(start, At(Point(0)), Off);
             judge.Step(start + .03, At(Point(fraction), false), Off);
-            Assert.AreEqual(complete ? 1 : 0, judge.HoldsCompleted);
+            Assert.AreEqual(first ? 1 : 0, judge.HoldsCompleted);
+            var chain = judge.Path(0).Flicks;
+            // At 40 cm a second sweep can reach another live ball in the overlap.
+            int finalGroup = chain.Count - 3;
+            if (!first && second)
+            {
+                Assert.IsFalse(chain.Struck(finalGroup));
+                Assert.LessOrEqual(finalGroup, chain.Consumed);
+                Assert.LessOrEqual(Vector3.Distance(chain.Center(finalGroup), Point(fraction)), radius);
+            }
             judge.Step(start + .06, At(Point(0), false), Off);
             judge.Step(start + .09, At(Point(fraction), false), Off);
-            Assert.AreEqual(complete ? 1 : 0, judge.HoldsCompleted);
-            if (complete) Assert.AreEqual(start + .03, judge.JudgementSeconds, 1e-8);
+            Assert.AreEqual(second ? 1 : 0, judge.HoldsCompleted);
+            if (!first && second) Assert.IsTrue(chain.Struck(finalGroup));
+            if (second) Assert.AreEqual(start + (first ? .03 : .09), judge.JudgementSeconds, 1e-8);
         }
 
         [Test] public void SweepingIntoHiddenFutureAndWaitingDoesNotBankCoverage()
@@ -851,6 +865,15 @@ namespace Freeman.Tests
             var j=new RhythmJudge(Single(",\"swing\":0"),.7f);var p=Vector3.forward*.7f;
             j.Step(.38,new HandSample(true,p,p+Vector3.up*.05f,.02f),Off); Assert.AreEqual(0,j.Score);
             j.Step(.40,new HandSample(true,p,p-Vector3.up*.05f,.02f),Off);Assert.AreEqual(1000,j.Score);
+        }
+
+        [TestCase(.399f, 1000)] [TestCase(.4f, 1000)] [TestCase(.401f, 0)]
+        public void DefaultFlickIncludesTheFortyCentimetreBoundary(float distance, int score)
+        {
+            var judge = new RhythmJudge(Single(",\"swing\":0"), .7f);
+            Vector3 point = Vector3.forward * .7f + Vector3.right * distance;
+            judge.Step(.38, new HandSample(true, point, point - Vector3.up * .05f, .02f), Off);
+            Assert.That(judge.Score, Is.EqualTo(score));
         }
 
         [TestCase(.29f, 1000)] [TestCase(.31f, 0)]

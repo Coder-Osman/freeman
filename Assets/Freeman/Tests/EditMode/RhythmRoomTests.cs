@@ -60,7 +60,7 @@ namespace Freeman.Tests
             PlayerPrefs.DeleteKey(ScrollSpeedPreference);
             PlayerPrefs.DeleteKey(PredictionPreference);
             PlayerPrefs.DeleteKey(HoldThicknessPreference);
-            PlayerPrefs.SetInt(FlickThicknessPreference, 25);
+            PlayerPrefs.DeleteKey(FlickThicknessPreference);
             PlayerPrefs.SetInt(FlickAnglePreference, 60);
         }
 
@@ -114,6 +114,14 @@ namespace Freeman.Tests
             Assert.That(metadata, Is.Not.Null);
             Assert.That(notes, Is.Not.Null);
             return Beatmap.Parse(metadata.text, notes.text);
+        }
+
+        [Test]
+        public void FlickUsesFortyCentimetresByDefaultAndKeepsAnExplicitPreference()
+        {
+            Assert.That(RhythmRoom.FlickHitRadius, Is.EqualTo(.4f));
+            PlayerPrefs.SetInt(FlickThicknessPreference, 25);
+            Assert.That(RhythmRoom.FlickHitRadius, Is.EqualTo(.25f));
         }
 
         [Test]
@@ -907,10 +915,11 @@ namespace Freeman.Tests
             for (int index = 0; index < 26; index++) { Tick(stick: Vector2.left); Tick(); }
             Assert.That(PlayerPrefs.GetInt(PredictionPreference), Is.Zero);
             Tick(stick: Vector2.down); Tick();
-            Assert.That(Shown(), Does.Contain("> 滑击与滑条厚度   25 厘米"));
+            Assert.That(Shown(), Does.Contain("> 滑击与滑条厚度   40 厘米"));
             Tick(stick: Vector2.right); Tick();
-            Assert.That(Shown(), Does.Contain("> 滑击与滑条厚度   26 厘米"));
-            Assert.That(PlayerPrefs.GetInt(FlickThicknessPreference), Is.EqualTo(26));
+            Assert.That(Shown(), Does.Contain("> 滑击与滑条厚度   41 厘米"));
+            Assert.That(PlayerPrefs.GetInt(FlickThicknessPreference), Is.EqualTo(41));
+            Assert.That(RhythmRoom.FlickHitRadius, Is.EqualTo(.41f).Within(.00001f));
             Tick(stick: Vector2.down); Tick();
             Assert.That(Shown(), Does.Contain("> 原地长按厚度   18 厘米"));
             Tick(stick: Vector2.right); Tick();

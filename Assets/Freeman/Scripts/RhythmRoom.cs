@@ -33,7 +33,8 @@ namespace Freeman
         const string FlickAnglePreference = "Freeman.Room.FlickDirectionToleranceDegrees";
         const int MinScrollSpeed = 5, MaxScrollSpeed = 30, MaxPredictionCentiseconds = 50;
         internal const double MinimumScrollSpeed = MinScrollSpeed / 10d;
-        const int DefaultFlickThicknessCentimetres = 25, MinFlickThicknessCentimetres = 5, MaxFlickThicknessCentimetres = 50;
+        const int DefaultFlickThicknessCentimetres = (int)(RhythmJudge.DefaultFlickHitRadius * 100f);
+        const int MinFlickThicknessCentimetres = 5, MaxFlickThicknessCentimetres = 50;
         const int DefaultHoldJudgementCentimetres = (int)(RhythmJudge.DefaultHoldJudgementRadius * 100f);
         const int MinHoldJudgementCentimetres = 5, MaxHoldJudgementCentimetres = 50;
         const int DefaultFlickAngleDegrees = 60, MinFlickAngleDegrees = 15, MaxFlickAngleDegrees = 90;
