@@ -139,11 +139,22 @@ namespace Freeman.Tests
                 Assert.AreEqual(1f, block.GetFloat("_Gold"));
                 target.GetPropertyBlock(block);
                 Assert.AreEqual(1f, block.GetFloat("_Gold"));
-                Assert.AreEqual(1f, block.GetColor("_BaseColor").a);
+                Assert.AreEqual((Color32)IceNoteSkin.Gold, (Color32)block.GetColor("_BaseColor"));
                 faded.GetPropertyBlock(block);
                 Assert.AreEqual(0f, block.GetFloat("_Gold"));
                 Assert.That(RhythmNoteVisuals.SourceWidth(faded, block),
                     Is.EqualTo(2.5f * RhythmNoteVisuals.TargetWidth).Within(1e-6));
+
+                var hit = new RhythmNoteVisuals.Frame(true, false, true, .65f, 1.1f, 2.5f, 0);
+                a.Draw(hit, block);
+                b.Draw(hit, block);
+                target.GetPropertyBlock(block);
+                var white = block.GetColor("_BaseColor");
+                Assert.AreEqual((Color32)Color.white, (Color32)new Color(white.r, white.g, white.b));
+                Assert.AreEqual(.65f, white.a);
+                Assert.AreEqual(1f, block.GetVector("_Ice").y);
+                faded.GetPropertyBlock(block);
+                Assert.AreEqual(white, block.GetColor("_BaseColor"));
             }
             finally
             {
