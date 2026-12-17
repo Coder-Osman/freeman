@@ -278,12 +278,11 @@ namespace Freeman.Tests
             Assert.That(outside.Length, Is.GreaterThan(inside.Length));
             Assert.That(map.SecondsToBeat(inside.First().Seconds), Is.EqualTo(offset).Within(.0001));
             Assert.That(map.SecondsToBeat(inside[1].Seconds), Is.EqualTo(offset + Math.Sqrt(.5)).Within(.0001));
-            Assert.That(marks.Where(m => m.Pivot != 0).All(m => m.Side == -1 && m.Pivot == 1), Is.True);
-            Assert.That(outside.Last().Pivot, Is.EqualTo(1));
+            Assert.That(marks.All(m => map.SecondsToBeat(m.Seconds) < 3), Is.True, "No arrows during a pivot");
         }
 
         [Test]
-        public void WorkshopGuideFollowsClippedSidewaysMovementAndThenPivots()
+        public void WorkshopArrowsFollowClippedSidewaysMovementAndStopAtPivot()
         {
             var sphere = new WorkshopSphere(1.65f, .8f);
             sphere.Set(0, Vector3.zero, 0);
@@ -293,26 +292,21 @@ namespace Freeman.Tests
             var marks = new GuideMarkers(map, 1, sphere.Radius).Marks;
             Assert.That(marks[0].Seconds, Is.Zero);
             Assert.That(marks[0].Position.x, Is.EqualTo(2).Within(.0001f));
-            Assert.That(marks.Where(m => m.Pivot == 0).All(m => m.Forward == Vector3.right &&
+            Assert.That(marks.All(m => m.Forward == Vector3.right &&
                 Mathf.Abs(m.Position.z + m.Side * .96f) < .0001f), Is.True);
-            Assert.That(marks.Last().Pivot, Is.EqualTo(-1));
-            Assert.That(marks.Last().Seconds, Is.LessThan(1.8));
+            Assert.That(marks.Last().Seconds, Is.LessThan(1));
         }
 
         [TestCase(.5)]
         [TestCase(1)]
         [TestCase(3)]
-        public void SideMarksFadeBeforeReachingThePlayerAndPivotsStartLater(double speed)
+        public void SideMarksFadeBeforeReachingThePlayer(double speed)
         {
             double lead = .6 / speed;
-            Assert.That(GuideMarkers.Fade(2 * lead, lead, false), Is.Zero);
-            Assert.That(GuideMarkers.Fade(1.5 * lead, lead, false), Is.EqualTo(.5f).Within(.0001f));
-            Assert.That(GuideMarkers.Fade(lead, lead, true), Is.Zero);
-            foreach (bool pivot in new[] { false, true })
-            {
-                Assert.That(GuideMarkers.Fade(.5 * lead, lead, pivot), Is.EqualTo(1));
-                Assert.That(GuideMarkers.Fade(.25 * lead, lead, pivot), Is.Zero);
-            }
+            Assert.That(GuideMarkers.Fade(2 * lead, lead), Is.Zero);
+            Assert.That(GuideMarkers.Fade(1.5 * lead, lead), Is.EqualTo(.5f).Within(.0001f));
+            Assert.That(GuideMarkers.Fade(.5 * lead, lead), Is.EqualTo(1));
+            Assert.That(GuideMarkers.Fade(.25 * lead, lead), Is.Zero);
         }
 
         [Test] public void CorridorStopsAndPivotsAtExactTrailNodes()

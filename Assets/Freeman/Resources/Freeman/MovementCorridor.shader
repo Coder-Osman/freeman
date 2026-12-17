@@ -66,15 +66,6 @@ Shader "Freeman/Movement Corridor"
                 return Band(phase * spacing, size * .125, aa) * Band(across, size, aa);
             }
 
-            // Distance to the two rounded arms of a chevron. Along increases
-            // toward the tip on either side of the corridor and in either turn.
-            float Chevron(float across, float along, float height)
-            {
-                float2 p = float2(height * .42 - along, abs(across));
-                float2 arm = float2(.84, 1) * height;
-                return length(p - arm * saturate(dot(p, arm) / dot(arm, arm)));
-            }
-
             // Project the protected note volumes from the current XR eye. A
             // transparent note centre must be clear even if the guide is closer.
             float Clearance(float3 world)
@@ -107,7 +98,11 @@ Shader "Freeman/Movement Corridor"
 
                 half3 mint = half3(.53, 1, .80);
                 half alpha;
-                if (d.y > .5)
+                if (d.y > 1.5)
+                {
+                    alpha = .45 * Band(d.y - 2.5, .32, aa.y);
+                }
+                else if (d.y > .5)
                 {
                     // Two rounded strokes per mark. Units are arm lengths.
                     float2 p = float2(.10 - s, abs(d.y - 1));
@@ -115,18 +110,6 @@ Shader "Freeman/Movement Corridor"
                     float mark = length(p - arm * saturate(dot(p, arm) / dot(arm, arm)));
                     float width = aa.z + .5 * aa.y;
                     alpha = .38 * Band(mark, .012, width);
-                }
-                else if (d.y < -.5)
-                {
-                    // Isolated, progressively larger chevrons above the sightline.
-                    float offset = (d.y + 1.5) * .23;
-                    float mark = min(Chevron(offset, s - .152, .039),
-                                 min(Chevron(offset, s - .276, .052), Chevron(offset, s - .416, .066)));
-                    float width = aa.z + aa.y * .23;
-                    half ink = Band(mark, .010, width);
-                    half edge = Band(mark, .015, width + .002);
-                    mint = lerp(half3(.008, .075, .09), mint, ink);
-                    alpha = edge * lerp(.48, .88, smoothstep(.06, .42, s));
                 }
                 else
                 {

@@ -14,12 +14,12 @@ namespace Freeman
             public readonly double Seconds;
             public readonly Vector3 Position, Forward;
             public readonly float Speed;
-            public readonly int Side, Pivot;
+            public readonly int Side;
 
-            public Mark(double seconds, Vector3 position, Vector3 forward, float speed, int side, int pivot)
+            public Mark(double seconds, Vector3 position, Vector3 forward, float speed, int side)
             {
                 Seconds = seconds; Position = position; Forward = forward;
-                Speed = speed; Side = side; Pivot = pivot;
+                Speed = speed; Side = side;
             }
         }
 
@@ -45,8 +45,7 @@ namespace Freeman
                         if (end <= start) continue;
                         var delta = map.TrailPosition(end, stride) - map.TrailPosition(start, stride);
                         double speed = delta.magnitude / (end - start);
-                        double turn = speed > 0 ? 0 : (map.TrailAt(end).Heading - map.TrailAt(start).Heading) / (end - start);
-                        Span(start, end, speed, 0, turn, delta.normalized);
+                        Span(start, end, speed, 0, 0, delta.normalized);
                     }
                 }
                 else foreach (var segment in map.Trail)
@@ -72,7 +71,7 @@ namespace Freeman
                     // acceleration makes the inside edge reverse mid-segment.
                     double duration = end - start;
                     int sign = v + a * duration * .5 < 0 ? -1 : 1;
-                    int pivot = v == 0 && a == 0 ? Math.Sign(turn) : 0;
+                    if (v == 0 && a == 0) return; // Stationary turns use the two corridor rails.
                     double initial = sign * (v - side * radius * turn * Math.PI / 180);
                     a *= sign;
                     double final = initial + a * duration;
@@ -91,7 +90,7 @@ namespace Freeman
                         var pose = map.TrailAt(beat);
                         var section = new MovementCorridor.Section(pose, stride, radius, 0, 1, travel);
                         marks.Add(new Mark(map.BeatToSeconds(beat), side < 0 ? section.Left : section.Right,
-                            sign * section.Forward, (float)(speed * map.Bpm / 60), side, pivot));
+                            sign * section.Forward, (float)(speed * map.Bpm / 60), side));
                         remaining += spacing;
                     }
                     remaining = Math.Max(0, remaining - length);
@@ -112,12 +111,11 @@ namespace Freeman
             return lo;
         }
 
-        internal static float Fade(double until, double noteLead, bool pivot)
+        internal static float Fade(double until, double noteLead)
         {
             if (noteLead <= 0) return 0;
             double d = until / noteLead;
-            double entry = pivot ? 2 * (1 - d) : 2 - d;
-            return Mathf.Clamp01((float)Math.Min(entry, 4 * d - 1));
+            return Mathf.Clamp01((float)Math.Min(2 - d, 4 * d - 1));
         }
     }
 }

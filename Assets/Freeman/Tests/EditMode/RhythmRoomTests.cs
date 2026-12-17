@@ -304,7 +304,7 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
-        public IEnumerator CorridorCuesMovingTurnsAtEyeLevelAndScalesWithLead()
+        public IEnumerator WalkingTurnsKeepTheSideCorridorClearOfFloatingArrows()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             yield return new EnterPlayMode();
@@ -321,7 +321,7 @@ namespace Freeman.Tests
                     float eyes = speed == 1 ? 1.28f : 1.90f;
                     corridor.Place(.1f, eyes, null);
                     var guide = field.GetChild(field.childCount - 1);
-                    float Cue(double beat)
+                    void Cue(double beat)
                     {
                         corridor.Render(map.BeatToSeconds(beat), SessionState.Playing, false);
                         var mesh = guide.GetComponent<MeshFilter>().sharedMesh;
@@ -333,22 +333,13 @@ namespace Freeman.Tests
                         Assert.That(side, Is.GreaterThan(0));
                         Assert.That(guide.TransformPoint((vertices[side] + vertices[side + 1]) * .5f).y,
                             Is.EqualTo(eyes).Within(.0001f));
-                        int start = uv.FindIndex(v => v.y < 0);
-                        if (start < 0) return 0;
-                        var facing = Quaternion.Euler(0, (float)map.TrailAt(beat).Heading, 0);
-                        var center = map.TrailPosition(beat, .65f);
-                        for (int i = start; i < vertices.Length; i++)
-                        {
-                            float height = guide.TransformPoint(vertices[i]).y - eyes;
-                            Assert.That(height, Is.InRange(.04f, .24f));
-                            Assert.That(Vector3.Dot(vertices[i] - center, facing * Vector3.right), Is.GreaterThanOrEqualTo(-.0001f));
-                        }
-                        return uv.Skip(start).Max(v => v.w);
+                        Assert.That(uv.All(v => v.y >= 0 && v.y < 1.5f), Is.True);
+                        Assert.That(uv.Where(v => v.y > 0).All(v => Mathf.Abs(v.x) == 1), Is.True);
                     }
-                    Assert.That(Cue(0), Is.Zero);
-                    Assert.That(Cue(4 - 2 / speed), Is.InRange(.35f, .51f));
-                    Assert.That(Cue(5), Is.GreaterThan(.7f));
-                    Assert.That(Cue(7.25), Is.Zero);
+                    Cue(0);
+                    Cue(4 - 2 / speed);
+                    Cue(5);
+                    Cue(7.25);
                 }
                 finally { corridor.Dispose(); }
             }
@@ -357,7 +348,7 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
-        public IEnumerator PivotArrowsFollowOneNoteLeadWhileTheFloorUsesFour()
+        public IEnumerator PivotShowsTwoSideRailsAtCorridorLeadWithoutFloatingArrows()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             yield return new EnterPlayMode();
@@ -378,20 +369,16 @@ namespace Freeman.Tests
                         corridor.Render(map.BeatToSeconds(16) - lead * fraction, SessionState.Playing, false);
                         Assert.IsTrue(guide.gameObject.activeSelf);
                         mesh.GetUVs(0, uv);
-                        int start = uv.FindIndex(v => v.y < 0);
-                        float expected = RhythmNoteVisuals.Opacity(lead * fraction, lead);
-                        if (fraction >= 1) Assert.That(start, Is.EqualTo(-1));
-                        else
-                        {
-                            Assert.That(start, Is.GreaterThan(0));
-                            Assert.That(uv.Skip(start).Max(v => v.w), Is.InRange(.78f * expected, expected + .0001f));
-                        }
+                        Assert.That(uv.All(v => v.y >= 0), Is.True);
                         float floorFade = RhythmNoteVisuals.Opacity(fraction * lead, 4 * lead);
-                        int pivot = uv.FindIndex(v => v.y == 0 && v.x < 0 && v.w <= floorFade + .0001f);
-                        Assert.That(pivot, Is.GreaterThanOrEqualTo(0));
-                        Assert.That(uv[pivot].w, Is.EqualTo(floorFade).Within(.0001f));
-                        Assert.That(GuideMarkers.Fade(fraction * lead, lead, true), Is.EqualTo(
-                            fraction == .5 ? 1 : 0).Within(.0001f));
+                        foreach (int side in new[] { -1, 1 })
+                        {
+                            int pivot = uv.FindIndex(v => v.y >= 2 && v.x == side);
+                            Assert.That(pivot, Is.GreaterThanOrEqualTo(0));
+                            Assert.That(uv[pivot].w, Is.EqualTo(floorFade).Within(.0001f));
+                            var p = guide.TransformPoint(mesh.vertices[pivot]);
+                            Assert.That(p.y, Is.EqualTo(1.638f).Within(.001f));
+                        }
                     }
                 }
                 finally { corridor.Dispose(); }
@@ -442,7 +429,7 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
-        public IEnumerator CorridorShowsOnlyTheNextTurnWhenThePathDoublesBack()
+        public IEnumerator CorridorKeepsBothEdgesClearOfArrowsWhenThePathDoublesBack()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             yield return new EnterPlayMode();
@@ -459,23 +446,11 @@ namespace Freeman.Tests
                 {
                     corridor.Render(map.BeatToSeconds(beat), SessionState.Playing, false);
                     var mesh = guide.GetComponent<MeshFilter>().sharedMesh;
-                    var triangle = mesh.triangles;
-                    var points = mesh.vertices;
                     var uv = mesh.uv;
-                    var sides = uv.Where(v => v.y > 0).ToArray();
-                    Assert.That(sides, Is.Not.Empty);
-                    Assert.That(sides.All(v => v.x == (beat == 16 ? 1 : -1)), Is.True);
-                    var center = map.TrailPosition(beat, .65f);
-                    int arrows = 0;
-                    for (int i = 0; i < triangle.Length; i += 3)
-                    {
-                        int a = triangle[i], b = triangle[i + 1];
-                        if (uv[a].y >= 0) continue; // Only the floating turn indicator.
-                        float turn = Vector3.Cross(points[a] - center, points[b] - center).y;
-                        Assert.That(beat == 16 ? -turn : turn, Is.GreaterThan(0));
-                        arrows++;
-                    }
-                    Assert.That(arrows, Is.GreaterThan(0));
+                    Assert.That(uv.All(v => v.y >= 0), Is.True);
+                    var sides = uv.Where(v => v.y >= 2).ToArray();
+                    Assert.That(sides.Any(v => v.x == -1) && sides.Any(v => v.x == 1), Is.True);
+                    Assert.That(sides.Count(v => v.x == -1), Is.EqualTo(sides.Count(v => v.x == 1)));
                 }
                 corridor.Render(map.BeatToSeconds(16), SessionState.Paused, false);
                 Assert.That(guide.gameObject.activeSelf, Is.False);

@@ -151,12 +151,9 @@ namespace Freeman
             indices.Clear();
             double step = (last - first) / Intervals;
             float distance = 0;
-            double previousHeading = 0, previousUntil = 0, turnDegrees = 0;
-            float turnOpacity = 0;
-            bool turnComplete = false;
-            double turnEnd = double.PositiveInfinity;
+            double previousHeading = 0;
             int cursor = 0;
-            Section origin = default, previous = default;
+            Section previous = default;
             for (double beat = first; ;)
             {
                 var pose = map.SampleTrail(beat, ref cursor, out double change);
@@ -168,29 +165,16 @@ namespace Freeman
                 else if (map.Sphere != null && cursor == map.Sphere.Keys.Count && vertices.Count > 0 && previousHeading == pose.Heading)
                     travel = previous.Forward;
                 var current = new Section(pose, stride, halfWidth, until, lead, travel);
-                if (vertices.Count == 0) origin = current;
-                else
+                if (vertices.Count > 0)
                 {
                     Vector3 delta = current.Center - previous.Center;
                     bool walking = delta.sqrMagnitude > 1e-12f;
-                    double yaw = pose.Heading - previousHeading;
-                    bool turning = Math.Abs(yaw) > 1e-6;
-                    bool pivot = turning && !walking;
-                    // Use the first continuous change of heading, even during a step.
-                    // A subsequent reversal must never cancel it or show opposing arrows.
-                    if (!turnComplete)
+                    if (!walking && Math.Abs(pose.Heading - previousHeading) > 1e-6)
                     {
-                        if (turning && turnDegrees * yaw >= 0)
-                        {
-                            if (turnDegrees == 0)
-                                turnOpacity = pivot ? RhythmNoteVisuals.Opacity(previousUntil, noteLead) : previous.Opacity;
-                            turnDegrees += yaw;
-                        }
-                        else if (turnDegrees != 0)
-                        {
-                            turnComplete = true;
-                            turnEnd = seconds + previousUntil;
-                        }
+                        // During a pivot the centre is stationary. Trace only the two
+                        // moving edges, leaving the space in front of the player clear.
+                        PivotRail(previous.Left, current.Left, -1, previous.Opacity, current.Opacity);
+                        PivotRail(previous.Right, current.Right, 1, previous.Opacity, current.Opacity);
                     }
                     if (walking)
                     {
@@ -203,7 +187,6 @@ namespace Freeman
                     }
                 }
                 AddRow(current, distance);
-                previousUntil = until;
                 previousHeading = pose.Heading;
                 if (beat >= last) break;
                 previous = current;
@@ -213,9 +196,7 @@ namespace Freeman
                 beat = next > beat ? next : last;
             }
 
-            AddMarkers(seconds, turnEnd);
-            turnOpacity *= Mathf.SmoothStep(0, 1, Mathf.Abs((float)turnDegrees) / 3f);
-            if (turnOpacity > .00001f) AddTurn(origin, (float)turnDegrees, turnOpacity, seconds);
+            AddMarkers(seconds);
             root.SetActive(indices.Count != 0);
             mesh.Clear();
             if (indices.Count == 0) return;
@@ -227,8 +208,7 @@ namespace Freeman
             mesh.SetTriangles(indices, 0);
         }
 
-        // UV.y distinguishes floor (0), side chevrons (positive) and the
-        // upcoming turn (negative). No continuous surfaces at eye level.
+        // UV.y distinguishes the floor (0), walking marks (around 1) and pivot rails (2..3).
         void AddRow(Section s, float distance)
         {
             Add(s.Left, -1, 0, distance, s.Opacity);
@@ -238,7 +218,7 @@ namespace Freeman
             Add(s.Right, 1, 0, distance, s.Opacity);
         }
 
-        void AddMarkers(double seconds, double turnEnd)
+        void AddMarkers(double seconds)
         {
             // Only emit quads for marks currently in view of the song clock.
             int first = markers.FirstAfter(seconds + .25 * noteLead);
@@ -247,14 +227,12 @@ namespace Freeman
                 var mark = markers.Marks[i];
                 double until = mark.Seconds - seconds;
                 if (until >= 2 * noteLead) break;
-                bool pivot = mark.Pivot != 0;
-                if (pivot && mark.Seconds >= turnEnd - 1e-6) continue;
-                float fade = GuideMarkers.Fade(until, noteLead, pivot);
+                float fade = GuideMarkers.Fade(until, noteLead);
                 if (fade <= 0) continue;
 
                 // Ease each stroke forward as it appears. Limit travel to
                 // keep adjacent marks in order on fast and accelerating turns.
-                double age = (pivot ? noteLead : 2 * noteLead) - until;
+                double age = 2 * noteLead - until;
                 float slide = Mathf.Min(.24f * reach, .18f * mark.Speed) * (float)Math.Exp(-6 * age);
                 Vector3 basePoint = mark.Position + Vector3.up * eyeHeight + mark.Forward * (.3f * reach - slide);
                 Vector3 up = Vector3.up * (.24f * reach);
@@ -268,26 +246,15 @@ namespace Freeman
             }
         }
 
-        // Draw a curved sign along the next turn, above the note field. Angular
-        // sizing keeps even the last few degrees of a turn legible at any reach.
-        void AddTurn(Section origin, float degrees, float opacity, double seconds)
+        void PivotRail(Vector3 start, Vector3 end, float side, float startAlpha, float endAlpha)
         {
-            float radius = Mathf.Max(.82f, halfWidth);
-            Vector3 side = Vector3.Cross(Vector3.up, origin.Forward) * Mathf.Sign(degrees);
-            const float length = .61f;
-            int segments = Mathf.CeilToInt(length / .05f);
-            for (int i = 0; i <= segments; i++)
-            {
-                float angle = length * i / segments;
-                // Leave the central field for the approaching notes.
-                float azimuth = angle + .365f;
-                Vector3 front = origin.Center + radius * (origin.Forward * Mathf.Cos(azimuth) + side * Mathf.Sin(azimuth));
-                float wave = .9f + .1f * Mathf.Cos((float)seconds * 8 - angle * 12);
-                float fade = opacity * wave * Mathf.SmoothStep(0, 1, (length - angle) / .105f);
-                if (i != 0) Connect(vertices.Count - 2, 0, 2);
-                Add(front + Vector3.up * (eyeHeight + radius * .05f), 0, -1, angle, fade);
-                Add(front + Vector3.up * (eyeHeight + radius * .28f), 0, -2, angle, fade);
-            }
+            var lift = Vector3.up * eyeHeight;
+            var half = Vector3.up * .012f;
+            Connect(vertices.Count, 0, 2);
+            Add(start + lift - half, side, 2, 0, startAlpha);
+            Add(start + lift + half, side, 3, 0, startAlpha);
+            Add(end + lift - half, side, 2, 0, endAlpha);
+            Add(end + lift + half, side, 3, 0, endAlpha);
         }
 
         void Add(Vector3 position, float side, float surface, float distance, float alpha)
