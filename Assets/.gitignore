@@ -1,0 +1,25 @@
+# Keep the Unity template and old capture copies out of the game project.
+/Readme.asset
+/Readme.asset.meta
+/TutorialInfo/
+/TutorialInfo.meta
+/Scenes/SampleScene.unity
+/Scenes/SampleScene.unity.meta
+/Freeman/Content/RecordingCharts/
+/Freeman/Content/RecordingCharts.meta
+
+# Keep XR rig and simulation dependencies when reimporting the Starter Assets.
+/Samples/XR Interaction Toolkit/3.7.0/Starter Assets/DemoScene.unity*
+/Samples/XR Interaction Toolkit/3.7.0/Starter Assets/Presets
+/Samples/XR Interaction Toolkit/3.7.0/Starter Assets/Presets.meta
+/Samples/XR Interaction Toolkit/3.7.0/Starter Assets/TunnelingVignette
+/Samples/XR Interaction Toolkit/3.7.0/Starter Assets/TunnelingVignette.meta
+/Samples/XR Interaction Toolkit/3.7.0/Starter Assets/DemoAssets/**
+!/Samples/XR Interaction Toolkit/3.7.0/Starter Assets/DemoAssets/Sprites
+!/Samples/XR Interaction Toolkit/3.7.0/Starter Assets/DemoAssets/Sprites.meta
+!/Samples/XR Interaction Toolkit/3.7.0/Starter Assets/DemoAssets/Sprites/Forward.png*
+!/Samples/XR Interaction Toolkit/3.7.0/Starter Assets/DemoAssets/Sprites/LegibilityMask.png*
+!/Samples/XR Interaction Toolkit/3.7.0/Starter Assets/DemoAssets/Sprites/Round Radius 4 Outline.png*
+!/Samples/XR Interaction Toolkit/3.7.0/Starter Assets/DemoAssets/Textures
+!/Samples/XR Interaction Toolkit/3.7.0/Starter Assets/DemoAssets/Textures.meta
+!/Samples/XR Interaction Toolkit/3.7.0/Starter Assets/DemoAssets/Textures/Concrete_Normal.tif*
