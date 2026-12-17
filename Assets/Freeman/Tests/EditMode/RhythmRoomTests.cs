@@ -139,6 +139,8 @@ namespace Freeman.Tests
         [TestCase("UmiyuriKaiteitan", "constraint", 238, 61.5)]
         [TestCase("UmiyuriKaiteitan", "freedom", 238, 61.5)]
         [TestCase("Meinichi", "debug", 222, 54.6636774194)]
+        [TestCase("WarningWarningWarning", "ver4", 163, 56.8404651163)]
+        [TestCase("Mousou", "freedom", 108, 58.9090909091)]
         public void BundledPreviewUsesTheSourceBeatAndSongOffset(string song, string chart, double beat, double seconds)
         {
             var map = Load(song, chart);
@@ -154,12 +156,15 @@ namespace Freeman.Tests
             var game = CreateRoomGame();
             game.head.position = Vector3.up * 1.65f;
             foreach (var map in new[] { Load("Gekkou", "freedom"), Load("UmiyuriKaiteitan", "constraint"),
-                Load("UmiyuriKaiteitan", "freedom"), Load("Meinichi", "debug") })
+                Load("UmiyuriKaiteitan", "freedom"), Load("Meinichi", "debug"),
+                Load("WarningWarningWarning", "ver4"), Load("Mousou", "freedom") })
             {
                 using var trial = new RhythmSettingsPreview(game, game.transform, new Pose(game.head.position,
                     Quaternion.identity), map, .065f, 0);
                 game.head.rotation = trial.Root.rotation;
-                int beat = (int)(map.PreviewBeat.Value / 2) * 2 + 2;
+                int beatsPerTap = map.Bpm <= 150 ? 1 : 2;
+                int tapIndex = (int)(map.PreviewBeat.Value / beatsPerTap) + 1;
+                int beat = tapIndex * beatsPerTap;
                 double hit = map.BeatToSeconds(beat);
                 var block = new MaterialPropertyBlock();
                 foreach (double speed in new[] { .5, 1, 3 })
@@ -169,12 +174,12 @@ namespace Freeman.Tests
                     trial.Render(.05, game.head, map.BeatToSeconds(map.PreviewBeat.Value));
                     trial.Render(.18, game.head, hit - .05);
                     var ring = trial.Root.GetComponentsInChildren<Renderer>().Where(r =>
-                        r.name == "Shrinking approach" && r.transform.parent.name.StartsWith($"Corner {beat / 2 % 4} "))
+                        r.name == "Shrinking approach" && r.transform.parent.name.StartsWith($"Corner {tapIndex % 4} "))
                         .OrderBy(r => RhythmNoteVisuals.SourceScale(r, block)).First();
                     Assert.That(RhythmNoteVisuals.SourceScale(ring, block), Is.GreaterThan(RhythmNoteVisuals.ApproachEndScale));
                     trial.Configure(.7f, .065f, -.15f, speed == 3 ? .5 : 3);
                     trial.Render(.23, game.head, hit);
-                    Assert.True(ring.gameObject.activeInHierarchy);
+                    Assert.True(ring.gameObject.activeInHierarchy, $"{map.Title} at {speed}x");
                     Assert.That(RhythmNoteVisuals.SourceScale(ring, block),
                         Is.EqualTo(RhythmNoteVisuals.ApproachEndScale).Within(.0001f), map.Title);
                 }
@@ -296,14 +301,16 @@ namespace Freeman.Tests
             Assert.That(room.Fits(RhythmRoomArea.Translate(footprint, anchor)), Is.True);
         }
 
-        [TestCase("Gekkou", "freedom", 579)]
-        [TestCase("UmiyuriKaiteitan", "constraint", 305)]
-        [TestCase("UmiyuriKaiteitan", "freedom", 570)]
-        public void BundledTrackFitsMeasuredSpaceAndContainsAllTargets(string song, string chart, int expectedNotes)
+        [TestCase("Gekkou", "freedom", 579, -8)]
+        [TestCase("UmiyuriKaiteitan", "constraint", 305, -8)]
+        [TestCase("UmiyuriKaiteitan", "freedom", 570, -8)]
+        [TestCase("WarningWarningWarning", "ver4", 613, 0)]
+        [TestCase("Mousou", "freedom", 620, 0)]
+        public void BundledTrackFitsMeasuredSpaceAndContainsAllTargets(string song, string chart, int expectedNotes, int startBeat)
         {
             var map = Load(song, chart);
             Assert.That(map.Notes.Length, Is.EqualTo(expectedNotes));
-            Assert.That(map.StartBeat, Is.EqualTo(-8));
+            Assert.That(map.StartBeat, Is.EqualTo(startBeat));
             var clip = Resources.Load<AudioClip>($"FreemanSongs/{song}/{song}");
             var cover = Resources.Load<Texture2D>($"FreemanSongs/{song}/Cover");
             Assert.That(clip, Is.Not.Null);
@@ -1216,6 +1223,10 @@ namespace Freeman.Tests
             Assert.That(BadgeLabel("UMIYURI KAITEITAN", "6").text, Is.EqualTo("CONSTRAINT 6"));
             Assert.That(BadgeLabel("UMIYURI KAITEITAN", "13").text, Is.EqualTo("FREEDOM 13"));
             Assert.That(BadgeLabel("GEKKOU", "13+").text, Is.EqualTo("FREEDOM 13+"));
+            Assert.That(BadgeLabel("MOUSOU", "😶").text, Does.StartWith("FREEDOM"));
+            var versions = hall.Find("WARNING WARNING WARNING poster/Difficulty options");
+            Assert.That(versions.childCount, Is.EqualTo(1));
+            Assert.That(BadgeLabel("WARNING WARNING WARNING", "🚫").text, Does.StartWith("VER4"));
             var debugLabel = BadgeLabel("MEINICHI", "✝️");
             Assert.That(debugLabel.text, Is.EqualTo(debugLabel.font.HasCharacter('✝') ? "DEBUG ✝" : "DEBUG †"));
             Tick();

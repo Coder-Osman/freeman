@@ -15,6 +15,8 @@ namespace Freeman.Tests
         [TestCase("UmiyuriKaiteitan", "constraint")]
         [TestCase("UmiyuriKaiteitan", "freedom")]
         [TestCase("Meinichi", "debug")]
+        [TestCase("WarningWarningWarning", "ver4")]
+        [TestCase("Mousou", "freedom")]
         public void AutomaticHitsFollowAudioTimeAcrossFrameDrops(string song, string chart)
         {
             string path = "FreemanSongs/" + song + "/";
@@ -57,6 +59,20 @@ namespace Freeman.Tests
                 room.UpdateWithRays(false, false, false, Vector2.zero, left ? ray : default, left ? default : ray);
             }
             Click("Start menu/Auto Play", false);
+            var selection = entry.Find("Auto play selection");
+            var songTitle = selection.Find("Title").GetComponent<Text>();
+            var difficulty = selection.Find("Difficulty").GetComponent<Text>();
+            Click("Auto play selection/Previous", false);
+            Assert.That(songTitle.text, Is.EqualTo("妄想感傷代償連盟"));
+            Assert.That(difficulty.text, Does.Contain("FREEDOM"));
+            Click("Auto play selection/Previous", false);
+            Assert.That(songTitle.text, Is.EqualTo("WARNING×WARNING×WARNING"));
+            Assert.That(difficulty.text, Does.Contain("VER4"));
+            Click("Auto play selection/Harder", false);
+            Assert.That(difficulty.text, Does.Contain("VER4"));
+            Click("Auto play selection/Next", false);
+            Click("Auto play selection/Next", false);
+            Assert.That(songTitle.text, Is.EqualTo("月光"));
             Click("Auto play selection/Free", true);
             Click("Auto play selection/Play", false);
             Assert.IsTrue(game.FreeView && game.AutoPlaying);
