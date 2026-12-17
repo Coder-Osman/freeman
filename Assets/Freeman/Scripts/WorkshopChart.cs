@@ -57,12 +57,10 @@ namespace Freeman
             using var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None, MaxDepth = 12 };
             var root = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
             if (reader.Read()) throw new FormatException("谱面末尾有额外数据");
-            double version = Number(root, "version");
-            if (version == 1) return JsonUtility.FromJson<WorkshopProject>(json);
-            if (version != 2) throw new FormatException("不支持此谱面版本");
+            if (Number(root, "version") != 2) throw new FormatException("不支持此谱面版本");
             Item(root, "version", "title", "audio", "start", "end", "height", "radius", "trail", "notes");
             var p = new WorkshopProject {
-                version = 2, title = Text(root, "title"), audio = Text(root, "audio"),
+                title = Text(root, "title"), audio = Text(root, "audio"),
                 start = Number(root, "start"), end = Number(root, "end"),
                 sphere = new WorkshopSphere((float)Number(root, "height"), (float)Number(root, "radius"))
             };
@@ -114,7 +112,6 @@ namespace Freeman
 
         public static string Encode(WorkshopProject p)
         {
-            if (p.version == 1) return JsonUtility.ToJson(p, true);
             if (!p.Validate(600)) throw new FormatException("无效的球面谱");
             var trail = new JArray();
             foreach (var k in p.sphere.Keys)

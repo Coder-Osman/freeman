@@ -106,6 +106,56 @@ namespace Freeman.Tests
             finally { Directory.Delete(root, true); }
         }
 
+        [Test]
+        public void WalkingPreservesHeightOffsetTurnsAndUnrecordedKeys()
+        {
+            var sphere = NewSong("行走", "audio.wav", Vector3.up * 1.65f, .7f).sphere;
+            sphere.Set(2, Vector3.right, 45);
+            sphere.Set(4, Vector3.right * 2, 90);
+            var eye = new Vector3(.6f, 1.55f, 0);
+            Assert.True(WorkshopFollow.Centered(eye, sphere.At(1).Center));
+            Assert.False(WorkshopFollow.Centered(eye + .11f * Vector3.right, sphere.At(1).Center));
+            var take = new WorkshopFollow(sphere, 1, eye);
+            for (int i = 0; i <= 144; i++)
+            {
+                float dt = i / 72f;
+                Vector3 step = new Vector3(Mathf.Min(dt, 1), .2f * Mathf.Sin(dt), Mathf.Max(0, dt - 1));
+                Assert.True(take.Record(1 + dt, eye + step, out string error), error);
+            }
+            Assert.True(sphere.Valid(4));
+            Assert.Less(sphere.Keys.Count, 12);
+            Assert.That(sphere.At(.5).Center.x, Is.EqualTo(.25f).Within(.001));
+            Assert.That(sphere.At(2).Center.x, Is.EqualTo(1.5f).Within(.016));
+            Assert.That(sphere.At(2).Heading, Is.EqualTo(45).Within(.01));
+            Assert.That(sphere.At(3).Center, Is.EqualTo(new Vector3(1.5f, sphere.Height, 1)));
+            Assert.That(sphere.At(4).Center.x, Is.EqualTo(2));
+            Assert.False(take.Record(3.02, eye + Vector3.right * 9, out _));
+            Assert.AreEqual(3, sphere.Keys[sphere.Keys.Count - 2].Time);
+        }
+
+        [Test]
+        public void UnstartedAndFullTakesLeaveTheChartIntact()
+        {
+            var sphere = new WorkshopSphere(1.5f, .6f);
+            for (int i = 0; i < WorkshopSphere.MaxKeys; i++) sphere.Set(i, Vector3.zero, i);
+            var take = new WorkshopFollow(sphere, .5, Vector3.zero);
+            Assert.True(take.Record(.5, Vector3.zero, out _));
+            Assert.False(take.Record(.51, Vector3.right * .01f, out _));
+            Assert.False(take.Recorded);
+            Assert.True(sphere.Valid(WorkshopSphere.MaxKeys));
+            Assert.AreEqual(1, sphere.Keys[1].Time);
+
+            // Replacing two dense keys on a full track must keep the prefix.
+            sphere.Keys[2] = new WorkshopSphere.Key(1.01, sphere.Keys[2].Center, 2);
+            take = new WorkshopFollow(sphere, .95, Vector3.zero);
+            Assert.True(take.Record(1.05, .1f * Vector3.right, out _));
+            Assert.AreEqual(0, sphere.Keys[0].Time);
+            Assert.AreEqual(.95, sphere.Keys[1].Time);
+            Assert.AreEqual(1.05, sphere.Keys[2].Time);
+            Assert.AreEqual(3, sphere.Keys[3].Time);
+            Assert.True(sphere.Valid(WorkshopSphere.MaxKeys));
+        }
+
         [UnityTest]
         public IEnumerator MoveSphereScrubStampReopenAndPlay()
         {
@@ -127,7 +177,7 @@ namespace Freeman.Tests
                 typeof(RhythmWorkshop).GetMethod("LoadAudio", flags).Invoke(workshop, new object[] { dir, p, true });
                 double limit = Time.realtimeSinceStartupAsDouble + 10;
                 while (!workshop.CanLeave && Time.realtimeSinceStartupAsDouble < limit) yield return null;
-                Assert.AreEqual(2, p.version);
+                Assert.NotNull(p.sphere);
                 var panel = GameObject.Find("Workshop controls").transform.Find("Editor");
                 var right = game.rightController;
                 var press = new WorkshopHandInput(true, true, true);
@@ -149,6 +199,56 @@ namespace Freeman.Tests
                     typeof(RhythmWorkshop).GetMethod("Seek", flags).Invoke(workshop, new object[] { t });
                     Tick();
                 }
+                FieldInfo Field(string name) => typeof(RhythmWorkshop).GetField(name, flags);
+                void Hold() => room.UpdateWorkshop(default, release, false, false, Vector2.zero, false, false, followHeld: true);
+                void LongPress()
+                {
+                    Hold();
+                    Field("followPressed").SetValue(workshop, Time.unscaledTimeAsDouble - .4);
+                    Hold();
+                }
+                var globe = GameObject.Find("Note sphere").transform;
+                Color ColorOfRing()
+                {
+                    var block = new MaterialPropertyBlock();
+                    globe.Find("Latitude").GetComponent<LineRenderer>().GetPropertyBlock(block);
+                    return block.GetColor("_BaseColor");
+                }
+                var preview = (AudioSource)Field("preview").GetValue(workshop);
+                Seek(0);
+                Assert.Greater(ColorOfRing().b, ColorOfRing().g);
+                game.head.position += Vector3.right * .4f;
+                LongPress();
+                Assert.Greater(ColorOfRing().g, ColorOfRing().b);
+                Assert.Null(Field("follow").GetValue(workshop));
+                game.head.position -= Vector3.right * .4f;
+                Hold();
+                Assert.Null(Field("follow").GetValue(workshop));
+                Tick(release);
+                Click("Speed");
+                Click("Speed");
+                Click("Play");
+                Assert.AreEqual(.5f, preview.pitch);
+                Field("playDsp").SetValue(workshop, AudioSettings.dspTime - .4);
+                Tick();
+                Assert.That((double)Field("time").GetValue(workshop), Is.EqualTo(.2).Within(.05));
+                Seek(0);
+                Hold();
+                Tick();
+                Assert.Null(Field("follow").GetValue(workshop));
+                LongPress();
+                Assert.NotNull(Field("follow").GetValue(workshop));
+                Assert.AreEqual(1, preview.pitch);
+                game.head.position += Vector3.right * .2f;
+                Field("playDsp").SetValue(workshop, AudioSettings.dspTime - .2);
+                room.UpdateWorkshop(press, press, true, false, Vector2.left, false, false, followHeld: true);
+                Assert.AreEqual(0, p.notes.Count);
+                Assert.AreEqual(1, preview.pitch);
+                Assert.That(globe.localPosition.x, Is.EqualTo(.2f).Within(.001));
+                Tick(release);
+                Assert.False((bool)Field("playing").GetValue(workshop));
+                Assert.AreEqual(.5f, preview.pitch);
+                Assert.AreEqual(.2f, WorkshopLibrary.Read(dir).sphere.Keys.Last().Center.x, .001f);
                 Seek(1);
                 Click("Sphere");
                 right.position = new Vector3(0, 1, .2f);
@@ -156,18 +256,32 @@ namespace Freeman.Tests
                 right.position += Vector3.right;
                 Tick(held);
                 Tick(release);
-                Assert.AreEqual(2, p.sphere.Keys.Count);
-                Assert.AreEqual(1, p.sphere.At(1).Center.x);
+                Assert.AreEqual(.2f, p.sphere.At(1).Center.x, .001f);
                 Click("Sphere Forward");
                 Assert.AreEqual(15, p.sphere.At(1).Heading);
                 Seek(.5);
-                var globe = GameObject.Find("Note sphere").transform;
-                Assert.That(globe.localPosition.x, Is.EqualTo(.5f).Within(.001));
-                Tick(press);
-                right.position += Vector3.forward;
-                Tick(held);
+                float heading = p.sphere.At(.5).Heading;
+                LongPress();
                 Tick(); // tracking lost
-                Assert.AreEqual(2, p.sphere.Keys.Count);
+                Assert.Null(Field("follow").GetValue(workshop));
+                Assert.False((bool)Field("playing").GetValue(workshop));
+                LongPress();
+                Assert.Null(Field("follow").GetValue(workshop), "Reacquiring a held stick must not restart recording.");
+                Tick(release);
+
+                // A take can also start during slow preview. Stop exactly on the trim boundary.
+                Seek(1.8);
+                Click("Play");
+                LongPress();
+                Assert.AreEqual(1, preview.pitch);
+                Field("playDsp").SetValue(workshop, AudioSettings.dspTime - .25);
+                Hold();
+                Assert.IsNull(Field("follow").GetValue(workshop));
+                Assert.AreEqual(p.end, Field("time").GetValue(workshop));
+                Assert.AreEqual(.5f, preview.pitch);
+                Assert.AreEqual(p.end, WorkshopLibrary.Read(dir).sphere.Keys.Last().Time);
+                Tick(release);
+                Seek(.5);
                 Click("Notes");
                 Click("Flick");
                 right.position = globe.position + .25f * Vector3.forward;
@@ -175,7 +289,7 @@ namespace Freeman.Tests
                 Tick(release);
                 var saved = WorkshopLibrary.Read(dir);
                 var n = saved.notes.Single();
-                Assert.That(n.angles.x, Is.EqualTo(-7.5f).Within(.01));
+                Assert.That(n.angles.x, Is.EqualTo(-heading).Within(.01));
                 Assert.That(Vector3.Distance(globe.localPosition, n.position), Is.EqualTo(saved.sphere.Radius).Within(.001));
                 Assert.Less(Vector3.Distance(n.position, GameObject.Find("Workshop right placement cursor").transform.localPosition), .001);
                 Click("Test");

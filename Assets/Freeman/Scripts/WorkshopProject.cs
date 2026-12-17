@@ -6,7 +6,6 @@ using UnityEngine;
 
 namespace Freeman
 {
-    [Serializable]
     internal sealed class WorkshopProject
     {
         internal const double MinimumGap = .001;
@@ -26,37 +25,33 @@ namespace Freeman
             return Quaternion.Euler(pitch * Mathf.Rad2Deg, yaw * Mathf.Rad2Deg, 0);
         }
 
-        [Serializable]
         internal sealed class Point
         {
             public double time;
-            [NonSerialized] internal Vector2 angles;
+            internal Vector2 angles;
             public Vector3 position;
         }
 
-        [Serializable]
         internal sealed class Note
         {
             public string id = Guid.NewGuid().ToString("N");
             public NoteKind kind;
             public double time;
-            [NonSerialized] internal Vector2 angles;
+            internal Vector2 angles;
             public Vector3 position;
-            [NonSerialized] internal WorkshopSphere sphere;
-            [NonSerialized] internal float swing;
+            internal WorkshopSphere sphere;
+            internal float swing;
             public Quaternion facing = Quaternion.identity;
             public Vector3 strike = Vector3.up;
-            // Absent on older charts, whose saved 3D strike must be preserved.
-            public bool useDefaultStrike;
             public string parent;
             public List<Point> path = new List<Point>();
 
-            [NonSerialized] internal List<Point> curve;
+            internal List<Point> curve;
             public List<Point> Curve
             {
                 get
                 {
-                    if (sphere == null || path.Count == 0) return path;
+                    if (path.Count == 0) return path;
                     if (curve == null) curve = new List<Point>();
                     if (curve.Count > 0) return curve;
                     double from = time;
@@ -90,29 +85,10 @@ namespace Freeman
 
             public double End => path.Count == 0 ? time : path[path.Count - 1].time;
 
-            public void SetFacing(Quaternion orientation)
-            {
-                facing = orientation;
-                if (kind == NoteKind.Flick && useDefaultStrike) strike = facing * Vector3.up;
-            }
-
             public Vector3 Sample(double stamp)
             {
-                if (sphere != null)
-                {
-                    stamp = Math.Clamp(stamp, time, End);
-                    return sphere.Position(stamp, WorkshopSphere.AnglesAt(this, stamp));
-                }
-                Vector3 before = position;
-                double from = time;
-                foreach (var point in path)
-                {
-                    if (stamp <= point.time)
-                        return Vector3.Lerp(before, point.position, (float)((stamp - from) / (point.time - from)));
-                    before = point.position;
-                    from = point.time;
-                }
-                return before;
+                stamp = Math.Clamp(stamp, time, End);
+                return sphere.Position(stamp, WorkshopSphere.AnglesAt(this, stamp));
             }
 
             public bool SetPoint(double stamp, Vector3 target)
@@ -120,7 +96,7 @@ namespace Freeman
                 if (kind != NoteKind.Hold || stamp < time - MinimumGap || stamp > End + MinimumGap) return false;
                 if (Math.Abs(stamp - time) <= MinimumGap)
                 {
-                    if (sphere != null) angles = sphere.Angles(time, target);
+                    angles = sphere.Angles(time, target);
                     position = target;
                     return true;
                 }
@@ -130,34 +106,30 @@ namespace Freeman
                     var point = path[index];
                     if (Math.Abs(stamp - point.time) <= MinimumGap)
                     {
-                        if (sphere != null) point.angles = sphere.Angles(point.time, target);
+                        point.angles = sphere.Angles(point.time, target);
                         point.position = target;
                         return true;
                     }
                     if (stamp > point.time) continue;
                     if (path.Count >= MaximumPoints) return false;
-                    path.Insert(index, new Point { time = stamp, position = target, angles = sphere?.Angles(stamp, target) ?? default });
+                    path.Insert(index, new Point { time = stamp, position = target, angles = sphere.Angles(stamp, target) });
                     return true;
                 }
                 return false;
             }
         }
 
-        // Old drafts retain their exact free-space geometry. All new audio
-        // imports go through NewSong, which authors only angular coordinates.
-        public int version = 1;
-        [NonSerialized] internal WorkshopSphere sphere;
+        internal WorkshopSphere sphere;
 
         internal static WorkshopProject NewSong(string name, string file, Vector3 eye, float radius)
         {
             var track = new WorkshopSphere(Mathf.Clamp(eye.y - .05f, radius, 4), radius);
             track.Set(0, eye, 0);
-            return new WorkshopProject { version = 2, title = name, audio = file, sphere = track };
+            return new WorkshopProject { title = name, audio = file, sphere = track };
         }
 
         internal void Resolve()
         {
-            if (sphere == null) return;
             foreach (var note in notes) sphere.Resolve(note, ParentOf(note));
         }
 
@@ -211,7 +183,7 @@ namespace Freeman
 
         public bool Validate(double duration)
         {
-            if (version == 2 ? sphere == null || !sphere.Valid(duration) : version != 1 || sphere != null) return false;
+            if (sphere == null || !sphere.Valid(duration)) return false;
             if (!SetRange(start, end, duration) || notes == null || notes.Count > MaximumNotes) return false;
             var ids = new HashSet<string>(StringComparer.Ordinal);
             foreach (var note in notes)
@@ -221,12 +193,12 @@ namespace Freeman
                     !ValidPosition(new Vector3(note.facing.x, note.facing.y, note.facing.z)) || !Finite(note.facing.w) ||
                     !ValidPosition(note.strike) || note.path == null || note.path.Count > MaximumPoints ||
                     (note.kind == NoteKind.Hold) != (note.path.Count > 0)) return false;
-                if (sphere != null && (!ValidAngles(note.angles) || !float.IsFinite(note.swing))) return false;
+                if (!ValidAngles(note.angles) || !float.IsFinite(note.swing)) return false;
                 double stamp = note.time;
                 foreach (var point in note.path)
                 {
                     if (point == null || !Finite(point.time) || point.time <= stamp || point.time > duration ||
-                        !ValidPosition(point.position) || sphere != null && !ValidAngles(point.angles)) return false;
+                        !ValidPosition(point.position) || !ValidAngles(point.angles)) return false;
                     stamp = point.time;
                 }
             }
@@ -236,24 +208,14 @@ namespace Freeman
                  note.time >= hold.time && note.time <= hold.End));
         }
 
-        // Local zero is the author's starting point. Attached heads lie on a
-        // Hold, so their cached positions must not inflate the room after edits.
+        // Enclose the origin and every swept sphere, including empty stretches.
         internal Rect DisplayBounds()
         {
             var bounds = new Bounds(Vector3.zero, Vector3.zero);
-            if (sphere != null)
+            foreach (var key in sphere.Keys)
             {
-                foreach (var key in sphere.Keys)
-                {
-                    bounds.Encapsulate(key.Center - Vector3.one * sphere.Radius);
-                    bounds.Encapsulate(key.Center + Vector3.one * sphere.Radius);
-                }
-            }
-            foreach (var note in notes)
-            {
-                if (!string.IsNullOrEmpty(note.parent)) continue;
-                bounds.Encapsulate(note.position);
-                foreach (var point in note.path) bounds.Encapsulate(point.position);
+                bounds.Encapsulate(key.Center - Vector3.one * sphere.Radius);
+                bounds.Encapsulate(key.Center + Vector3.one * sphere.Radius);
             }
             const float margin = 2;
             return Rect.MinMaxRect(bounds.min.x - margin, bounds.min.z - margin, bounds.max.x + margin, bounds.max.z + margin);
@@ -280,7 +242,7 @@ namespace Freeman
                 var rendered = new Beatmap.Note
                 {
                     Beat = note.time - start,
-                    SphereHold = sphere != null && note.kind == NoteKind.Hold ? note : null,
+                    SphereHold = note.kind == NoteKind.Hold ? note : null,
                     Position = position,
                     Orientation = note.facing.normalized,
                     StrikeDirection = note.kind == NoteKind.Flick ? note.strike.normalized : (Vector3?)null,
@@ -288,8 +250,8 @@ namespace Freeman
                 };
                 if (note.kind == NoteKind.Hold)
                 {
-                    var path = new List<Beatmap.Point> { new Beatmap.Point { Beat = rendered.Beat, Position = position } };
-                    path.AddRange(note.path.Select(point => new Beatmap.Point { Beat = point.time - start, Position = point.position }));
+                    var path = new List<Beatmap.Point> { new Beatmap.Point { Beat = rendered.Beat } };
+                    path.AddRange(note.path.Select(point => new Beatmap.Point { Beat = point.time - start }));
                     rendered.Hold = path.ToArray();
                 }
                 playable.Add(rendered);

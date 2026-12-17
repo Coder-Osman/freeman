@@ -121,6 +121,7 @@ namespace Freeman
             panel.AddTransport(Icon.Forward, "前进 0.01 秒", -223, () => Seek(time + Frame));
             panel.AddTransport(Icon.TrimStart, "把当前时间设为裁剪起点", -119, () => SetTrim(true));
             panel.AddTransport(Icon.TrimEnd, "把当前时间设为裁剪终点", 201, () => SetTrim(false));
+            panel.AddSpeed(CycleSpeed);
             panel.AddTransport(Icon.Zoom, "缩放时间轴    全曲 / 30 秒 / 5 秒", 402, Zoom);
 
             var notes = WorkshopPanel.Section.Notes;
@@ -129,7 +130,7 @@ namespace Freeman
             AddMode(Icon.Hold, "长条音符  ·  依次放置起点和终点", notes, 2, Tool.Hold);
             AddMode(Icon.Select, "选中音符", notes, 3, Tool.Select);
             AddMode(Icon.Move, "移动音符", notes, 4, Tool.Move);
-            panel.AddTool(Icon.Facing, "对齐音符所在时刻的球心或旧谱站位", notes, 5, FaceMe);
+            panel.AddTool(Icon.Facing, "查看当前球心的距离和方向", notes, 5, LocateCenter);
             AddMode(Icon.Strike, "设置滑击的打击方向", notes, 6, Tool.Strike);
             panel.AddTool(Icon.Jump, "跳到选中音符的时间", notes, 7, () => { if (selected != null) Seek(selected.time); });
             panel.AddTool(Icon.Retime, "将选中的音符移到此时", notes, 8, Retiming);
@@ -159,7 +160,7 @@ namespace Freeman
             panel.AddTool(icon, hint, section, index, () => Choose(mode), () => tool == mode);
 
         public void Update(WorkshopHandInput left, WorkshopHandInput right, bool inArea, bool play, bool toggleControls,
-            Vector2 stick, bool recallPanel, bool back)
+            Vector2 stick, bool recallPanel, bool back, bool followHeld = false)
         {
             PollImport();
             if (!visible || ExitRequested) return;
@@ -169,11 +170,12 @@ namespace Freeman
                 message = "已取消手绘";
                 back = false;
             }
-            if (draggingCenter && (back || !inArea || !right.Tracked || toggleControls || recallPanel))
+            if (UpdateFollow(followHeld, inArea && right.Tracked, back))
             {
-                CancelDrag();
-                message = "已取消移动球心";
-                back = false;
+                placementCursor.enabled = false;
+                if (controlsVisible) panel.Input(default, default, 0, Scrub, PanTimeline);
+                UpdateVisuals(inArea);
+                return;
             }
             bool wasAdjustingTime = panel.AdjustingTime;
             bool wasConfirming = pendingDeletion.HasValue;
@@ -191,7 +193,7 @@ namespace Freeman
                 panel.SetVisible(controlsVisible);
             }
             if (!inArea) Pause();
-            if (play && inArea && drawing.Count == 0 && !draggingCenter && !wasConfirming && !wasAdjustingTime) TogglePlay();
+            if (play && inArea && drawing.Count == 0 && !wasConfirming && !wasAdjustingTime) TogglePlay();
             Advance();
             double beforeDrag = time;
 
@@ -212,7 +214,7 @@ namespace Freeman
             }
 #endif
             if (controlsVisible)
-                panel.Input(ray, inArea && !busy && !dismiss && drawing.Count == 0 && !draggingCenter ? left : default, stick.y, Scrub, PanTimeline);
+                panel.Input(ray, inArea && !busy && !dismiss && drawing.Count == 0 ? left : default, stick.y, Scrub, PanTimeline);
             if (wasAdjustingTime && !panel.AdjustingTime) FinishTimelineDrag();
             if (!visible || ExitRequested) return;
 
@@ -224,7 +226,7 @@ namespace Freeman
                 return;
             }
 
-            bool stickSeek = inArea && drawing.Count == 0 && !draggingCenter && !wasAdjustingTime && !panel.Dragging && !recallPanel &&
+            bool stickSeek = inArea && drawing.Count == 0 && !wasAdjustingTime && !panel.Dragging && !recallPanel &&
                 Mathf.Abs(stick.x) > .18f && HasMusic && !busy;
             if (stickSeek)
                 Seek(time + stick.x * (Mathf.Abs(stick.x) > .8f ? 4 : .5) * Time.unscaledDeltaTime);
@@ -236,12 +238,9 @@ namespace Freeman
 
             var position = scene.InverseTransformPoint(game.rightController.TransformPoint(Vector3.forward * TipOffset));
             bool canEdit = right.Tracked && inArea && HasMusic && !busy;
-            bool editingSphere = Track != null && panel.ShowingSphere;
-            if (editingSphere && canEdit) DragCenter(right, scene.InverseTransformPoint(game.rightController.position));
-            if (Track != null) globe.Show(Track.At(time));
-            var facing = FacingFrom(scene.InverseTransformPoint(game.head.position), position);
-            if (editingSphere) canEdit = false;
-            else if (canEdit && Track != null && !ProjectToSurface(ref position, out facing))
+            Quaternion facing = Quaternion.identity;
+            if (panel.ShowingSphere) canEdit = false;
+            else if (canEdit && !ProjectToSurface(ref position, out facing))
             {
                 if (right.Pressed) message = "请把右手移离球心，选择方向";
                 canEdit = false;
@@ -254,26 +253,23 @@ namespace Freeman
                 if ((tool is Tool.AttachTap or Tool.AttachFlick) && selected?.kind == NoteKind.Hold)
                 {
                     double stamp = NearestOnHold(selected, position, out float distance);
-                    if (Track != null)
-                    {
-                        // Another point on the same Hold may be outside the current
-                        // sphere. Let the real tip touch that part of the path too.
-                        Vector3 raw = scene.InverseTransformPoint(game.rightController.TransformPoint(Vector3.forward * TipOffset));
-                        double other = NearestOnHold(selected, raw, out float rawDistance);
-                        if (rawDistance < distance) { stamp = other; distance = rawDistance; }
-                    }
+                    // Another point on the same Hold may be outside the current
+                    // sphere. Let the real tip touch that part of the path too.
+                    Vector3 raw = scene.InverseTransformPoint(game.rightController.TransformPoint(Vector3.forward * TipOffset));
+                    double other = NearestOnHold(selected, raw, out float rawDistance);
+                    if (rawDistance < distance) { stamp = other; distance = rawDistance; }
                     if (distance <= SelectionRadius * SelectionRadius)
                     {
                         attachment = stamp;
                         position = selected.Sample(stamp);
-                        facing = FacingFrom(Track?.At(stamp).Center ?? scene.InverseTransformPoint(game.head.position), position);
+                        facing = FacingFrom(Track.At(stamp).Center, position);
                     }
                 }
                 if (placementCursor.enabled) placementCursor.transform.SetLocalPositionAndRotation(position, facing);
                 if (right.Pressed)
                 {
                     if (tool == Tool.Draw) StartDrawing(position);
-                    else Place(position, facing, attachment);
+                    else Place(position, attachment);
                 }
             }
             if (drawing.Count > 0)
@@ -286,10 +282,26 @@ namespace Freeman
                 }
             }
 
+            UpdateVisuals(inArea);
+        }
+
+        void UpdateVisuals(bool inArea)
+        {
+            if (Track != null)
+            {
+                var key = Track.At(time);
+                globe.Show(key, inArea && WorkshopFollow.Centered(Eye, key.Center));
+            }
             if (dirty || Time.unscaledTimeAsDouble >= nextRedraw)
             {
                 nextRedraw = Time.unscaledTimeAsDouble + 1d / 25;
                 dirty = false;
+                if (follow != null)
+                {
+                    if (pendingHold != null) Track.Resolve(pendingHold, null);
+                    globe.Path(Track);
+                    panel.SetTrack(Track);
+                }
                 Refresh(inArea);
             }
             if (controlsVisible) panel.SetPlayhead(time);
@@ -313,6 +325,7 @@ namespace Freeman
                     selected == null ? selection : $"{KindName(selected.kind)}   {WorkshopPanel.Clock(selected.time)}    {selected.angles.x:0}° / {selected.angles.y:0}°";
             }
             const string unavailable = "正在等待位置追踪";
+            panel.ShowSpeed(follow != null ? 1 : PreviewSpeed);
             panel.Display(heading, inArea ? message : unavailable, selection,
                 project?.start ?? 0, project?.end ?? 0, viewStart, viewStart + ViewLength, Duration, zoom);
             DrawScene();
@@ -392,7 +405,8 @@ namespace Freeman
 
         public void Suspend()
         {
-            CancelDrag();
+            if (followPressed != null) waitForRelease = true;
+            StopFollow();
             Pause();
             StopDragAudio();
             scrubHits.Clear();
@@ -428,7 +442,7 @@ namespace Freeman
         void Advance()
         {
             if (!playing) return;
-            time = playFrom + Math.Max(0, AudioSettings.dspTime - playDsp);
+            time = playFrom + Math.Max(0, AudioSettings.dspTime - playDsp) * preview.pitch;
             if (time >= project.end) { time = project.end; Pause(); }
             if (time > viewStart + ViewLength) CenterView();
         }
@@ -436,14 +450,34 @@ namespace Freeman
         void TogglePlay()
         {
             if (!HasMusic || busy) return;
-            StopDragAudio();
             if (playing) { Pause(); return; }
             if (time < project.start || time >= project.end) Seek(project.start);
+            PlayAt(PreviewSpeed);
+        }
+
+        static readonly float[] Speeds = { 1, .75f, .5f, .25f, 1.25f, 1.5f };
+        int speedIndex;
+        float PreviewSpeed => Speeds[speedIndex];
+
+        void CycleSpeed()
+        {
+            Advance();
+            speedIndex = (speedIndex + 1) % Speeds.Length;
+            if (playing) PlayAt(PreviewSpeed);
+            message = $"试听速度  {PreviewSpeed:0.##}×  ·  跟随录制固定为 1×";
+            dirty = true;
+        }
+
+        void PlayAt(float speed)
+        {
+            Pause();
+            StopDragAudio();
+            preview.pitch = speed;
             playFrom = time;
             playDsp = AudioSettings.dspTime + .025;
             preview.timeSamples = SampleIndex(time);
             preview.PlayScheduled(playDsp);
-            preview.SetScheduledEndTime(playDsp + project.end - time);
+            preview.SetScheduledEndTime(playDsp + (project.end - time) / speed);
             playing = true;
             dirty = true;
         }
@@ -470,7 +504,7 @@ namespace Freeman
         {
             if (!HasMusic || busy) return;
             project.Resolve();
-            if (pendingHold != null) Track?.Resolve(pendingHold, null);
+            if (pendingHold != null) Track.Resolve(pendingHold, null);
             RefreshGrid();
             try
             {
@@ -787,7 +821,7 @@ namespace Freeman
                     saveFailed = false;
                     Choose(Tool.Tap);
                     if (fresh) panel.SetSection(WorkshopPanel.Section.Notes);
-                    message = Track != null ? "在「球心」页拖动球，回「音符」页用右手放置" : "旧版自由空间谱，保留原始位置";
+                    message = "站进球心蓝圈，长按右摇杆跟随行走，右扳机放置音符";
                     panel.SetWaveform(null);
                     waveform = game.StartCoroutine(ReadWaveform(clip));
                 }
@@ -871,7 +905,7 @@ namespace Freeman
             RhythmNoteVisuals.SetOpacity(placementCursor, cursor, .9f, tint);
             message = tool switch
             {
-                Tool.Tap => Track == null ? "按右扳机放置，音符自动朝向当前站位" : "右手选择球面方位，按扳机放置点击",
+                Tool.Tap => "右手选择球面方位，按扳机放置点击",
                 Tool.Flick => "滑击默认向上，放置后可单独设置打击方向",
                 Tool.Hold => "在当前时间放起点，拖到稍后的时间再放终点",
                 Tool.Select => "把手柄尖端靠近音符或长条，按扳机选中",
@@ -884,21 +918,7 @@ namespace Freeman
             };
         }
 
-        void FaceMe()
-        {
-            if (selected == null) { message = "请先选中音符"; return; }
-            if (Track != null)
-            {
-                Seek(selected.time);
-                message = "已定位，此音符始终朝向对应球心";
-                return;
-            }
-            selected.SetFacing(FacingFrom(scene.InverseTransformPoint(game.head.position), project.PositionOf(selected)));
-            message = "音符已朝向当前站位";
-            Save();
-        }
-
-        void Place(Vector3 position, Quaternion facing, double? attachment)
+        void Place(Vector3 position, double? attachment)
         {
             deleteCandidate = null;
             if (tool == Tool.Select) { Select(position); return; }
@@ -906,16 +926,12 @@ namespace Freeman
             if (tool == Tool.Strike)
             {
                 if (selected?.kind != NoteKind.Flick) { message = "请先选中一个滑击音符"; return; }
-                if (Track != null) { SetSwing(); return; }
-                selected.strike = scene.InverseTransformDirection(game.rightController.forward);
-                selected.useDefaultStrike = false;
-                message = "已设置滑击的打击方向";
-                Save();
+                SetSwing();
                 return;
             }
             if (tool is Tool.AttachTap or Tool.AttachFlick)
             {
-                Attach(attachment, position, facing);
+                Attach(attachment, position);
                 return;
             }
 
@@ -928,9 +944,7 @@ namespace Freeman
             {
                 if (selected == null || !string.IsNullOrEmpty(selected.parent))
                 { message = "请选中一个独立音符，附加音符会跟随长条"; return; }
-                if (Track != null) selected.angles = Track.Angles(selected.time, position);
-                selected.position = position;
-                selected.SetFacing(facing);
+                selected.angles = Track.Angles(selected.time, position);
                 Save();
                 return;
             }
@@ -938,7 +952,6 @@ namespace Freeman
             {
                 if (selected?.SetPoint(time, position) != true)
                 { message = "请选择长条时间范围内的时刻"; return; }
-                if (Math.Abs(time - selected.time) <= MinimumGap) selected.SetFacing(facing);
                 Save();
                 return;
             }
@@ -947,19 +960,19 @@ namespace Freeman
 
             switch (tool)
             {
-                case Tool.Tap: Add(NoteKind.Tap, time, position, facing); break;
-                case Tool.Flick: Add(NoteKind.Flick, time, position, facing); break;
+                case Tool.Tap: Add(NoteKind.Tap, time, position); break;
+                case Tool.Flick: Add(NoteKind.Flick, time, position); break;
                 case Tool.Hold:
                     if (pendingHold == null)
                     {
                         if (project.notes.Count >= MaximumNotes) { message = "已达到音符数量上限"; return; }
-                        pendingHold = MakeNote(NoteKind.Hold, time, position, facing);
+                        pendingHold = MakeNote(NoteKind.Hold, time, position);
                         message = "已放长条起点，请拖到稍后的时间并放终点";
                     }
                     else if (time <= pendingHold.time + .01) message = "终点必须晚于起点";
                     else
                     {
-                        pendingHold.path.Add(new Point { position = position, time = time, angles = Track?.Angles(time, position) ?? default });
+                        pendingHold.path.Add(new Point { position = position, time = time, angles = Track.Angles(time, position) });
                         project.notes.Add(selected = pendingHold);
                         pendingHold = null;
                         message = "已完成长条，可插断点或手绘其中一段";
@@ -969,35 +982,30 @@ namespace Freeman
             }
         }
 
-        Note MakeNote(NoteKind kind, double stamp, Vector3 position, Quaternion facing)
+        Note MakeNote(NoteKind kind, double stamp, Vector3 position)
         {
-            var note = new Note { kind = kind, time = stamp, position = position, useDefaultStrike = kind == NoteKind.Flick };
-            note.SetFacing(facing);
-            if (Track != null)
-            {
-                note.angles = Track.Angles(stamp, position);
-                Track.Resolve(note, null);
-            }
+            var note = new Note { kind = kind, time = stamp, angles = Track.Angles(stamp, position) };
+            Track.Resolve(note, null);
             return note;
         }
 
-        void Add(NoteKind kind, double stamp, Vector3 position, Quaternion facing, string parent = null)
+        void Add(NoteKind kind, double stamp, Vector3 position, string parent = null)
         {
             if (project.notes.Count >= MaximumNotes) { message = "已达到音符数量上限"; return; }
-            selected = MakeNote(kind, stamp, position, facing);
+            selected = MakeNote(kind, stamp, position);
             selected.parent = parent;
             project.notes.Add(selected);
             message = "已添加" + KindName(kind);
             Save();
         }
 
-        void Attach(double? attachment, Vector3 position, Quaternion facing)
+        void Attach(double? attachment, Vector3 position)
         {
             if (selected?.kind != NoteKind.Hold) { message = "请先选中长条"; return; }
             if (attachment is not double stamp) { message = "请把手柄尖端靠近选中的长条"; return; }
             var hold = selected;
             if (stamp < project.start || stamp > project.end) { message = "此处超出裁剪范围"; return; }
-            Add(tool == Tool.AttachTap ? NoteKind.Tap : NoteKind.Flick, stamp, position, facing, hold.id);
+            Add(tool == Tool.AttachTap ? NoteKind.Tap : NoteKind.Flick, stamp, position, hold.id);
             if (selected?.parent == hold.id)
             {
                 selected = hold;
@@ -1097,8 +1105,7 @@ namespace Freeman
                 int sample = (int)((long)i * (drawing.Count - 1) / (count - 1));
                 double stamp = drawFrom + (drawTo - drawFrom) * (i + 1d) / (count + 1d);
                 if (stamp - drawFrom > MinimumGap && drawTo - stamp > MinimumGap)
-                    selected.SetPoint(stamp, Track == null ? drawing[sample] :
-                        Track.Position(stamp, Track.Angles(drawTime, drawing[sample])));
+                    selected.SetPoint(stamp, Track.Position(stamp, Track.Angles(drawTime, drawing[sample])));
             }
             drawing.Clear();
             message = "已保存手绘段，两端断点和其他段保留";
@@ -1198,6 +1205,8 @@ namespace Freeman
                     }
                     if (flash > 0 || note == selected || note.time <= time + .65 && note.End >= time - .65)
                     {
+                        // During a take, refresh only visible geometry. Save resolves the full chart once.
+                        if (follow != null) Track.Resolve(note, project.ParentOf(note));
                         if (note.kind == NoteKind.Hold) visibleHolds.Add(note);
                         DrawNote(note, GetMarker(count++), flash);
                     }
@@ -1220,7 +1229,6 @@ namespace Freeman
         {
             // Only pool rings for simultaneous active Holds, independent of the selection.
             int count = 0;
-            var eye = scene.InverseTransformPoint(game.head.position);
             foreach (var hold in visibleHolds)
             {
                 if (time < hold.time || time > hold.End) continue;
@@ -1232,7 +1240,7 @@ namespace Freeman
                 }
                 var cursor = holdCursors[count++];
                 var position = hold.Sample(time);
-                cursor.transform.SetLocalPositionAndRotation(position, FacingFrom(eye, position));
+                cursor.transform.SetLocalPositionAndRotation(position, FacingFrom(Track.At(time).Center, position));
                 cursor.enabled = true;
             }
             for (int i = count; i < holdCursors.Count; i++) holdCursors[i].enabled = false;
@@ -1305,6 +1313,7 @@ namespace Freeman
 
         public void Dispose()
         {
+            StopFollow();
             Pause();
             request?.Abort();
             if (load != null) game.StopCoroutine(load);

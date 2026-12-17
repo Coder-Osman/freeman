@@ -25,7 +25,6 @@ namespace Freeman
         internal Action<Section> OnSection;
         internal bool ShowingSphere => currentSection == Section.Sphere;
         readonly List<RectTransform> keys = new List<RectTransform>();
-        readonly Button sphereTab;
         WorkshopSphere track;
         bool keysDirty;
         enum Drag { None, Window, Time, WavePress, Wave }
@@ -62,7 +61,7 @@ namespace Freeman
         readonly RectTransform root, editor, welcome, deletion, startMask, endMask, playhead, stamp;
         readonly Image handle, pointer;
         readonly LineRenderer ray;
-        readonly Text title, time, trimStart, trimEnd, span, status, selection, viewLeft, viewRight;
+        readonly Text title, time, trimStart, trimEnd, status, selection, viewLeft, viewRight;
         readonly Text deleteName, deleteDetails;
         readonly Image[] bars = new Image[Bars + 1];
         readonly RectTransform[] ticks = new RectTransform[31];
@@ -149,15 +148,13 @@ namespace Freeman
             trimStart = Label(editor, "Trim start", -80, -2, 108, 42, 21, Ink, TextAnchor.MiddleCenter);
             trimEnd = Label(editor, "Trim end", 54, -2, 108, 42, 21, Ink, TextAnchor.MiddleCenter);
             Fill(editor, "Range divider", 41, -2, 2, 24, Divider);
-            span = Label(editor, "Time span", 248, -2, 110, 42, 20, Subtle, TextAnchor.MiddleRight);
+
             Fill(editor, "Divider", 0, -42, 876, 2, Divider);
             AddTab("音符", Section.Notes, Icon.Notes, -376);
             AddTab("轨迹", Section.Path, Icon.Path, -233);
             AddTab("项目", Section.Project, Icon.Project, -90);
-            sphereTab = AddTab("球心", Section.Sphere, Icon.Disc, 53);
-            sphereTab.Tile.name = "Sphere";
-            sphereTab.Tile.gameObject.SetActive(false);
-            selection = Label(editor, "Selection", -6, -80, 444, 40, 19, Subtle, TextAnchor.MiddleRight);
+            AddTab("球心", Section.Sphere, Icon.Disc, 53).Tile.name = "Sphere";
+            selection = Label(editor, "Selection", 130, -80, 308, 40, 19, Subtle, TextAnchor.MiddleRight);
             selection.resizeTextForBestFit = true;
             selection.resizeTextMinSize = 14;
             selection.resizeTextMaxSize = 19;
@@ -220,9 +217,6 @@ namespace Freeman
         {
             track = sphere;
             keysDirty = true;
-            sphereTab.Tile.gameObject.SetActive(track != null);
-            selection.rectTransform.sizeDelta = new Vector2(track == null ? 444 : 308, 40);
-            selection.rectTransform.anchoredPosition = new Vector2(track == null ? 216 : 284, -80);
             if (track == null && ShowingSphere) SetSection(Section.Notes);
         }
 
@@ -256,6 +250,18 @@ namespace Freeman
 
         public void AddTransport(Icon icon, string hint, float x, Action click, Func<bool> selected = null) =>
             Add(editor, icon, hint, x, -2, 78, 56, 33, click, selected: selected, primary: icon == Icon.Play);
+
+        Text speedLabel;
+
+        public void AddSpeed(Action change)
+        {
+            var button = Add(editor, Icon.Play, "切换试听倍速，跟随录制固定为 1 倍", 300, -2, 96, 56, 1, change);
+            button.Tile.name = "Speed";
+            button.Glyph.enabled = false;
+            speedLabel = Label(button.Tile.rectTransform, "Playback speed", -48, 0, 96, 48, 24, Accent, TextAnchor.MiddleCenter);
+        }
+
+        public void ShowSpeed(float speed) => speedLabel.text = $"{speed:0.##}×";
 
         public void AddProjectDelete(Action request, Action cancel, Action confirm)
         {
@@ -353,7 +359,7 @@ namespace Freeman
         {
             currentSection = section;
             foreach (var button in buttons)
-                button.Tile.gameObject.SetActive(button == sphereTab ? track != null : button.Section == null || button.Section == section);
+                button.Tile.gameObject.SetActive(button.Section == null || button.Section == section);
             OnSection?.Invoke(section);
             RefreshButtons();
         }
@@ -583,7 +589,6 @@ namespace Freeman
             trimStart.text = Clock(first);
             trimEnd.text = Clock(last);
             selection.text = selectionLabel;
-            span.text = zoom == 0 ? "全曲" : $"{viewEnd - viewStart:0.##} 秒";
             zoomedIn = zoom == 2;
             RefreshButtons();
 

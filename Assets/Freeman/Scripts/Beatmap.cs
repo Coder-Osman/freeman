@@ -12,7 +12,6 @@ namespace Freeman
         {
             public double Beat;
             public float Yaw, Pitch;
-            internal Vector3 Position;
         }
 
         public sealed class Note
@@ -79,15 +78,13 @@ namespace Freeman
         public double BeatToSeconds(double beat) => OffsetSeconds + beat * 60 / Bpm;
         public double SecondsToBeat(double seconds) => (seconds - OffsetSeconds) * Bpm / 60;
 
-        internal static Beatmap ForWorkshop(string title, double first, double last, Note[] notes, Rect bounds, WorkshopSphere sphere = null)
+        internal static Beatmap ForWorkshop(string title, double first, double last, Note[] notes, Rect bounds, WorkshopSphere sphere)
         {
-            var map = new Beatmap
+            return new Beatmap
             {
                 Title = title, Name = "创意工坊", Bpm = 60, ApproachSeconds = 1,
                 AudioStart = first, AudioEnd = last, EndBeat = last - first, Notes = notes, WorkshopBounds = bounds, Sphere = sphere
             };
-            map.BuildTrail(new JObject(), new JArray());
-            return map;
         }
 
         public static Beatmap Parse(string songJson, string chartJson)
@@ -219,15 +216,7 @@ namespace Freeman
         public Vector3 WorldPosition(Note note, double sampleBeat, float reach, float? stride = null)
         {
             if (note.SphereHold != null) return note.SphereHold.Sample(AudioStart + sampleBeat);
-            if (note.Position is Vector3 position)
-            {
-                if (note.Hold.Length < 2) return position;
-                int segment = 0;
-                while (segment + 2 < note.Hold.Length && sampleBeat > note.Hold[segment + 1].Beat) segment++;
-                var from = note.Hold[segment];
-                var to = note.Hold[segment + 1];
-                return Vector3.Lerp(from.Position, to.Position, (float)((sampleBeat - from.Beat) / (to.Beat - from.Beat)));
-            }
+            if (note.Position is Vector3 position) return position;
             var stamp = TrailAt(note.Beat);
             var direction = Direction(stamp.Heading + note.Yaw, note.Pitch);
             if (note.Hold.Length > 1)

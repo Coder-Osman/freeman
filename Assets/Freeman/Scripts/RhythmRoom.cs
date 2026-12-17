@@ -639,14 +639,14 @@ namespace Freeman
 
         bool StartWorkshopTest(Beatmap map, AudioClip clip)
         {
-            if (!game.StartRoomChart(map, clip, map.Title, 0, map.Sphere?.Radius ?? Metres(reachStep), workshop.Area, Vector2.zero, .05f)) return false;
+            if (!game.StartRoomChart(map, clip, map.Title, 0, map.Sphere.Radius, workshop.Area, Vector2.zero, .05f)) return false;
             workshopTesting = true;
             panel.gameObject.SetActive(false);
             return true;
         }
 
         internal bool UpdateWorkshop(WorkshopHandInput left, WorkshopHandInput right, bool playPause, bool togglePanel,
-            Vector2 stick, bool replay, bool back, bool recallPanel = false)
+            Vector2 stick, bool replay, bool back, bool recallPanel = false, bool followHeld = false)
         {
             bool tracked = ReadTracking(out _);
             if (originChanged)
@@ -673,7 +673,7 @@ namespace Freeman
                     tracked ? "X 继续试玩" : "正在等待位置追踪", "B 返回工坊");
                 return true;
             }
-            workshop.Update(left, right, tracked, playPause, togglePanel, stick, recallPanel, back);
+            workshop.Update(left, right, tracked, playPause, togglePanel, stick, recallPanel, back, followHeld);
             if (workshop.ExitRequested)
             {
                 CloseWorkshop();

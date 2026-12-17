@@ -68,7 +68,7 @@ namespace Freeman
         float stride;
         InputActionMap actions;
         InputAction start, pause, restart, menuStick, menuClick;
-        InputAction openAutoPlay, openWorkshop, workshopStick, workshopPanel, workshopRecall;
+        InputAction openAutoPlay, openWorkshop, workshopStick, workshopPanel, workshopRecall, workshopFollow;
         readonly InputAction[] tracked = new InputAction[2], trackingState = new InputAction[2], trigger = new InputAction[2];
         readonly InputAction[] aim = new InputAction[2];
         readonly Vector3[] previous = new Vector3[2];
@@ -120,6 +120,9 @@ namespace Freeman
                 workshopPanel.AddBinding("<Keyboard>/h");
                 workshopRecall = actions.AddAction("Recall workshop", InputActionType.Button, "<XRController>{LeftHand}/{Primary2DAxisClick}");
                 workshopRecall.AddBinding("<Keyboard>/home");
+                workshopFollow = actions.AddAction("Record sphere motion", InputActionType.Button, "<XRController>{RightHand}/{Primary2DAxisClick}");
+                workshopFollow.AddBinding("<XRController>{RightHand}/thumbstickClicked");
+                workshopFollow.AddBinding("<Keyboard>/space");
                 for (int i = 0; i < 2; i++)
                 {
                     string path = "<XRController>{" + (i == 0 ? "LeftHand" : "RightHand") + "}/";
@@ -351,7 +354,8 @@ namespace Freeman
                         leftInputReady && pause.WasPressedThisFrame(), leftInputReady && workshopPanel.WasPressedThisFrame(),
                         leftInputReady ? workshopStick.ReadValue<Vector2>() : Vector2.zero,
                         rightInputReady && start.WasPressedThisFrame(), rightInputReady && restart.WasPressedThisFrame(),
-                        leftInputReady && workshopRecall.WasPressedThisFrame())) return;
+                        leftInputReady && workshopRecall.WasPressedThisFrame(),
+                        rightInputReady && workshopFollow.IsPressed())) return;
                 }
                 else if (room.MenuVisible)
                 {

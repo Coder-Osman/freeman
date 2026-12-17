@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Freeman
@@ -8,6 +9,8 @@ namespace Freeman
     {
         readonly Transform root, shell, ground;
         readonly LineRenderer trail;
+        readonly List<(LineRenderer line, float opacity)> rings = new List<(LineRenderer, float)>();
+        bool? centered;
         readonly MaterialPropertyBlock tint = new MaterialPropertyBlock();
 
         public WorkshopGlobe(Transform scene, Material material)
@@ -43,7 +46,9 @@ namespace Freeman
             {
                 var pts = new Vector3[80];
                 for (int i = 0; i < pts.Length; i++) pts[i] = path(360f * i / pts.Length);
-                Line(parent, name, ice, width, opacity, pts).loop = true;
+                var line = Line(parent, name, ice, width, opacity, pts);
+                line.loop = true;
+                rings.Add((line, opacity));
             }
             for (int i = -2; i <= 2; i++)
                 Ring(shell, "Latitude", a => Quaternion.Euler(i * 30, a, 0) * Vector3.forward,
@@ -53,7 +58,7 @@ namespace Freeman
                     .0017f, i == 0 ? .55f : .32f);
             Line(shell, "Forward", gold, .009f, .9f,
                 new Vector3(-.055f, .075f, .991f), new Vector3(0, .135f, .991f), new Vector3(.055f, .075f, .991f));
-            Ring(ground, "Footprint", a => Quaternion.Euler(0, a, 0) * Vector3.forward * .19f, .009f, .74f);
+            Ring(ground, "Footprint", a => Quaternion.Euler(0, a, 0) * Vector3.forward * WorkshopFollow.Tolerance, .009f, .74f);
             Line(ground, "Heading", gold, .014f, 1, new Vector3(-.08f, 0, .21f),
                 new Vector3(0, 0, .31f), new Vector3(.08f, 0, .21f));
             trail = Line(root, "Center path", WorkshopIcons.Mint, .018f, .83f);
@@ -75,8 +80,14 @@ namespace Freeman
             shell.localScale = Vector3.one * sphere.Radius;
         }
 
-        public void Show(WorkshopSphere.Key key)
+        public void Show(WorkshopSphere.Key key, bool canFollow)
         {
+            if (centered != canFollow)
+            {
+                centered = canFollow;
+                Color color = canFollow ? new Color(.12f, .49f, 1) : new Color(.14f, .94f, .38f);
+                foreach (var ring in rings) RhythmNoteVisuals.SetOpacity(ring.line, color, ring.opacity, tint);
+            }
             var rotation = Quaternion.Euler(0, key.Heading, 0);
             shell.SetLocalPositionAndRotation(key.Center, rotation);
             ground.SetLocalPositionAndRotation(new Vector3(key.Center.x, .02f, key.Center.z), rotation);

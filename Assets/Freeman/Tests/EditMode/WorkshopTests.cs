@@ -21,22 +21,25 @@ namespace Freeman.Tests
             return area;
         }
 
-        [Test]
-        public void WorkshopGridFollowsHoldBendsAndShrinksAfterMovingOrDeletingNotes()
+        static WorkshopProject Project(string title = "音乐", string audio = "audio.wav", double end = 3)
         {
-            var project = new WorkshopProject();
-            var hold = new Note { kind = NoteKind.Hold, position = new Vector3(-3, 1, 1) };
-            hold.path.Add(new Point { position = new Vector3(0, 2, -8), time = .5 });
-            hold.path.Add(new Point { position = new Vector3(1, 1, 2), time = 1 });
-            var tap = new Note { position = new Vector3(12, 1, 3) };
-            project.notes.Add(hold);
-            project.notes.Add(tap);
-            project.notes.Add(new Note { parent = hold.id, time = .5, position = Vector3.one * 100 });
-            Assert.That(project.DisplayBounds(), Is.EqualTo(Rect.MinMaxRect(-5, -10, 14, 5)));
-            tap.position = Vector3.zero;
-            Assert.That(project.DisplayBounds(), Is.EqualTo(Rect.MinMaxRect(-5, -10, 3, 4)));
-            project.Remove(hold);
-            Assert.That(project.DisplayBounds(), Is.EqualTo(new Rect(-2, -2, 4, 4)));
+            var project = NewSong(title, audio, new Vector3(1, 1.65f, 1), .7f);
+            project.end = end;
+            return project;
+        }
+
+        [Test]
+        public void WorkshopGridFollowsTheSphereAndShrinksAfterDeletingKeys()
+        {
+            var project = Project();
+            project.sphere.Set(1, new Vector3(-3, 1, -8), 0);
+            project.sphere.Set(2, new Vector3(12, 1, 3), 0);
+            var bounds = project.DisplayBounds();
+            Assert.That(bounds.xMin, Is.EqualTo(-5.7f).Within(.001));
+            Assert.That(bounds.yMin, Is.EqualTo(-10.7f).Within(.001));
+            Assert.That(bounds.xMax, Is.EqualTo(14.7f).Within(.001));
+            project.sphere.Keys.RemoveAt(2);
+            Assert.That(project.DisplayBounds().xMax, Is.EqualTo(3.7f).Within(.001));
         }
 
         [Test]
@@ -49,7 +52,9 @@ namespace Freeman.Tests
             Assert.That(Inside(field, Vector3.down), Is.False);
             Assert.That(Inside(field, new Vector3(float.NaN, 1, 1)), Is.False);
             Assert.That(Inside(field, new Vector3(1, 1, float.PositiveInfinity)), Is.False);
-            var project = new WorkshopProject { start = 0, end = 3 };
+            var project = Project();
+            project.sphere.Set(.8, new Vector3(-38, 1, 24), 0);
+            project.sphere.Set(2, new Vector3(120, 1, -140), 0);
             var hold = new Note { kind = NoteKind.Hold, time = .1, position = Vector3.one };
             hold.path.Add(new Point { time = .8, position = new Vector3(-38, 1, 24) });
             hold.path.Add(new Point { time = 2, position = new Vector3(120, 1, -140) });
@@ -76,24 +81,21 @@ namespace Freeman.Tests
         }
 
         [Test]
-        public void LegacyFlickKeepsItsStrikeWhenRealigned()
+        public void WorkshopRequiresASphere()
         {
-            var old = JsonUtility.FromJson<Note>(@"{""kind"":1,""strike"":{""x"":1,""y"":0,""z"":0},""facing"":{""x"":0,""y"":0,""z"":0,""w"":1}}");
-            Assert.That(old.kind, Is.EqualTo(NoteKind.Flick));
-            Assert.That(old.facing, Is.EqualTo(Quaternion.identity));
-            old.SetFacing(FacingFrom(Vector3.zero, new Vector3(.3f, .8f, 1)));
-            Assert.That(old.strike, Is.EqualTo(Vector3.right));
+            Assert.Throws<FormatException>(() => WorkshopChart.Decode("{\"version\":1}"));
+            Assert.False(new WorkshopProject { end = 3 }.Validate(3));
         }
 
         [Test]
         public void CroppedChartUsesMetresAndKeepsOrientationAndStrikeIndependent()
         {
-            var project = new WorkshopProject { title = "音乐", audio = "audio.wav" };
+            var project = Project();
             Assert.That(project.SetRange(8, 18, 30), Is.True);
             project.notes.Add(new Note { time = 3, position = Vector3.one });
             var pose = Quaternion.Euler(13, 32, 0);
-            var strike = new Vector3(1, 2, 3).normalized;
-            project.notes.Add(new Note { time = 11, position = new Vector3(1, 1.4f, 2), facing = pose, strike = strike, kind = NoteKind.Flick });
+            var strike = pose * Vector3.right;
+            project.notes.Add(new Note { time = 11, angles = new Vector2(32, 13), swing = 90, kind = NoteKind.Flick });
 
             var map = project.ToBeatmap(Room(), 30);
             Assert.That(map.AudioStart, Is.EqualTo(8));
@@ -111,20 +113,23 @@ namespace Freeman.Tests
         [Test]
         public void AttachedNotesFollowEditedSegmentsAndAreExcludedWithTheirTrimmedHold()
         {
-            var project = new WorkshopProject { start = 1, end = 9 };
-            var hold = new Note { kind = NoteKind.Hold, time = 2, position = Vector3.one };
-            hold.path.Add(new Point { time = 6, position = new Vector3(3, 1, 1) });
+            var project = Project(end: 9);
+            project.start = 1;
+            var hold = new Note { kind = NoteKind.Hold, time = 2 };
+            hold.path.Add(new Point { time = 6, angles = new Vector2(60, 0) });
             var attached = new Note { time = 3, parent = hold.id };
             project.notes.Add(hold);
             project.notes.Add(attached);
-            Assert.That(hold.Sample(4), Is.EqualTo(new Vector3(2, 1, 1)));
-            Assert.That(hold.SetPoint(4, new Vector3(2, 2, 1)), Is.True);
-            Assert.That(hold.SetPoint(3, new Vector3(1.5f, 2, 1)), Is.True);
+            project.Resolve();
+            Vector3 At(double time, float x, float y) => project.sphere.Position(time, new Vector2(x, y));
+            Assert.That(hold.Sample(4), Is.EqualTo(At(4, 30, 0)));
+            Assert.True(hold.SetPoint(4, At(4, 30, 30)));
+            Assert.True(hold.SetPoint(3, At(3, 15, 30)));
 
             var map = project.ToBeatmap(Room(), 15);
-            Assert.That(map.WorldPosition(map.Notes[0], 2, .7f), Is.EqualTo(new Vector3(1.5f, 2, 1)));
-            Assert.That(map.WorldPosition(map.Notes[1], 2, .7f), Is.EqualTo(new Vector3(1.5f, 2, 1)));
-            Assert.That(hold.Sample(5), Is.EqualTo(new Vector3(2.5f, 1.5f, 1)));
+            foreach (var note in map.Notes)
+                Assert.Less(Vector3.Distance(map.WorldPosition(note, 2, .7f), At(3, 15, 30)), .0001f);
+            Assert.Less(Vector3.Distance(hold.Sample(5), At(5, 45, 15)), .0001f);
             Assert.That(project.MoveTime(hold, 3), Is.True);
             Assert.That(attached.time, Is.EqualTo(4));
             Assert.That(project.SetRange(3.5, 12, 15), Is.True);
@@ -139,7 +144,7 @@ namespace Freeman.Tests
             {
                 var library = new WorkshopLibrary(root);
                 string folder = library.NewFolder();
-                var project = new WorkshopProject { title = "初版", audio = "audio.mp3", end = 12 };
+                var project = Project("初版", "audio.mp3", 12);
                 project.notes.Add(new Note { time = 4.25, position = Vector3.one });
                 WorkshopLibrary.Save(folder, project);
                 project.title = "新版";
@@ -423,7 +428,7 @@ namespace Freeman.Tests
             try
             {
                 var folder = library.NewFolder();
-                var data = new WorkshopProject { title = "时间轴", audio = "audio.wav", end = 120 };
+                var data = Project("时间轴", "audio.wav", 120);
                 data.notes.Add(new Note { time = 20, position = Vector3.one });
                 data.notes.Add(new Note { time = 73, position = Vector3.right });
                 data.notes.Add(new Note { time = 79, kind = NoteKind.Flick, position = Vector3.left });
@@ -431,8 +436,9 @@ namespace Freeman.Tests
                 longNote.path.Add(new Point { time = 95, position = Vector3.one * 2 });
                 data.notes.Add(longNote);
                 data.notes.Add(new Note { time = 88, kind = NoteKind.Flick, parent = longNote.id });
-                data.notes.Add(new Note { time = 96.5, position = Vector3.up });
+                data.notes.Add(new Note { time = 96.5, angles = new Vector2(73, -25) });
                 WriteTestAudio(Path.Combine(folder, data.audio), 120);
+                data.Resolve();
                 WorkshopLibrary.Save(folder, data);
                 var scene = GameObject.Find("Workshop preview");
                 var dragAudio = GameObject.Find("Workshop drag audio").GetComponent<AudioSource>();
@@ -496,7 +502,7 @@ namespace Freeman.Tests
                 Assert.That(dragAudio.isPlaying, Is.False);
                 Wave(-219, press);
                 Wave(0, hold);
-                Assert.That(Flashes().Single().transform.localPosition, Is.EqualTo(Vector3.up));
+                Assert.That(Flashes().Single().transform.localPosition, Is.EqualTo(data.notes.Last().position));
                 Assert.That(dragAudio.isPlaying, Is.True);
                 Wave(0, release);
                 Assert.That(clock.text, Is.EqualTo("01:36.25"));
@@ -591,7 +597,7 @@ namespace Freeman.Tests
                 var current = library.NewFolder();
                 var source = Path.Combine(temporary, "original.wav");
                 WriteTestAudio(source);
-                var data = new WorkshopProject { title = "同名歌曲", audio = "audio.wav", end = 1.5 };
+                var data = Project("同名歌曲", "audio.wav", 1.5);
                 File.Copy(source, Path.Combine(other, data.audio));
                 File.Copy(source, Path.Combine(current, data.audio));
                 WorkshopLibrary.Save(other, data);
@@ -667,7 +673,7 @@ namespace Freeman.Tests
             Directory.CreateDirectory(folder);
             try
             {
-                var project = new WorkshopProject { title = "试听", audio = "audio.wav" };
+                var project = NewSong("试听", "audio.wav", Vector3.up * 1.65f, .7f);
                 WriteTestAudio(Path.Combine(folder, project.audio));
 
                 const BindingFlags field = BindingFlags.NonPublic | BindingFlags.Instance;
@@ -715,7 +721,7 @@ namespace Freeman.Tests
                 Assert.That(project.notes, Is.Empty);
 
                 // Point the right controller through a different tool button. It must still stamp
-                // the selected Flick at the grip, without switching tools or creating a UI ray.
+                // the selected Flick on the sphere, without switching tools or creating a UI ray.
                 right.LookAt(panel.Find("Tap").position);
                 var tip = right.TransformPoint(Vector3.forward * .08f);
                 room.UpdateWorkshop(default, press, false, false, Vector2.zero, false, false);
@@ -724,9 +730,10 @@ namespace Freeman.Tests
                 var cursor = GameObject.Find("Workshop right placement cursor").GetComponent<LineRenderer>();
                 Assert.That(cursor.positionCount, Is.EqualTo(RhythmNoteVisuals.Outline(true).Length));
                 Assert.That(project.notes[0].time, Is.EqualTo(1).Within(.001));
-                Assert.That(Vector3.Distance(project.notes[0].position, tip), Is.LessThan(.001f));
+                Vector3 center = project.sphere.At(1).Center;
+                Assert.That(Vector3.Distance(project.notes[0].position, center), Is.EqualTo(.7f).Within(.001f));
                 var original = project.notes[0].facing;
-                Assert.That(Vector3.Distance(original * Vector3.forward, (tip - game.head.position).normalized), Is.LessThan(.0001f));
+                Assert.That(Vector3.Distance(original * Vector3.forward, (tip - center).normalized), Is.LessThan(.0001f));
                 Assert.That(Vector3.Distance(cursor.transform.forward, original * Vector3.forward), Is.LessThan(.0001f));
                 Assert.That(Vector3.Distance(project.notes[0].strike, original * Vector3.up), Is.LessThan(.0001f));
                 Assert.That(GameObject.Find("Workshop left pointer").GetComponent<LineRenderer>().enabled, Is.False);
@@ -792,7 +799,7 @@ namespace Freeman.Tests
             Assert.That(workshop.Area.IsUnbounded, Is.True);
             var outline = game.transform.Find("Freeman Room (Runtime)/Measured perimeter").GetComponent<LineRenderer>();
             Assert.That(outline.enabled, Is.False);
-            var project = new WorkshopProject { title = "自由测试曲", audio = audio };
+            var project = NewSong("自由测试曲", audio, new Vector3(-30, 1.65f, 32), .7f);
             typeof(RhythmWorkshop).GetMethod("LoadAudio", field).Invoke(workshop, new object[] { folder, project, true });
             var busy = typeof(RhythmWorkshop).GetField("busy", field);
             double deadline = Time.realtimeSinceStartupAsDouble + 10;
@@ -809,10 +816,10 @@ namespace Freeman.Tests
                     room.UpdateWorkshop(new WorkshopHandInput(true, false, false), default, false, false, Vector2.zero, false, false);
             }
 
-            head.position += new Vector3(-30, 0, 32);
+            head.position = workshop.Area.Origin + workshop.Area.Rotation * project.sphere.At(0).Center;
             room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, false, recallPanel: true);
             Click("Editor/Timeline");
-            var target = head.position + new Vector3(.2f, -.3f, .6f);
+            var target = head.position + new Vector3(.2f, -.3f, .6f).normalized * project.sphere.Radius;
             game.rightController.position = target - Vector3.forward * .08f;
             room.UpdateWorkshop(default, press, false, false, Vector2.zero, false, false);
             var note = WorkshopLibrary.Read(folder).notes.Single();
@@ -881,6 +888,7 @@ namespace Freeman.Tests
             second.path.Add(new Point { time = .9, position = new Vector3(2, 2, 2) });
             project.notes.Add(first);
             project.notes.Add(second);
+            project.Resolve();
             Seek(.5);
             Assert.That(clock.text, Is.EqualTo("00:00.50"));
             var rings = Cursors();
@@ -933,7 +941,7 @@ namespace Freeman.Tests
             }
 
             Click("Notes");
-            var eye = game.head.position;
+            var eye = project.sphere.At(1).Center;
             var point = eye + new Vector3(.2f, -.3f, .5f);
             var sideways = Quaternion.Euler(0, 90, 0);
             Click("Tap");
@@ -947,19 +955,19 @@ namespace Freeman.Tests
             var flick = project.notes[4];
             CheckFacing(flick, eye);
             Assert.That(Vector3.Distance(project.notes[3].strike, flick.strike), Is.LessThan(.0001f));
-            Assert.That(WorkshopLibrary.Read(folder).notes[4].useDefaultStrike, Is.True);
+            Assert.Zero(WorkshopLibrary.Read(folder).notes[4].swing);
             Click("Strike");
             Stamp(point, sideways);
             CheckFacing(flick, eye);
             game.head.position += Vector3.left * .5f;
             Click("Facing");
-            CheckFacing(flick, game.head.position);
+            CheckFacing(flick, eye);
             Click("Move");
             Stamp(point + Vector3.up * .4f, Quaternion.identity);
-            CheckFacing(flick, game.head.position);
+            CheckFacing(flick, eye);
             var saved = WorkshopLibrary.Read(folder).notes[4];
-            Assert.That(saved.useDefaultStrike, Is.False);
-            Assert.That(Vector3.Distance(saved.strike, Vector3.right), Is.LessThan(.0001f));
+            Assert.AreNotEqual(0, saved.swing);
+            Assert.Less(Mathf.Abs(Vector3.Dot(saved.strike, saved.facing * Vector3.forward)), .0001f);
 
             Click("Hold");
             var firstEye = game.head.position;
@@ -970,21 +978,21 @@ namespace Freeman.Tests
             Click("Forward");
             Stamp(start + Vector3.right, Quaternion.identity);
             var hold = project.notes[5];
-            CheckFacing(hold, firstEye);
+            CheckFacing(hold, eye);
             Click("Path");
             Click("AttachFlick");
-            var onPath = start + Vector3.right * .5f;
-            Stamp(onPath + Vector3.up * .15f, sideways);
+            var onPath = hold.Sample((hold.time + hold.End) / 2);
+            Stamp(onPath, sideways);
             var attached = project.notes[6];
             Assert.That(attached.parent, Is.EqualTo(hold.id));
             Assert.That(Vector3.Distance(project.PositionOf(attached), onPath), Is.LessThan(.0001f));
-            CheckFacing(attached, game.head.position);
+            CheckFacing(attached, eye);
             Click("Notes");
             Click("Select");
             Stamp(onPath, Quaternion.identity);
             Click("Strike");
             Stamp(onPath, sideways);
-            Assert.That(Vector3.Distance(attached.strike, Vector3.right), Is.LessThan(.0001f));
+            Assert.That(Vector3.Distance(attached.strike, Vector3.ProjectOnPlane(Vector3.right, attached.facing * Vector3.forward).normalized), Is.LessThan(.0001f));
         }
     }
 }

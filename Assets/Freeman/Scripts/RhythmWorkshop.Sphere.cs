@@ -10,10 +10,10 @@ namespace Freeman
         readonly WorkshopGlobe globe;
         readonly Material guideMaterial;
         readonly float initialRadius;
-        bool draggingCenter;
-        Vector3 gripStart;
-        WorkshopSphere.Key priorKey;
-        int priorIndex;
+        WorkshopFollow follow;
+        double? followPressed;
+        bool waitForRelease;
+        Vector3 Eye => scene.InverseTransformPoint(game.head.position);
         WorkshopSphere Track => project?.sphere;
 
         WorkshopProject NewSong(string title, string audio) =>
@@ -25,18 +25,15 @@ namespace Freeman
             panel.OnSection = section =>
             {
                 if (section == tab)
-                {
-                    Pause();
-                    message = "按住右扳机拖动球心，松手记录。定位图标移到脚下";
-                }
-                else if (Track != null)
+                    message = "走进球心，外壳变蓝后长按右摇杆，松开停止";
+                else
                     message = pendingHold == null ? "移动右手选择球面落点，按右扳机确认" : "请继续放置长条终点";
                 dirty = true;
             };
-            panel.AddTool(Icon.Pin, "将球心移到我的站位，记录此刻朝向", tab, 0, () => SetCenter(true));
+            panel.AddTool(Icon.Pin, "查看球心的距离和方向", tab, 0, LocateCenter);
             panel.AddTool(Icon.Point, "在此刻插入关键帧，保持当前球心位置", tab, 1,
                 () => Turn(0), () => Track != null && Track.Find(time) >= 0);
-            panel.AddTool(Icon.Facing, "保持位置，记录我面朝的方向", tab, 2, () => SetCenter(false));
+            panel.AddTool(Icon.Facing, "保持位置，记录我面朝的方向", tab, 2, SetHeading);
             panel.AddTool(Icon.Back, "球面向左转 15°", tab, 3, () => Turn(-15));
             panel.AddTool(Icon.Forward, "球面向右转 15°", tab, 4, () => Turn(15));
             panel.AddTool(Icon.ZoomOut, "全曲半径缩小 5 厘米", tab, 5, () => Resize(-.05f));
@@ -46,12 +43,24 @@ namespace Freeman
             panel.AddTool(Icon.DeletePoint, "删除此刻的球心关键帧", tab, 9, DeleteKey);
         }
 
-        void SetCenter(bool move)
+        void LocateCenter()
+        {
+            Vector3 delta = Track.At(time).Center - Eye;
+            delta.y = 0;
+            Vector3 local = game.head.InverseTransformDirection(scene.TransformDirection(delta));
+            float turn = Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg;
+            message = WorkshopFollow.Centered(Eye, Track.At(time).Center)
+                ? "已在球心，长按右摇杆录制行走"
+                : $"球心在{(turn < 0 ? "左" : "右")}侧 {Mathf.Abs(turn):0}°，距离 {delta.magnitude:0.00} 米";
+            dirty = true;
+        }
+
+        void SetHeading()
         {
             var key = Track.At(time);
             Vector3 forward = scene.InverseTransformDirection(game.head.forward);
             float yaw = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
-            CommitKey(move ? scene.InverseTransformPoint(game.head.position) : key.Center,
+            CommitKey(key.Center,
                 key.Heading + Mathf.DeltaAngle(key.Heading, yaw));
         }
 
@@ -95,41 +104,67 @@ namespace Freeman
             Save();
         }
 
-        void CancelDrag()
+        bool UpdateFollow(bool held, bool tracked, bool back)
         {
-            if (!draggingCenter) return;
-            draggingCenter = false;
-            if (priorIndex >= 0) Track.Keys[priorIndex] = priorKey;
-            else Track.Keys.RemoveAt(Track.Find(time));
-            project.Resolve();
-            RefreshGrid();
+            // A disconnected controller reporting "up" is not a physical release.
+            if (!held && tracked) waitForRelease = false;
+            if (!held || !tracked) followPressed = null;
+            if (follow != null)
+            {
+                Advance();
+                string error = null;
+                if (!tracked) error = "追踪中断，已停止跟随";
+                else follow.Record(time, Eye, out error);
+                if (error != null) time = follow.LastTime;
+                if (!held || back || !playing || error != null)
+                    StopFollow(error);
+                return true;
+            }
+
+            if (!held || waitForRelease) return false;
+            if (!tracked || back || !HasMusic || busy || panel.Dragging || pendingDeletion.HasValue || drawing.Count > 0)
+            {
+                waitForRelease = true;
+                return false;
+            }
+            if (!WorkshopFollow.Centered(Eye, Track.At(time).Center))
+            {
+                message = "请走到球心，外壳变蓝后重新长按右摇杆";
+                waitForRelease = true;
+                dirty = true;
+                return false;
+            }
+            followPressed ??= Time.unscaledTimeAsDouble;
+            if (Time.unscaledTimeAsDouble - followPressed.Value < WorkshopFollow.HoldSeconds) return false;
+
+            waitForRelease = true;
+            Advance();
+            if (time < project.start || time >= project.end - MinimumGap)
+            {
+                message = "请先将时间轴移到裁剪区间内";
+                dirty = true;
+                return false;
+            }
+            var key = Track.At(time);
+            if (!WorkshopFollow.Centered(Eye, key.Center)) return false;
+            panel.ClearPointer();
+            follow = new WorkshopFollow(Track, time, Eye);
+            if (!playing || preview.pitch != 1) PlayAt(1);
+            message = "正在跟随行走  ·  1×  ·  松开右摇杆结束";
             dirty = true;
+            return true;
         }
 
-        // Do not accumulate controller jitter or write every frame to storage.
-        void DragCenter(WorkshopHandInput hand, Vector3 grip)
+        void StopFollow(string error = null)
         {
-            if (hand.Pressed && !draggingCenter && !panel.Dragging && !busy)
-            {
-                Pause();
-                priorIndex = Track.Find(time);
-                priorKey = priorIndex >= 0 ? Track.Keys[priorIndex] : Track.At(time);
-                if (!Track.Set(time, priorKey.Center, priorKey.Heading)) { message = "球心关键帧已达上限"; return; }
-                gripStart = grip;
-                draggingCenter = true;
-            }
-            if (!draggingCenter) return;
-            if (!hand.Held)
-            {
-                draggingCenter = false;
-                message = "已记录球心位置";
-                Save();
-                return;
-            }
-            Track.Set(time, priorKey.Center + (grip - gripStart), priorKey.Heading);
-            project.Resolve();
-            globe.Path(Track);
+            if (follow == null) return;
+            bool save = follow.Recorded;
+            follow = null;
+            Pause();
+            preview.pitch = PreviewSpeed;
             dirty = true;
+            message = error ?? (save ? "已记录球心轨迹" : "已停止跟随");
+            if (save) Save();
         }
 
         // Moving an existing note edits its own time slice even if the playhead
