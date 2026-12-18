@@ -63,7 +63,8 @@ namespace Freeman
             string source = halfAngle > 0 ? "calibrated" : "projection";
             string action = calibration ? $"calibration disappearedDeg={halfAngle + NoteEdgeGuide.SafetyMargin}" : "play";
             Write(FormattableString.Invariant($"event={action} source={source} playerDeg=[{min:F2},{max:F2}] fovDeg={max - min:F2}") +
-                FormattableString.Invariant($" band=1/20+7/60 peakAlpha={NoteEdgeGuide.PeakOpacity:F2} dotDiameterDeg={NoteEdgeGuide.DotDiameterDegrees:F2} dotAlpha={NoteEdgeGuide.DotOpacity:F2}"));
+                FormattableString.Invariant($" band=1/20+7/60 peakAlpha={NoteEdgeGuide.PeakOpacity:F2} dotDiameterDeg={NoteEdgeGuide.DotDiameterDegrees:F2} dotAlpha={NoteEdgeGuide.DotOpacity:F2}") +
+                FormattableString.Invariant($" fadeStart={NoteEdgeGuide.FadeStart:F1} fadeComplete={NoteEdgeGuide.FadeComplete:F1}"));
             if (camera) Write($"eye={(stereo ? "Left" : "Mono")} {Ranges(left, halfAngle)}");
             if (stereo) Write("eye=Right " + Ranges(right, halfAngle));
             Flush();

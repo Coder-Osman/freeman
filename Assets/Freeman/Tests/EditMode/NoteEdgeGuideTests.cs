@@ -17,17 +17,36 @@ namespace Freeman.Tests
             return new NoteEdgeGuide.Frame(lead, Matrix4x4.identity, projection, projection);
         }
 
-        [TestCase(.6, .9001, false)]
-        [TestCase(.6, .9, true)]
-        [TestCase(.6, .7, true)] // Cue precedes the note renderer.
-        [TestCase(.4, .7, false)]
-        [TestCase(.4, 0, true)]
-        [TestCase(.4, -.001, false)]
-        public void LeadTracksSelectedSongTiming(double lead, double until, bool expected)
+        [TestCase(.6, 1.03, 0)]
+        [TestCase(.6, 1.02, 0)]
+        [TestCase(.6, .99, .25f)]
+        [TestCase(.6, .96, .5f)]
+        [TestCase(.6, .93, .75f)]
+        [TestCase(.6, .90, 1)]
+        [TestCase(.6, .7, 1)]
+        [TestCase(.4, .7, 0)]
+        [TestCase(.4, .64, .5f)]
+        [TestCase(.4, 0, 1)]
+        [TestCase(.4, -.001, 0)]
+        public void LeadTracksSelectedSongTiming(double lead, double until, float expected)
         {
             var frame = View(lead);
             frame.Include(NoteState.Pending, until, new Vector3(-2, 0, -1));
-            Assert.AreEqual(expected ? Side.Left : Side.None, frame.Sides);
+            Assert.AreEqual(expected, frame.Left, .00001f);
+            Assert.AreEqual(expected > 0 ? Side.Left : Side.None, frame.Sides);
+        }
+
+        [Test]
+        public void BothSidesKeepTheirStrongestCueRegardlessOfOrder()
+        {
+            var frame = View();
+            frame.Include(NoteState.Pending, .99, Vector3.forward);
+            Assert.AreEqual(Side.Both, frame.Sides);
+            frame.Include(NoteState.Pending, .96, new Vector3(2, 0, -1));
+            frame.Include(NoteState.Pending, .9, new Vector3(-2, 0, -1));
+            frame.Include(NoteState.Pending, .99, new Vector3(-2, 0, -1));
+            Assert.AreEqual(1, frame.Left, .00001f);
+            Assert.AreEqual(.5f, frame.Right, .00001f);
         }
 
         [Test]
@@ -101,7 +120,7 @@ namespace Freeman.Tests
             var projection = Matrix4x4.Perspective(120, 1, .01f, 100);
             var frame = new NoteEdgeGuide.Frame(.6, Matrix4x4.identity, projection, projection, 45);
             frame.Include(NoteState.Pending, .9, new Vector3(sign, 2, -1));
-            frame.Include(NoteState.Pending, .91, new Vector3(sign * 1.5f, 0, -1));
+            frame.Include(NoteState.Pending, 1.03, new Vector3(sign * 1.5f, 0, -1));
             Assert.AreEqual(Side.None, frame.Sides);
             frame.Include(NoteState.Pending, .9, new Vector3(sign * .51f, -1, -.5f));
             Assert.AreEqual((Side)expected, frame.Sides);
@@ -143,7 +162,7 @@ namespace Freeman.Tests
                 var rows = File.ReadAllLines(file);
                 Assert.AreEqual(4, rows.Length);
                 StringAssert.Contains("disappearedDeg=50", rows[0]);
-                StringAssert.Contains("playerDeg=[-40.00,40.00] fovDeg=80.00 band=1/20+7/60 peakAlpha=0.70 dotDiameterDeg=5.00 dotAlpha=0.60", rows[0]);
+                StringAssert.Contains("playerDeg=[-40.00,40.00] fovDeg=80.00 band=1/20+7/60 peakAlpha=0.70 dotDiameterDeg=5.00 dotAlpha=0.60 fadeStart=1.7 fadeComplete=1.5", rows[0]);
                 StringAssert.Contains("event=play", rows[2]);
                 StringAssert.Contains("eye=Mono", rows[3]);
                 StringAssert.Contains("rightDeg=[29.22,40.00]", rows[3]);
@@ -166,11 +185,11 @@ namespace Freeman.Tests
 
         // Inspect premultiplied output away from the dot, then check the
         // horizontal and vertical angular radii independently on the center lines.
-        static void CheckLightProfile(Texture2D pixels, Side sides, float left, float right)
+        static void CheckLightProfile(Texture2D pixels, Side sides, float left, float right, float level = 1)
         {
             Color ink = new Color(11f / 255, 79f / 255, 58f / 255);
             if (QualitySettings.activeColorSpace == ColorSpace.Linear) ink = ink.linear;
-            Color expectedDot = ink * .6f;
+            Color expectedDot = ink * (.6f * level);
             float span = right - left;
             foreach (int y in new[] { 1, pixels.height / 4, pixels.height - 2 })
             {
@@ -178,7 +197,7 @@ namespace Freeman.Tests
                 {
                     float inset = Mathf.Min((sides & Side.Left) != 0 ? x + .5f - left : float.PositiveInfinity,
                         (sides & Side.Right) != 0 ? right - x - .5f : float.PositiveInfinity);
-                    float expected = .7f * Mathf.Clamp01((10 - 60 * inset / span) / 7);
+                    float expected = .7f * level * Mathf.Clamp01((10 - 60 * inset / span) / 7);
                     Color c = pixels.GetPixel(x, y);
                     if (Mathf.Abs(c.a - expected) > .01f || Mathf.Abs(c.r - expected) > .01f ||
                         Mathf.Abs(c.g - expected) > .01f || Mathf.Abs(c.b - expected) > .01f)
@@ -261,7 +280,9 @@ namespace Freeman.Tests
                 Read();
                 for (int x = 0; x < size; x++) Assert.False(Red(x));
                 yield return null;
-                guide.Draw(Side.Both);
+                var both = View();
+                both.Include(NoteState.Pending, .3, Vector3.forward);
+                guide.Draw(both);
                 Read();
                 float extent = size * .5f * Mathf.Tan(30 * Mathf.Deg2Rad);
                 CheckLightProfile(pixels, Side.Both, size * .5f - extent, size * .5f + extent);
@@ -299,7 +320,7 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
-        public IEnumerator DotAndBandClearImmediately()
+        public IEnumerator DotAndBandFadeInTogetherAndClearImmediately()
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 Assert.Ignore("The gradient test requires a graphics device.");
@@ -328,15 +349,15 @@ namespace Freeman.Tests
                     float turn = side == Side.Left ? 30 : side == Side.Right ? -30 : 0;
                     camera.transform.rotation = stage.rotation * Quaternion.Euler(0, turn, 0);
                     var frame = guide.BeginFrame(stage, .6);
-                    double until = side == Side.None ? -.1 : .8;
+                    double until = side == Side.None ? -.1 : side == Side.Both ? .96 : .8;
                     frame.Include(NoteState.Pending, until, Quaternion.Euler(0, -60, 0) * Vector3.forward);
                     frame.Include(NoteState.Pending, until, Quaternion.Euler(0, 60, 0) * Vector3.forward);
                     Assert.AreEqual(side, frame.Sides);
-                    guide.Draw(frame.Sides);
+                    guide.Draw(frame);
                     camera.Render();
                     RenderTexture.active = target;
                     pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0);
-                    CheckLightProfile(pixels, side, 0, width);
+                    CheckLightProfile(pixels, side, 0, width, side == Side.Both ? .5f : 1);
                     yield return null;
                 }
             }
