@@ -180,8 +180,7 @@ namespace Freeman
                     // The last group can score before the hand reaches its end.
                     // Finish drawing that stroke without scoring or vibrating twice.
                     double previous = contacts[i].LastSampleSeconds;
-                    tail.Touch(previousLeft, left, previous, seconds, approachSeconds);
-                    tail.Touch(previousRight, right, previous, seconds, approachSeconds);
+                    tail.Touch(previousLeft, left, previousRight, right, previous, seconds, approachSeconds);
                     contacts[i].LastSampleSeconds = seconds;
                 }
                 else if (note.Hold.Length > 1 && candidates[i] is HeadCandidate candidate && !candidate.HoldEnd.HasValue)
@@ -351,10 +350,10 @@ namespace Freeman
             bool continuous = seconds - previous < .1;
             if (path.Flicks is HoldFlicks chain)
             {
-                if (chain.Touch(previousLeft, left, previous, seconds, approachSeconds)) contact.RightHand = false;
-                if (chain.Touch(previousRight, right, previous, seconds, approachSeconds)) contact.RightHand = true;
-                leftContact = chain.Near(left);
-                rightContact = chain.Near(right);
+                contact.RightHand = chain.Touch(previousLeft, left, previousRight, right, previous, seconds, approachSeconds)
+                    ?? contact.RightHand;
+                leftContact = chain.Near(left, seconds + approachSeconds);
+                rightContact = chain.Near(right, seconds + approachSeconds);
                 if (chain.Complete) return Judgement.HoldComplete;
             }
             else

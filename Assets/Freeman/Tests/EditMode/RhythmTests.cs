@@ -734,6 +734,173 @@ namespace Freeman.Tests
             CollectionAssert.AreEqual(new[] { Judgement.HoldStart, Judgement.HoldComplete }, events);
         }
 
+        [TestCase(false, false)] [TestCase(true, false)]
+        [TestCase(false, true)] [TestCase(true, true)]
+        public void HoldOnlyUnlocksLaterContactsInStrokeOrderAcrossHands(bool swap, bool inOrder)
+        {
+            // Straight along +Z. The far stroke cannot reach the first unconsumed
+            // point (#3), but can reach #6 once #3 has actually been struck.
+            var map = Parse("[{\"t\":0,\"x\":0,\"y\":0,\"hold\":[{\"t\":4,\"x\":0,\"y\":0}]}]",
+                "[{\"t\":0,\"v\":1},{\"t\":8}]");
+            var judge = new RhythmJudge(map, .7f, approachSeconds: 2);
+            var chain = judge.Path(0).Flicks;
+            double start = map.BeatToSeconds(0);
+            judge.Step(start, TapAt(chain.Center(0)), Off);
+            var near = chain.Center(3);
+            var far = near + Vector3.forward * .30f;
+            void Cross(double dt, float frontX, float backX)
+            {
+                var a = At(near + Vector3.right * frontX, false);
+                var b = At(far + Vector3.right * backX, false);
+                judge.Step(start + dt, swap ? b : a, swap ? a : b);
+            }
+            Cross(.11, inOrder ? -.5f : -1.2f, inOrder ? -1.2f : -.5f);
+            Assert.AreEqual(3, chain.Consumed);
+            Cross(.13, inOrder ? 1.2f : .5f, inOrder ? .5f : 1.2f);
+            Assert.IsTrue(chain.Struck(3));
+            Assert.AreEqual(inOrder, chain.Struck(6));
+            Assert.AreEqual(inOrder ? 9 : 6, chain.Consumed);
+            Assert.AreEqual(inOrder ? !swap : swap, judge.LastContactWasRight(0));
+        }
+
+        [TestCase(.05f)] [TestCase(.24f)] [TestCase(.40f)] [TestCase(.50f)]
+        public void HoldBodyClipsBothPolesAndKeepsTheCurvedRim(float radius)
+        {
+            var p = new Vector3(.4f, 1.35f, -1.2f);
+            var chain = new HoldFlicks(new[] { p, p + Vector3.right }, new[] { 0d, 1d }, 1, radius);
+            Assert.IsTrue(chain.TryStrike(0));
+            var center = chain.Center(3);
+            bool Near(float along, float across) =>
+                chain.Contains(3, center + new Vector3(along, across, 0));
+            float h = radius / 3;
+            Assert.IsTrue(Near(h, 0));
+            Assert.IsTrue(Near(-h, 0));
+            Assert.IsFalse(Near(h + .001f, 0));
+            Assert.IsFalse(Near(-h - .001f, 0));
+            Assert.IsTrue(Near(0, radius - .001f));
+            Assert.IsFalse(Near(0, radius + .001f));
+            Assert.IsTrue(Near(h, .94f * radius));
+            Assert.IsFalse(Near(h, .95f * radius), "The clipped volume must still be inside the sphere");
+        }
+
+        [TestCase(1, 0, 0)] [TestCase(0, 1, 0)] [TestCase(0, 0, -1)]
+        [TestCase(2, -1, 3)] [TestCase(-2, 1, -3)]
+        public void HoldSlabFollowsTheStrikeAxisForStaticContactHapticsAndSweeps(int x, int y, int z)
+        {
+            Vector3 axis = new Vector3(x, y, z).normalized;
+            Vector3 across = Vector3.Cross(axis, x == 0 ? Vector3.right : Vector3.up).normalized;
+            var chain = new HoldFlicks(new[] { Vector3.zero, axis }, new[] { 0d, 1d }, 1, .4f);
+            chain.TryStrike(0);
+            double visible = chain.RibbonStart;
+            var front = chain.Center(3);
+            Assert.IsTrue(chain.Contains(3, front + across * .30f));
+            Assert.IsFalse(chain.Contains(3, front - axis * .16f));
+            Assert.IsFalse(chain.Near(At(front + axis * .16f), 1));
+            Assert.IsTrue(chain.Near(At(front + across * .30f), 1));
+            // Traveling parallel to the cut planes, beyond the unlocked edge.
+            var a = At(front + axis * .16f - across * .2f);
+            var b = At(front + axis * .16f + across * .2f);
+            chain.Touch(a, b, Off, Off, 0, .02, 1);
+            Assert.AreEqual(3, chain.Consumed);
+            Assert.AreEqual(visible, chain.RibbonStart);
+            // Both endpoints are outside this point's slab but the stroke crosses it.
+            chain.Touch(b, At(front - axis * .16f + across * .2f), Off, Off, .02, .04, 1);
+            Assert.IsTrue(chain.Struck(3));
+            Assert.AreEqual(6, chain.Consumed);
+            Assert.Greater(chain.RibbonStart, visible);
+            Assert.IsFalse(chain.Struck(4));
+            Assert.IsFalse(chain.Struck(5));
+        }
+
+        [Test] public void HorizontalHoldUsesItsOwnTravelDirectionEvenWithAnUpwardFlickHead()
+        {
+            var map = Single(",\"swing\":0,\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f, approachSeconds: 2);
+            var chain = judge.Path(0).Flicks;
+            double start = map.BeatToSeconds(0);
+            judge.Step(start, TapAt(chain.Center(0)), Off);
+            var front = chain.Center(3);
+            var along = (front - chain.Center(1)).normalized;
+            // 20 cm along the path is too far ahead of every unlocked point.
+            judge.Step(start + .01, Off, At(front + along * .2f, false));
+            Assert.AreEqual(3, chain.Consumed);
+            Assert.IsFalse(judge.RightOnHold);
+            // The same offset across the path lies inside the full circular section.
+            judge.Step(start + .02, Off, Off);
+            judge.Step(start + .03, Off, At(front + Vector3.up * .2f, false));
+            Assert.IsTrue(chain.Struck(3));
+            Assert.AreEqual(6, chain.Consumed);
+            Assert.IsTrue(judge.RightOnHold);
+        }
+
+        [Test] public void HoldCutPlanesTurnWithThePathAndKeepTheLastDirectionAcrossPauses()
+        {
+            var turn = Vector3.right * .21f;
+            var end = turn + Vector3.up * .15f;
+            var chain = new HoldFlicks(new[] { Vector3.zero, turn, turn, end, end },
+                new[] { 0d, .25, .4, .9, 1d }, .36, .24f);
+            // Points at 20 cm and 24 cm are on opposite sides of a sharp corner.
+            Assert.IsFalse(chain.Contains(5, chain.Center(5) + Vector3.right * .10f));
+            Assert.IsTrue(chain.Contains(5, chain.Center(5) + Vector3.up * .10f));
+            foreach (int i in new[] { 6, chain.Count - 1 })
+            {
+                Assert.IsFalse(chain.Contains(i, chain.Center(i) + Vector3.up * .10f));
+                Assert.IsTrue(chain.Contains(i, chain.Center(i) + Vector3.right * .10f));
+            }
+        }
+
+        [TestCase(false)] [TestCase(true)]
+        public void SimultaneousContactCannotUseCreditGrantedAtThatInstant(bool swap)
+        {
+            var chain = new HoldFlicks(new[] { Vector3.zero, Vector3.right }, new[] { 0d, 1d }, 1, .4f);
+            chain.TryStrike(0);
+            var front = At(chain.Center(3), false);
+            var locked = At(chain.Center(3) + Vector3.right * .30f, false);
+            chain.Touch(Off, swap ? locked : front, Off, swap ? front : locked, 0, .02, 1);
+            Assert.AreEqual(6, chain.Consumed);
+            Assert.IsTrue(chain.Struck(3));
+            Assert.IsFalse(chain.Struck(6));
+        }
+
+        [Test] public void ObliqueSweepCanEnterThroughTheCapAfterItsClosestPointToTheSphere()
+        {
+            var chain = new HoldFlicks(new[] { Vector3.zero, Vector3.right }, new[] { 0d, 1d }, 1, .4f);
+            chain.TryStrike(0);
+            var center = chain.Center(3);
+            var from = At(center + new Vector3(.22f, 0, -.5f), false);
+            var to = At(center + new Vector3(.10f, 0, .3f), false);
+            chain.Touch(from, to, Off, Off, 0, .02, 1);
+            Assert.IsTrue(chain.Struck(3));
+            Assert.AreEqual(6, chain.Consumed);
+        }
+
+        [Test] public void FollowingASlopeDoesNotStrikeTheFarEdgeWhileStillApproachingTheNextCenter()
+        {
+            var end = new Vector3(.6f, -.8f, 0);
+            var chain = new HoldFlicks(new[] { Vector3.zero, end }, new[] { 0d, 1d }, 1, .4f);
+            chain.TryStrike(0);
+            double before = chain.RibbonStart;
+            chain.Touch(At(end * .01f), At(end * .06f), Off, Off, 0, .02, 1);
+            Assert.AreEqual(3, chain.Consumed);
+            Assert.AreEqual(before, chain.RibbonStart);
+            Assert.IsTrue(chain.Near(At(end * .06f), 1));
+            chain.Touch(At(end * .06f), At(end * .08f), Off, Off, .02, .04, 1);
+            Assert.IsTrue(chain.Struck(1));
+            Assert.IsFalse(chain.Struck(3));
+            Assert.AreEqual(4, chain.Consumed);
+        }
+
+        [Test] public void HoldFlickHeadStillUsesTheFullSphere()
+        {
+            var map = Single(",\"swing\":0,\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f);
+            var chain = judge.Path(0).Flicks;
+            judge.Step(map.BeatToSeconds(0), TapAt(chain.Center(0) + Vector3.up * .26f), Off);
+            Assert.AreEqual(NoteState.Holding, judge.States[0]);
+            Assert.AreEqual(3, chain.Consumed);
+            Assert.IsFalse(chain.Struck(1));
+        }
+
         [Test] public void HoldFlicksCarrySpacingAroundCornersAndIncludeTheExactTail()
         {
             var corner = Vector3.right * .07f;
@@ -754,13 +921,13 @@ namespace Freeman.Tests
             Assert.IsFalse(chain.TryStrike(1));
             Assert.IsTrue(chain.TryStrike(0));
             Assert.AreEqual(3, chain.Consumed);
-            Assert.That(chain.RibbonStart, Is.EqualTo(1d / 9).Within(1e-6));
+            Assert.That(chain.RibbonStart, Is.EqualTo(.5d / 9).Within(1e-6));
             Assert.IsFalse(chain.TryStrike(0));
             Assert.IsTrue(chain.Struck(0));
             Assert.IsFalse(chain.Struck(1));
             Assert.IsFalse(chain.TryStrike(4));
             Assert.IsTrue(chain.TryStrike(2));
-            Assert.That(chain.RibbonStart, Is.EqualTo(3d / 9).Within(1e-6));
+            Assert.That(chain.RibbonStart, Is.EqualTo(2.5d / 9).Within(1e-6));
             Assert.AreEqual(5, chain.Consumed);
             Assert.IsFalse(chain.TryStrike(1), "A skipped, earlier contact cannot play again");
             Assert.IsFalse(chain.Struck(1), "Cleared by a later strike, not directly hit");
@@ -791,9 +958,10 @@ namespace Freeman.Tests
             double time = map.BeatToSeconds(0);
             judge.Step(time, TapAt(chain.Center(0)), Off);
             Assert.AreEqual(3, chain.Consumed);
-            judge.Step(time + .01, Off, At(chain.Center(1) + Vector3.up * (radius + .001f), false));
+            var axis = (chain.Center(1) - chain.Center(0)).normalized;
+            judge.Step(time + .01, Off, At(chain.Center(1) - axis * (radius / 3 + .001f), false));
             Assert.AreEqual(3, chain.Consumed);
-            judge.Step(time + .02, Off, At(chain.Center(1) + Vector3.up * (radius - .001f), false));
+            judge.Step(time + .02, Off, At(chain.Center(1) - axis * (radius / 3 - .001f), false));
             Assert.IsTrue(chain.Struck(1));
             Assert.AreEqual(4, chain.Consumed);
             Assert.AreEqual(0, judge.Perfect);

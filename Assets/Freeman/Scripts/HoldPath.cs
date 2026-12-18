@@ -63,27 +63,33 @@ namespace Freeman
     // after the last physical strike. Only that strike trims the ribbon.
     internal sealed class HoldFlicks
     {
-        readonly Vector3[] centers;
+        readonly Vector3[] centers, strikeAxes;
         readonly double[] times;
         readonly bool[] struck;
-        readonly float radiusSquared;
+        readonly float radiusSquared, halfDepth;
+        const float DepthEpsilon = 1e-6f; // Allow for rounding in the projection onto the strike direction.
         int firstLive;
         public int Count => centers.Length;
         public int Consumed { get; private set; }
         public bool Complete => Consumed == Count;
         public bool Cleared => firstLive == Count;
-        // Keep a short cap visible when the final point has not been struck.
-        public double RibbonStart => Cleared ? times[Count - 1] : firstLive == Count - 1
-            ? (times[Count - 2] + times[Count - 1]) * .5 : times[firstLive];
+        // The first uncredited point is the last one reachable without a gap.
+        int LastEligible => Math.Min(Consumed, Count - 1);
+        // Cut between the last strike and the next center, keeping that next
+        // point's ribbon even when it already counts toward the score.
+        public double RibbonStart => firstLive == 0 ? times[0] : Cleared ? times[Count - 1]
+            : (times[firstLive - 1] + times[firstLive]) * .5;
         internal Vector3 Center(int index) => centers[index];
         internal bool Struck(int index) => struck[index];
 
         public HoldFlicks(Vector3[] path, double[] stamps, double length, float radius)
         {
             radiusSquared = radius * radius;
+            halfDepth = radius / 3f + DepthEpsilon;
             double spacing = radius / 6.0;
             int last = Math.Max(1, (int)Math.Ceiling(length / spacing - 1e-6));
             centers = new Vector3[last + 1];
+            strikeAxes = new Vector3[last + 1];
             times = new double[last + 1];
             struck = new bool[last + 1];
             centers[0] = path[0];
@@ -92,28 +98,39 @@ namespace Freeman
             // through every corner, tempo change and stationary interval.
             int next = 1;
             double distance = 0;
-            for (int i = 1; i < path.Length && next < last; i++)
+            // An implicit Flick points along the authored path in increasing
+            // time. Use the sampled segment itself, not a chord across a corner.
+            Vector3 tangent = default;
+            for (int i = 1; i < path.Length; i++)
             {
-                double segment = Vector3.Distance(path[i - 1], path[i]);
+                Vector3 step = path[i] - path[i - 1];
+                float segment = step.magnitude;
                 if (segment == 0) continue;
+                tangent = step / segment;
+                if (distance == 0) strikeAxes[0] = tangent;
                 while (next < last && next * spacing <= distance + segment)
                 {
                     double t = (next * spacing - distance) / segment;
                     centers[next] = Vector3.Lerp(path[i - 1], path[i], (float)t);
+                    strikeAxes[next] = tangent;
                     times[next] = stamps[i - 1] + (stamps[i] - stamps[i - 1]) * t;
                     next++;
                 }
                 distance += segment;
             }
+            // A stationary tail retains the last nonzero travel direction.
+            strikeAxes[last] = tangent;
             centers[last] = path[path.Length - 1];
             times[last] = stamps[stamps.Length - 1];
         }
 
         internal bool TryStrike(int index)
         {
-            if (index < firstLive || index > Consumed || index >= Count) return false;
+            if (index < firstLive || index > LastEligible) return false;
             struck[index] = true;
-            Consumed = Math.Min(Count, Math.Max(Consumed, index + 3));
+            // Credit only the contiguous prefix, including the strike itself.
+            // Already credited points use up their place in the group of three.
+            Consumed = Math.Max(Consumed, Math.Min(index + 3, Count));
             firstLive = index + 1;
             return true;
         }
@@ -126,7 +143,8 @@ namespace Freeman
             if (Cleared || hand.DeltaSeconds <= 0 || hand.DeltaSeconds >= .1f || span.sqrMagnitude < 1e-12f) return;
             float t = Mathf.Clamp01(Vector3.Dot(centers[0] - hand.Previous, span) / span.sqrMagnitude);
             Vector3 point = hand.Previous + t * span;
-            Touch(new HandSample(true, point, point, 0), hand, seconds - (1 - t) * hand.DeltaSeconds, seconds, lead);
+            Touch(new HandSample(true, point, point, 0), hand, default, default,
+                seconds - (1 - t) * hand.DeltaSeconds, seconds, lead);
         }
 
         public void PlayUntil(double seconds)
@@ -134,52 +152,130 @@ namespace Freeman
             while (!Cleared && times[firstLive] <= seconds) TryStrike(firstLive);
         }
 
-        // Resolve closest approaches in travel order so a fast stroke can
-        // cross several balls, but a single resting contact cannot cascade.
-        public bool Touch(HandSample previous, HandSample hand, double start, double end, double lead)
+        internal bool Contains(int index, Vector3 position)
         {
-            if (!hand.Tracked || firstLive == 0 || Cleared) return false;
-            bool sweep = previous.Tracked && hand.DeltaSeconds > 0 && hand.DeltaSeconds < .1f &&
-                end > start && end - start < .1;
-            Vector3 origin = sweep ? previous.Position : hand.Position;
-            Vector3 motion = hand.Position - origin;
-            float squared = motion.sqrMagnitude;
-            if (previous.Tracked && (hand.Position - previous.Position).sqrMagnitude < 1e-12f) return false;
+            Vector3 offset = position - centers[index];
+            return offset.sqrMagnitude <= radiusSquared &&
+                Mathf.Abs(Vector3.Dot(offset, strikeAxes[index])) <= halfDepth;
+        }
 
-            int before = Consumed;
-            float after = 0;
-            while (!Cleared && after < 1)
+        public bool Near(HandSample hand, double visibleUntil)
+        {
+            if (!hand.Tracked || firstLive == 0 || Complete) return false;
+            // A credited point ahead of the last strike is still playable.
+            for (int i = firstLive; i <= LastEligible && times[i] <= visibleUntil; i++)
+                if (Contains(i, hand.Position)) return true;
+            return false;
+        }
+
+        readonly struct Stroke
+        {
+            public readonly Vector3 Origin, Motion;
+            public readonly float LengthSquared;
+            public readonly bool Active;
+
+            public Stroke(HandSample previous, HandSample hand, bool continuous)
             {
-                int best = -1;
-                float earliest = 1, nearest = float.PositiveInfinity;
-                for (int i = firstLive; i < Count && i <= Consumed && times[i] <= end + lead; i++)
+                Active = hand.Tracked && (!previous.Tracked ||
+                    (hand.Position - previous.Position).sqrMagnitude >= 1e-12f);
+                bool sweep = continuous && previous.Tracked && hand.DeltaSeconds > 0 && hand.DeltaSeconds < .1f;
+                Origin = sweep ? previous.Position : hand.Position;
+                Motion = hand.Position - Origin;
+                LengthSquared = Motion.sqrMagnitude;
+            }
+        }
+
+        // Local +Y is this Flick's strike direction. Clip the hand segment
+        // to the two planes normal to that axis, then test the sphere.
+        bool Contact(in Stroke stroke, int index, out float t, out float distanceSquared)
+        {
+            Vector3 delta = centers[index] - stroke.Origin;
+            t = 1;
+            distanceSquared = delta.sqrMagnitude;
+            if (stroke.LengthSquared < 1e-12f) return Contains(index, stroke.Origin);
+
+            float enter = 0, leave = 1;
+            Vector3 axis = strikeAxes[index];
+            float localY = Vector3.Dot(delta, axis);
+            float dy = Vector3.Dot(stroke.Motion, axis);
+            if (Mathf.Abs(dy) < 1e-8f)
+            {
+                if (Mathf.Abs(localY) > halfDepth) return false;
+            }
+            else
+            {
+                float a = (localY - halfDepth) / dy;
+                float b = (localY + halfDepth) / dy;
+                enter = Mathf.Max(0, Mathf.Min(a, b));
+                leave = Mathf.Min(1, Mathf.Max(a, b));
+                if (enter > leave) return false;
+            }
+
+            float closest = Vector3.Dot(delta, stroke.Motion) / stroke.LengthSquared;
+            t = Mathf.Clamp(closest, enter, leave);
+            distanceSquared = (delta - stroke.Motion * t).sqrMagnitude;
+            return distanceSquared <= radiusSquared;
+        }
+
+        (int Index, float At) Next(in Stroke stroke, float after, double start, double end, double lead)
+        {
+            int best = -1;
+            float earliest = float.PositiveInfinity, nearest = float.PositiveInfinity;
+            if (stroke.Active)
+            {
+                for (int i = firstLive; i <= LastEligible && times[i] <= end + lead; i++)
                 {
-                    Vector3 delta = centers[i] - origin;
-                    float t = squared > 1e-12f ? Vector3.Dot(delta, motion) / squared : 1;
-                    if (t > 1)
-                    {
-                        // Contact at the leading edge of a sphere. Already
-                        // inside it? Wait for the center crossing, not jitter.
-                        if (delta.sqrMagnitude <= radiusSquared) continue;
-                        t = 1;
-                    }
+                    if (!Contact(stroke, i, out float t, out float distance)) continue;
                     if (t <= after || t > earliest || times[i] > start + (end - start) * t + lead) continue;
-                    float distance = (delta - motion * t).sqrMagnitude;
-                    if (distance > radiusSquared || (t == earliest && distance >= nearest)) continue;
+                    if (t == earliest && distance >= nearest) continue;
                     best = i;
                     earliest = t;
                     nearest = distance;
                 }
-                if (best < 0) break;
-                TryStrike(best);
-                after = earliest;
             }
-            // Only new credit can transfer the scoring hand. Tail-only strikes
-            // still advance firstLive after the Perfect has been earned.
-            return Consumed > before;
+            // Apply the resting-contact rule after choosing the nearest point.
+            // Otherwise a small movement inside one point can skip it and strike
+            // a farther point just because its clipped volume was entered this frame.
+            if (best >= 0 && stroke.LengthSquared > 0)
+            {
+                Vector3 delta = centers[best] - stroke.Origin;
+                if (Vector3.Dot(delta, stroke.Motion) > stroke.LengthSquared && Contains(best, stroke.Origin))
+                    return (-1, float.PositiveInfinity);
+            }
+            return (best, earliest);
         }
 
-        public bool Near(HandSample hand) => hand.Tracked && !Complete &&
-            (hand.Position - centers[Consumed]).sqrMagnitude <= radiusSquared;
+        // Both hands share a time cursor. A point unlocked midway through the
+        // frame cannot retroactively use the other hand's earlier contact.
+        public bool? Touch(HandSample previousLeft, HandSample left, HandSample previousRight, HandSample right,
+            double start, double end, double lead)
+        {
+            if (firstLive == 0 || Cleared) return null;
+            bool continuous = end > start && end - start < .1;
+            var a = new Stroke(previousLeft, left, continuous);
+            var b = new Stroke(previousRight, right, continuous);
+            bool? scoringHand = null;
+            float after = 0;
+            while (!Cleared && after < 1)
+            {
+                var l = Next(a, after, start, end, lead);
+                var r = Next(b, after, start, end, lead);
+                if (l.Index < 0 && r.Index < 0) break;
+                after = Mathf.Min(l.At, r.At);
+                // Resolve simultaneous contacts against the same eligibility
+                // snapshot, in path order, without unlocking another at this time.
+                bool rightFirst = r.At < l.At || (r.At == l.At && r.Index < l.Index);
+                int first = rightFirst ? r.Index : l.Index;
+                int second = rightFirst ? l.Index : r.Index;
+                if (!Complete) scoringHand = rightFirst;
+                TryStrike(first);
+                if (l.At == r.At && second != first)
+                {
+                    if (!Complete) scoringHand = !rightFirst;
+                    TryStrike(second);
+                }
+            }
+            return scoringHand;
+        }
     }
 }
