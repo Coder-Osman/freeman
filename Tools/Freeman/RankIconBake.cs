@@ -34,7 +34,7 @@ namespace Freeman.Tests
             for (int i = 0; i < labels.Length; i++)
             {
                 var xy = new Vector2((i % 2) * 256 - 128, 208 - (i / 2) * 96);
-                new RankWord(ranks,canvas.transform,labels[i],xy,238,80,orthographic:true).Show(labels[i]);
+                new RankWord(ranks,canvas.transform,labels[i],xy,238,80).Show(labels[i]);
             }
             var temp = RenderTexture.GetTemporary(512, 512, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB, 4);
             camera.targetTexture = temp;

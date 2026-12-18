@@ -209,7 +209,8 @@ namespace Freeman.Editor
             if (game == null || score == null) return;
             var j = game.Judge;
             var result = game.State == SessionState.Finished ? j.Result : j.LiveResult;
-            score.text = gradeIcon.Show(result.Grade) ? result.PercentText : result.Grade + "  " + result.PercentText;
+            string grade = game.State == SessionState.Finished ? result.Grade : result.LiveGrade;
+            score.text = gradeIcon.Show(grade) ? result.PercentText : grade + "  " + result.PercentText;
             combo.text = j.Combo.ToString("00") + " COMBO";
             feedback.text = game.State == SessionState.Finished ? "CHART COMPLETE" : game.State == SessionState.Ready ? "GET READY"
                 : game.SongSeconds < game.Map.OffsetSeconds ? "READY  " + Math.Max(1, Math.Ceiling(game.Map.OffsetSeconds - game.SongSeconds)) : game.Feedback;

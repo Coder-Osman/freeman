@@ -33,6 +33,9 @@ namespace Freeman
             : (hundredths / 100m).ToString("0.00", CultureInfo.InvariantCulture) + "%";
         public string PercentText => FormatPercent(Hundredths);
 
+        // The full-score reward is reserved for completed runs.
+        public string LiveGrade => IsPerfect ? "SSS" : Grade;
+
         public string Grade => Hundredths switch
         {
             10000 => "牛",

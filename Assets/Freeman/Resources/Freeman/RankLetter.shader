@@ -25,7 +25,10 @@ Shader "Freeman/Rank Letter"
             CBUFFER_START(UnityPerMaterial)
                 float4 _Rank;
                 float _Phase, _Casting, _ImpactFlash;
+                float4x4 _RankToPanel;
+                float _RankPanelZ;
             CBUFFER_END
+            #include "RankProjection.hlsl"
             struct Attributes
             {
                 float3 vertex : POSITION;
@@ -45,11 +48,12 @@ Shader "Freeman/Rank Letter"
                 UNITY_SETUP_INSTANCE_ID(input);
                 Varyings o;
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                float3 world = TransformObjectToWorld(input.vertex);
-                o.positionCS = TransformWorldToHClip(world);
+                float3 panel = mul(_RankToPanel, float4(input.vertex, 1)).xyz;
+                o.positionCS = RankClipPosition(input.vertex, panel.z);
                 o.coord = float4((input.vertex.x + _Rank.z)*.01,input.vertex.y*.01,-input.vertex.z*.01,abs(input.normal.z));
-                o.normalV = mul((float3x3)UNITY_MATRIX_V, TransformObjectToWorldNormal(input.normal));
-                o.sight = -TransformWorldToView(world);
+                // Light in the study's frame, even on rotated walls.
+                o.normalV = mul((float3x3)_RankToPanel, input.normal) * float3(1, 1, -1);
+                o.sight = float3(-panel.xy, 1000. + panel.z);
                 return o;
             }
             float bell(float x,float width){x/=width;return exp(-x*x);}
