@@ -433,7 +433,7 @@ namespace Freeman
                     frozenSeconds = time;
                     if (!TutorialPlaying) audioSource.Stop();
                     State = SessionState.Finished;
-                    Feedback = "CHART COMPLETE";
+                    Feedback = "演奏完成";
                     if (!TutorialPlaying) room?.RecordPerformance();
                 }
                 else if (Time.unscaledTime > feedbackUntil) Feedback = time < Map.OffsetSeconds ? "GET READY" : "";

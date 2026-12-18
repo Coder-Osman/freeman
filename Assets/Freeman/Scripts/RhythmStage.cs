@@ -27,7 +27,6 @@ namespace Freeman
         readonly Text caption;
         readonly CanvasGroup captionGroup;
         const float CaptionOpacity = .85f;
-        bool ChineseResults => game.AutoPlaying || game.TutorialPlaying;
         readonly PlayfieldWalls walls;
         readonly GameObject resultsPanel;
         readonly Text resultSong, resultScore, resultMeta, resultHoldStatus;
@@ -183,15 +182,17 @@ namespace Freeman
             backgroundImage.color = new Color(.025f, .045f, .075f, .94f);
             backgroundImage.raycastTarget = false;
             var heading = MakeResultText("Result heading", resultsRect, 0, 296, 900, 44, new Color(.46f,.95f,.81f));
-            heading.text = "CHART COMPLETE";
+            heading.text = game.TutorialPlaying ? "新手教程完成" : game.AutoPlaying ? "自动演奏结束" :
+                game.Map.AudioEnd.HasValue ? "试玩完成" : "演奏完成";
             resultSong = MakeResultText("Song and difficulty", resultsRect, 0, 240, 900, 26, Color.white);
             resultScore = MakeResultText("Final score", resultsRect, 0, 170, 900, 50, Color.white);
             resultMeta = MakeResultText("Run summary", resultsRect, 0, 112, 900, 24, new Color(.75f,.82f,.9f));
-            MakeResultText("Type heading", resultsRect, -335, 32, 250, 22, new Color(.7f,.78f,.86f), TextAnchor.MiddleLeft).text = ChineseResults ? "音符类型" : "NOTE TYPE";
-            MakeResultText("Perfect heading", resultsRect, -90, 32, 210, 22, new Color(.46f,.95f,.81f)).text = ChineseResults ? "完美" : "PERFECT";
-            MakeResultText("Good heading", resultsRect, 150, 32, 210, 22, new Color(1,.78f,.38f)).text = ChineseResults ? "良好" : "GOOD";
-            MakeResultText("Miss heading", resultsRect, 370, 32, 180, 22, new Color(1,.43f,.47f)).text = ChineseResults ? "漏击" : "MISS";
+            MakeResultText("Type heading", resultsRect, -335, 32, 250, 22, new Color(.7f,.78f,.86f), TextAnchor.MiddleLeft).text = "音符类型";
+            MakeResultText("Perfect heading", resultsRect, -90, 32, 210, 22, new Color(.46f,.95f,.81f)).text = "完美";
+            MakeResultText("Good heading", resultsRect, 150, 32, 210, 22, new Color(1,.78f,.38f)).text = "良好";
+            MakeResultText("Miss heading", resultsRect, 370, 32, 180, 22, new Color(1,.43f,.47f)).text = "漏击";
             string[] rowLabels = { "TAP", "FLICK", "HOLD" };
+            string[] noteNames = { "点击", "滑击", "长按起手" };
             Color[] rowColors = { new Color(.45f,.76f,1), new Color(1,.48f,.42f), new Color(.83f,.86f,.92f) };
             for (int row = 0; row < rowLabels.Length; row++)
             {
@@ -205,35 +206,31 @@ namespace Freeman
                 stripImage.color = new Color(rowColors[row].r, rowColors[row].g, rowColors[row].b, .11f);
                 stripImage.raycastTarget = false;
                 resultCells[row, 0] = MakeResultText(rowLabels[row] + " label", resultsRect, -335, y, 250, 25, rowColors[row], TextAnchor.MiddleLeft);
-                resultCells[row, 0].text = row == 2 ? "HOLD (HEAD)" : rowLabels[row];
+                resultCells[row, 0].text = noteNames[row];
                 resultCells[row, 1] = MakeResultText(rowLabels[row] + " perfect", resultsRect, -90, y, 210, 25, new Color(.46f,.95f,.81f));
                 resultCells[row, 2] = MakeResultText(rowLabels[row] + " good", resultsRect, 150, y, 210, 25, new Color(1,.78f,.38f));
                 resultCells[row, 3] = MakeResultText(rowLabels[row] + " miss", resultsRect, 370, y, 180, 25, new Color(1,.43f,.47f));
             }
             resultHoldStatus = MakeResultText("Hold path summary", resultsRect, 0, -258, 900, 23, new Color(.83f,.86f,.92f));
             var resultActions = MakeResultText("Result actions", resultsRect, 0, -320, 900, 22, new Color(.68f,.78f,.88f));
-            resultActions.text = game.UsesRoom ? "A AT START MARK: REPLAY     /     B: SONG SELECT" : "ENTER / A: REPLAY";
-            // Built-in songs also have CJK titles in the HUD, pause and results views.
-            title.font = resultSong.font = songFont;
+            resultActions.text = ResultActions();
+            title.font = hint.font = message.font = songFont;
+            foreach (var label in resultsPanel.GetComponentsInChildren<Text>()) label.font = songFont;
             resultSong.supportRichText = title.supportRichText = false;
-            if (ChineseResults || game.Map.AudioEnd.HasValue)
-            {
-                var font = songFont;
-                title.font = resultSong.font = resultActions.font = hint.font = message.font = font;
-                resultActions.text = game.AutoPlaying ? "A  再播一次        B  返回选曲" : "A 重试    /    B 返回工坊";
-                if (ChineseResults)
-                {
-                    title.text = (game.TutorialPlaying ? "新手教程   /   " : "自动演奏   /   ") + game.DisplayTitle;
-                    foreach (var label in resultsPanel.GetComponentsInChildren<Text>()) label.font = font;
-                    heading.text = game.TutorialPlaying ? "新手教程完成" : "自动演奏结束";
-                    resultCells[0, 0].text = "点击";
-                    resultCells[1, 0].text = "滑击";
-                    resultCells[2, 0].text = "长按";
-                    if (game.TutorialPlaying) resultActions.text = game.RoomPreview ? "F5  返回大厅" : "B  返回大厅";
-                    else if (game.RoomPreview) resultActions.text = "回车  再播一次        F5  返回选曲";
-                }
-            }
+            if (game.TutorialPlaying || game.AutoPlaying)
+                title.text = (game.TutorialPlaying ? "新手教程   /   " : "自动演奏   /   ") + game.DisplayTitle;
             resultsPanel.SetActive(false);
+        }
+
+        string ResultActions()
+        {
+            if (!game.UsesRoom) return "回车或 A  重新演奏";
+            string confirm = game.RoomPreview ? "回车" : "A";
+            string back = game.RoomPreview ? "F5" : "B";
+            if (game.TutorialPlaying) return $"{back}  返回大厅";
+            if (game.AutoPlaying) return $"{confirm}  再播一次        {back}  返回选曲";
+            if (game.Map.AudioEnd.HasValue) return $"{confirm}  重新试玩        {back}  返回工坊";
+            return $"回到起点按 {confirm} 重新演奏        {back}  返回选曲";
         }
 
         public void OnJudged(int index, Judgement judgement, double songSeconds)
@@ -452,8 +449,7 @@ namespace Freeman
                 prompts.gameObject.SetActive(false);
                 resultSong.text = game.UsesRoom ? game.DisplayTitle : $"{game.DisplayTitle}  /  {game.Map.Name}";
                 resultScore.text = $"{judge.Score:000000}";
-                resultMeta.text = ChineseResults ? $"最高连击  {judge.MaxCombo}     /     音符总数  {game.Map.Notes.Length}"
-                    : $"MAX COMBO  {judge.MaxCombo}     /     NOTES  {game.Map.Notes.Length}";
+                resultMeta.text = $"最高连击  {judge.MaxCombo}     /     音符总数  {game.Map.Notes.Length}";
                 resultCells[0, 1].text = judge.TapPerfect.ToString();
                 resultCells[0, 2].text = judge.TapGood.ToString();
                 resultCells[0, 3].text = judge.TapMiss.ToString();
@@ -463,8 +459,7 @@ namespace Freeman
                 resultCells[2, 1].text = judge.HoldPerfect.ToString();
                 resultCells[2, 2].text = judge.HoldGood.ToString();
                 resultCells[2, 3].text = judge.HoldMiss.ToString();
-                resultHoldStatus.text = ChineseResults ? $"长按完成  {judge.HoldsCompleted}     /     中断  {judge.HoldsBroken}"
-                    : $"HOLD PATH   COMPLETE  {judge.HoldsCompleted}     /     BROKEN  {judge.HoldsBroken}";
+                resultHoldStatus.text = $"长按完成  {judge.HoldsCompleted}     /     中断  {judge.HoldsBroken}";
                 resultsPanel.SetActive(true);
                 return;
             }

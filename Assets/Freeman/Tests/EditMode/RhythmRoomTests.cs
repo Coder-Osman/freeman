@@ -1718,6 +1718,21 @@ namespace Freeman.Tests
             render.Invoke(stage, new object[] { sample, sample, targetSeconds });
             var results = owner.GetComponentsInChildren<Text>(true).First(t => t.name == "Song and difficulty");
             Assert.That(results.text, Is.EqualTo(game.DisplayTitle));
+            var summary = results.transform.parent;
+            string Label(string name) => summary.Find(name).GetComponent<Text>().text;
+            Assert.AreEqual("演奏完成", Label("Result heading"));
+            Assert.That(Label("Run summary"), Does.Contain("最高连击").And.Contain("音符总数"));
+            Assert.AreEqual("音符类型", Label("Type heading"));
+            Assert.AreEqual("完美", Label("Perfect heading"));
+            Assert.AreEqual("良好", Label("Good heading"));
+            Assert.AreEqual("漏击", Label("Miss heading"));
+            Assert.AreEqual("点击", Label("TAP label"));
+            Assert.AreEqual("滑击", Label("FLICK label"));
+            Assert.AreEqual("长按起手", Label("HOLD label"));
+            Assert.That(Label("Hold path summary"), Does.Contain("长按完成").And.Contain("中断"));
+            Assert.That(Label("Result actions"), Does.Contain("回到起点").And.Contain("返回选曲"));
+            foreach (var label in summary.GetComponentsInChildren<Text>(true))
+                Assert.AreSame(results.font, label.font, label.name);
             Assert.That(results.font.HasCharacter('月'), Is.True);
             Tick();
             Assert.That(gekkouBeacon.gameObject.activeSelf, Is.True);
