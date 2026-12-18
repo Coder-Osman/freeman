@@ -108,7 +108,7 @@ namespace Freeman
             RhythmNoteVisuals.Frame frame, MaterialPropertyBlock block)
         {
             var color = gold ? Gold : flick ? Pink : Blue;
-            if (frame.White) color = gold ? Champagne : Color.white;
+            if (frame.White) color = Color.white;
             color.a = frame.Alpha;
             block.Clear();
             block.SetVector(Props.Ice, new Vector4(frame.ApproachScale, frame.White ? 1 : 0,

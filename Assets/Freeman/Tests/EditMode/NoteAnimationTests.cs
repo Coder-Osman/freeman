@@ -21,6 +21,26 @@ namespace Freeman.Tests
             Assert.IsFalse(Map().IsChordHead(0));
         }
 
+        [Test] public void GoldRibbonsRequireTwoHoldHeadsAtTheSameBeat()
+        {
+            var map = Beatmap.Parse(@"{'bpm':120,'offset':0}",
+                @"{'ar':700,'notes':[
+                    {'t':1,'x':0,'y':0,'hold':[{'t':3,'x':0,'y':10}]},
+                    {'t':1,'x':10,'y':0},
+                    {'t':2,'x':10,'y':0,'hold':[{'t':4,'x':0,'y':0}]},
+                    {'t':2,'x':0,'y':0,'swing':90},
+                    {'t':3,'x':10,'y':0,'hold':[{'t':4,'x':10,'y':0}]},
+                    {'t':4,'x':-10,'y':0,'hold':[{'t':5,'x':0,'y':0}]},
+                    {'t':4,'x':0,'y':0},
+                    {'t':4,'x':10,'y':0,'swing':90,'hold':[{'t':6,'x':10,'y':10}]}
+                ]}");
+            for (int i = 0; i < map.Notes.Length; i++)
+            {
+                Assert.AreEqual(i != 4, map.IsChordHead(i), $"Head {i}");
+                Assert.AreEqual(i == 5 || i == 7, map.IsPairedHold(i), $"Ribbon {i}");
+            }
+        }
+
         [TestCase(false, false)] [TestCase(false, true)]
         [TestCase(true, false)] [TestCase(true, true)]
         public void IceMeshHasCompleteNonDegenerateTriangles(bool flick, bool rail)
@@ -119,11 +139,22 @@ namespace Freeman.Tests
                 Assert.AreEqual(1f, block.GetFloat("_Gold"));
                 target.GetPropertyBlock(block);
                 Assert.AreEqual(1f, block.GetFloat("_Gold"));
-                Assert.AreEqual(1f, block.GetColor("_BaseColor").a);
+                Assert.AreEqual((Color32)IceNoteSkin.Gold, (Color32)block.GetColor("_BaseColor"));
                 faded.GetPropertyBlock(block);
                 Assert.AreEqual(0f, block.GetFloat("_Gold"));
                 Assert.That(RhythmNoteVisuals.SourceWidth(faded, block),
                     Is.EqualTo(2.5f * RhythmNoteVisuals.TargetWidth).Within(1e-6));
+
+                var hit = new RhythmNoteVisuals.Frame(true, false, true, .65f, 1.1f, 2.5f, 0);
+                a.Draw(hit, block);
+                b.Draw(hit, block);
+                target.GetPropertyBlock(block);
+                var white = block.GetColor("_BaseColor");
+                Assert.AreEqual((Color32)Color.white, (Color32)new Color(white.r, white.g, white.b));
+                Assert.AreEqual(.65f, white.a);
+                Assert.AreEqual(1f, block.GetVector("_Ice").y);
+                faded.GetPropertyBlock(block);
+                Assert.AreEqual(white, block.GetColor("_BaseColor"));
             }
             finally
             {

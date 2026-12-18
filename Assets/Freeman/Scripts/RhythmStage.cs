@@ -15,6 +15,7 @@ namespace Freeman
             public Transform Root;
             public RhythmNoteVisuals.Head Head;
             public LineRenderer Trail, HoldCursor;
+            public bool GoldHold;
             public RhythmNoteVisuals.Animation Animation;
         }
         readonly RhythmGame game;
@@ -36,7 +37,8 @@ namespace Freeman
         readonly Material tap, flick, holdMaterial;
         readonly IceNoteSkin skin;
         internal bool UsesIce => skin != null;
-        internal bool IsGold(int index) => views[index].Head.Gold;
+        internal bool IsGold(int index, Judgement judgement) =>
+            judgement == Judgement.HoldComplete ? views[index].GoldHold : views[index].Head.Gold;
         internal Material IceParticles => skin?.Shards;
         readonly float noteRadius, noteHeightOffset;
         readonly Color holdColor = new Color(.78f,.84f,.92f,1);
@@ -104,6 +106,7 @@ namespace Freeman
                     game.goldChords && game.Map.IsChordHead(i));
                 if (note.Hold.Length > 1)
                 {
+                    view.GoldHold = view.Head.Gold && game.Map.IsPairedHold(i);
                     // Source render.ts separates the initial flick from a circular hold cursor.
                     view.HoldCursor = RhythmNoteVisuals.Shape("Hold cursor",view.Root,holdMaterial,false,.005f * radiusScale,view.Head.DisplayRadius);
                     view.Trail = MakeLine("Hold ribbon", holdMaterial, view.Root, RhythmNoteVisuals.HoldRibbonWidthAt(noteRadius), 25);
@@ -350,9 +353,9 @@ namespace Freeman
                         autoHands[note.RightHand ? 1 : 0].localPosition = target + view.HoldCursor.transform.localPosition;
                     // A nondirectional circle faces the viewer; no old flick arrow rotates here.
                     view.HoldCursor.transform.rotation = game.head.rotation;
-                    RhythmNoteVisuals.SetOpacity(view.Trail, view.Head.Gold ? IceNoteSkin.GoldRibbon : holdColor,
+                    RhythmNoteVisuals.SetOpacity(view.Trail, view.GoldHold ? IceNoteSkin.GoldRibbon : holdColor,
                         state == NoteState.Pending ? frame.Alpha * .45f : .75f, opacityBlock);
-                    RhythmNoteVisuals.SetOpacity(view.HoldCursor, view.Head.Gold ? IceNoteSkin.GoldCursor : holdColor,
+                    RhythmNoteVisuals.SetOpacity(view.HoldCursor, view.GoldHold ? IceNoteSkin.GoldCursor : holdColor,
                         holdOpacity, opacityBlock);
                     var path = game.Judge.Path(i);
                     double from = game.AutomaticHits ? (state == NoteState.Holding ? seconds : path.Start) : game.Judge.HoldFrontier(i);

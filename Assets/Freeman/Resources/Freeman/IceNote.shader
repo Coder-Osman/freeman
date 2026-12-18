@@ -72,7 +72,7 @@ Shader "Freeman/Pure Ice"
                 {
                     // Fade the halo at grazing angles so its flat outer skirt
                     // doesn't protrude beyond the bevel in a side view.
-                    white *= .78h; // Keep a faint halo in the source colour.
+                    white *= .78h; // Keep the halo softer than the shell.
                     half3 axis = TransformObjectToWorldDir(half3(0, 0, 1));
                     half facing = abs(dot(axis, GetWorldSpaceNormalizeViewDir(positionWS)));
                     alpha *= smoothstep(.05h, .82h, facing) * (.28h + .05h * charge + .04h * _Ice.y);
@@ -106,9 +106,10 @@ Shader "Freeman/Pure Ice"
                         rgb = lerp(glass * (.70h + .30h * face), saturate(rgb), rim);
                     }
                 }
-                // The same hit envelope turns gold into champagne and singles into white.
-                half3 highlight = lerp(half3(1,1,1), half3(1,.876h,.527h), _Gold);
-                rgb = lerp(rgb, highlight, white);
+                // The flash only partially covers the facets and halo. Remove the
+                // underlying gold on hit so even the softer edges stay neutral.
+                if (_Gold > .5h && _Ice.y > .5h) rgb = Luminance(saturate(rgb)).xxx;
+                rgb = lerp(rgb, half3(1,1,1), white);
                 #if !defined(UNITY_COLORSPACE_GAMMA)
                     rgb = SRGBToLinear(saturate(rgb));
                 #endif

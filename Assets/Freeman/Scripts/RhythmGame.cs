@@ -518,7 +518,7 @@ namespace Freeman
             feedbackUntil = Time.unscaledTime + .4f;
             double time = AutomaticHits ? Judge.JudgementSeconds : judging ? judgingSeconds : SongSeconds;
             stage.OnJudged(index, judgement, time);
-            HitFeedback.OnJudged(index, judgement, time, Judge.LastContactWasRight(index), gold: stage.IsGold(index));
+            HitFeedback.OnJudged(index, judgement, time, Judge.LastContactWasRight(index), gold: stage.IsGold(index, judgement));
         }
     }
 }
