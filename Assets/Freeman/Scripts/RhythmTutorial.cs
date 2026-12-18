@@ -68,8 +68,6 @@ namespace Freeman
             internal bool Includes(Beatmap.Note note) => Kind != Skill.Welcome &&
                 note.Beat >= SourceStart && note.EndBeat <= SourceEnd;
             internal float Opacity(double beat) => Mathf.SmoothStep(0, 1, (float)Math.Min(beat - Start, End - beat));
-            internal string Caption(double beat) => Kind == Skill.Welcome && beat >= 7 ?
-                "先看我示范，\n等我退场就轮到你。" : Text;
         }
 
         // Presentation windows and source ranges are in beats. Move starts walking
@@ -77,10 +75,10 @@ namespace Freeman
         internal static readonly Lesson[] Lessons =
         {
             new Lesson(Skill.Welcome, 0, 16, "欢迎来到 Freeman！"),
-            new Lesson(Skill.Tap, 16, 56, "<color=#73C2FF>Tap</color>\n外圈收拢时打中蓝环。\n左右手都可以。", 24, 64, 92),
-            new Lesson(Skill.Move, 96, 118, "<color=#75F5CF>移动 Tap</color>\n沿着通道走，\n边走边打。", 104, 128, 140),
+            new Lesson(Skill.Tap, 16, 56, "<color=#73C2FF>Tap</color>\n外圈收拢时，\n冲拳穿过蓝环。", 24, 64, 92),
+            new Lesson(Skill.Move, 96, 118, "<color=#75F5CF>动起来</color>\n边走边打。", 104, 128, 140),
             new Lesson(Skill.Flick, 196, 216, "<color=#FF819E>Flick</color>\n跟着粉色箭头，\n快速划过。", 200, 224, 235.5),
-            new Lesson(Skill.Hold, 260, 281, "<color=#D4DDF2>Hold</color>\n跟着白圈从头滑到尾。\n有箭头就先顺着划。", 264, 288, 303)
+            new Lesson(Skill.Hold, 260, 281, "<color=#D4DDF2>Hold</color>\n跟着白圈从头滑到尾。", 264, 288, 303)
         };
 
         internal static Lesson At(double beat)
