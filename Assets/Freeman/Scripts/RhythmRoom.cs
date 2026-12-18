@@ -252,7 +252,9 @@ namespace Freeman
         // A temporary override, independent of the saved passthrough slider.
         internal const float CalibrationFadeSeconds = .45f;
         float calibrationFade;
-        bool Calibrating => !atHome && !locked && !WorkshopActive;
+        NoteEdgeGuide viewGuide;
+        internal int? ViewCalibrationDegrees { get; private set; }
+        bool Calibrating => !atHome && !locked && !WorkshopActive && !ViewCalibrationDegrees.HasValue;
         enum Setting { Step, Reach, Radius, Speed, Height, Vibration, Ray, Background, Brightness, Prediction, Thickness, HoldJudgement, Angle }
         static readonly Setting[] Rows = (Setting[])Enum.GetValues(typeof(Setting));
         bool editing;
@@ -551,6 +553,18 @@ namespace Freeman
                 return true;
             }
 
+            if (ViewCalibrationDegrees.HasValue)
+            {
+                if (back && !applicationPaused)
+                {
+                    ViewCalibrationDegrees = null;
+                    SetCalibrationLayout(true);
+                    ApplyBackground();
+                    Measure(false, floor, tracked);
+                }
+                else AdjustView(confirm, tracked, stick);
+                return false;
+            }
             if (!locked && !applicationPaused && back)
             {
                 if (!boundaryConfirmed) { ReturnHome(); return false; }
@@ -582,7 +596,7 @@ namespace Freeman
             }
             if (!locked)
             {
-                Measure(confirm && !back, floor, tracked);
+                Measure(confirm && !back, floor, tracked, stick);
                 return false;
             }
             if (!tracked || applicationPaused)
@@ -635,7 +649,7 @@ namespace Freeman
                 if (!applicationPaused) LeaveTutorial();
                 return true;
             }
-            if (!Calibrating || applicationPaused) return false;
+            if (applicationPaused || (!Calibrating && !ViewCalibrationDegrees.HasValue)) return false;
             ReturnHome();
             return true;
         }
@@ -960,7 +974,7 @@ namespace Freeman
             }
         }
 
-        void Measure(bool confirm, float floor, bool tracked)
+        void Measure(bool confirm, float floor, bool tracked, Vector2 stick = default)
         {
             if (!panel.gameObject.activeSelf) SetCalibrationLayout(true);
             bool ready = tracked && realityBackgroundAvailable && !applicationPaused;
@@ -987,14 +1001,12 @@ namespace Freeman
             if (confirm && check != RhythmRoomArea.Check.Valid) rejected = true;
             else if (confirm && corners == 3)
             {
-                confirmedArea = area;
-                EnterLobby();
-                if (PlayerPrefs.GetInt(RhythmTutorial.InvitationPreference) == 0)
-                {
-                    tutorialState = TutorialState.Invitation;
-                    HideTutorialLobby();
-                    ShowTutorialInvitation();
-                }
+                shell.Hide();
+                diagram.Show(false);
+                SetCalibrationLayout(false);
+                ViewCalibrationDegrees = 0;
+                stickReleased = stick.sqrMagnitude < .16f;
+                AdjustView(false, tracked, default, entering: true);
                 return;
             }
             else if (confirm)
@@ -1064,6 +1076,55 @@ namespace Freeman
             body.color = justMarked || corners == 0 || corners == 3 ? Color.white :
                 valid ? CalibrationShell.Green : new Color(1, .48f, .43f);
             controls.color = new Color(.78f, .86f, .95f);
+        }
+
+        // This state precedes both the first tutorial invitation and chapter selection.
+        // Stay outside InLobby so only the right stick and A are routed here.
+        void AdjustView(bool confirm, bool tracked, Vector2 stick, bool entering = false)
+        {
+            int angle = ViewCalibrationDegrees.Value;
+            bool ready = tracked && !applicationPaused;
+            if (!ready) stickReleased = false;
+            else if (!entering)
+            {
+                int step = ReadStick(stick).x;
+                angle = Mathf.Clamp(angle + step * NoteEdgeGuide.StepDegrees, 0, NoteEdgeGuide.MaxDegrees);
+                ViewCalibrationDegrees = angle;
+                // Confirm only an angle the player has already seen, with positive usable width.
+                if (confirm && step == 0 && angle > NoteEdgeGuide.SafetyMargin)
+                {
+                    int halfAngle = angle - NoteEdgeGuide.SafetyMargin;
+                    PlayerPrefs.SetInt(NoteEdgeGuide.AnglePreference, halfAngle);
+                    PlayerPrefs.Save();
+                    new NoteEdgeLog().View(eyeCamera, halfAngle, true);
+                    ViewCalibrationDegrees = null;
+                    confirmedArea = area;
+                    EnterLobby();
+                    if (PlayerPrefs.GetInt(RhythmTutorial.InvitationPreference) == 0)
+                    {
+                        tutorialState = TutorialState.Invitation;
+                        HideTutorialLobby();
+                        ShowTutorialInvitation();
+                    }
+                    return;
+                }
+            }
+
+            Show(true, $"视角调试    左右各 {angle}°",
+                ready ? "目视正前方，向右拨动右手摇杆，每次向外移 5°" : "请停在原地，等待追踪恢复",
+                !ready ? "" : angle > NoteEdgeGuide.SafetyMargin
+                    ? "两条红线刚好都看不见时按 A 确认    ·    向左拨可退回"
+                    : "两条红线刚好都看不见时按 A 确认");
+            panel.localPosition = new Vector3(0, -.74f, 1.45f);
+            panel.sizeDelta = new Vector2(820, 228);
+            panel.localScale = Vector3.one * .00128f;
+            title.rectTransform.anchoredPosition = Vector2.up * 66;
+            controls.rectTransform.anchoredPosition = Vector2.down * 65;
+            if (ready && eyeCamera)
+            {
+                viewGuide ??= new NoteEdgeGuide(eyeCamera);
+                viewGuide.DrawCalibration(angle);
+            }
         }
 
         void EnterLobby()
@@ -1342,6 +1403,7 @@ namespace Freeman
 
         void ResetCalibration()
         {
+            ViewCalibrationDegrees = null;
             ClearTutorial();
             StopPreview();
             CloseSettings();
@@ -1585,6 +1647,7 @@ namespace Freeman
             RemoveLobby();
             if (tracking != null) tracking.trackingOriginUpdated -= OnOriginChanged;
             setPassthrough(false);
+            viewGuide?.Dispose();
             sky?.Dispose();
             if (eyeCamera) eyeCamera.backgroundColor = originalClear;
             shell.Dispose();

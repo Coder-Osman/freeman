@@ -799,13 +799,13 @@ namespace Freeman.Tests
             // 20 cm along the path is too far ahead of every unlocked point.
             judge.Step(start + .01, Off, At(front + along * .2f, false));
             Assert.AreEqual(3, chain.Consumed);
-            Assert.IsFalse(judge.RightOnHold);
+            Assert.IsFalse(chain.RightStruck);
             // The same offset across the path lies inside the full circular section.
             judge.Step(start + .02, Off, Off);
             judge.Step(start + .03, Off, At(front + Vector3.up * .2f, false));
             Assert.IsTrue(chain.Struck(3));
             Assert.AreEqual(6, chain.Consumed);
-            Assert.IsTrue(judge.RightOnHold);
+            Assert.IsTrue(chain.RightStruck);
         }
 
         [Test] public void HoldCutPlanesTurnWithThePathAndKeepTheLastDirectionAcrossPauses()

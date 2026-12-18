@@ -140,6 +140,7 @@ namespace Freeman.Tests
                 Tick(true);
                 head.position += Vector3.right * 2;
                 Tick(true); Tick(true);
+                RhythmRoomTests.ConfirmView(room);
                 Assert.False(game.TutorialPlaying);
                 Assert.True(Tick(true));
                 Assert.True(game.TutorialPlaying);
@@ -186,6 +187,7 @@ namespace Freeman.Tests
                     head.position += Vector3.right * 2;
                     Tick(true);
                     Tick(true);
+                    RhythmRoomTests.ConfirmView(room);
                 }
                 head.position = Vector3.up * 1.65f;
                 Tick(); Tick(true);
@@ -366,7 +368,10 @@ namespace Freeman.Tests
                 Assert.That(results.Find("Result actions").GetComponent<Text>().text, Does.Not.Contain("重试"));
                 Assert.That(results.Find("TAP miss").GetComponent<Text>().text, Is.EqualTo("58"));
                 Assert.That(results.Find("FLICK miss").GetComponent<Text>().text, Is.EqualTo("29"));
-                Assert.That(results.Find("HOLD miss").GetComponent<Text>().text, Is.EqualTo("34"));
+                Assert.That(game.Judge.HoldMiss, Is.EqualTo(34));
+                Assert.That(results.Find("HOLD perfect").GetComponent<Text>().text, Is.EqualTo("0"));
+                Assert.That(results.Find("HOLD miss").GetComponent<Text>().text, Is.EqualTo("0"),
+                    "Missing the head does not interrupt a started Hold.");
                 Tick(b: true);
                 Assert.True(room.InLobby);
                 Assert.False(game.TutorialPlaying);

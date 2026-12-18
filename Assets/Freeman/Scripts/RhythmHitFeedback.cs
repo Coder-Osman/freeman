@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using UnityEngine.XR.Interaction.Toolkit.Inputs.Haptics.OpenXR;
+using UnityEngine.XR.OpenXR.Input;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.XR.Interaction.Toolkit.Inputs.Haptics;
@@ -9,6 +12,7 @@ namespace Freeman
     {
         // Acceptance by the runtime is not proof of physical actuator motion.
         bool Send(bool rightHand, float amplitude, float duration);
+        void Stop(bool rightHand);
     }
 
     public sealed class XriRhythmHapticOutput : IRhythmHapticOutput
@@ -21,6 +25,21 @@ namespace Freeman
             var player = rightHand ? right : left;
             return player != null && player.isActiveAndEnabled && player.SendHapticImpulse(amplitude, duration);
         }
+
+        public void Stop(bool rightHand)
+        {
+            var player = rightHand ? right : left;
+            if (!player) return;
+            if (player.hapticOutput.GetChannelGroup()?.GetChannel() is OpenXRHapticImpulseChannel channel &&
+                channel.hapticAction != null && channel.device != null)
+            {
+                OpenXRInput.StopHaptics(channel.hapticAction, channel.device);
+                return;
+            }
+            var node = rightHand ? UnityEngine.XR.XRNode.RightHand : UnityEngine.XR.XRNode.LeftHand;
+            var device = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(node);
+            if (device.isValid) device.StopHaptics();
+        }
     }
 
     // Owns only feedback. Neither particles nor haptics can move scoring targets.
@@ -28,6 +47,7 @@ namespace Freeman
     {
         public const int PoolCapacity = 32, ParticlesPerSlot = 12;
         public const float FlickAlong = 1.65f, FlickAcross = .70f;
+        const double StrikeDuration = .30;
         const float HoldPulseDuration = .05f;
         const double HoldPulseInterval = .035;
 
@@ -107,7 +127,7 @@ namespace Freeman
             public long Sequence;
         }
 
-        struct Impulse { public float Amplitude, Duration; }
+        struct Impulse { public float Amplitude, Duration; public int? MovingHead; }
         const byte HeadResolved = 1, HeadSuccess = 2, HoldResolved = 4;
         readonly Beatmap map;
         readonly float reach, stride;
@@ -118,6 +138,12 @@ namespace Freeman
         readonly Slot[] slots = new Slot[PoolCapacity];
         readonly Impulse[] pending = new Impulse[2];
         readonly double[] nextHoldPulse = new double[2];
+        readonly List<Request> pendingHolds = new List<Request>(2);
+        // Separate deadlines let one Hold end without silencing another on the same controller.
+        readonly double[] strikeUntil;
+        bool hasStrikes;
+        readonly double[] playingUntil = new double[2];
+        readonly int?[] playingHead = new int?[2];
         readonly GameObject root;
         readonly Settings settings;
         double lastSeconds = double.NegativeInfinity;
@@ -152,6 +178,7 @@ namespace Freeman
             this.tapColor = tapColor; this.flickColor = flickColor;
             this.settings = settings ?? throw new ArgumentNullException(nameof(settings)); this.haptics = haptics;
             events = new byte[map.Notes.Length];
+            strikeUntil = new double[map.Notes.Length * 2];
             root = new GameObject("Freeman Hit Feedback (Runtime)");
             root.transform.SetParent(stageLocal ? stageRoot : owner, false);
             for (int i = 0; i < slots.Length; i++)
@@ -230,12 +257,13 @@ namespace Freeman
             Advance(seconds); // Old particles first; new particles begin at age zero exactly once.
             var request = BuildRequest(map, index, judgement, seconds, reach, stageRoot,
                 gold ? IceNoteSkin.Gold : tapColor, gold ? IceNoteSkin.Gold : flickColor, stride, rightHand, completionBeat);
-            QueueHaptic(request);
+            if (judgement == Judgement.HoldStart || complete) pendingHolds.Add(request);
+            else QueueHaptic(request);
             if (settings.particlesEnabled) Spawn(request, gold);
             return true;
         }
 
-        void QueueHaptic(Request request)
+        void QueueHaptic(Request request, bool moving = false)
         {
             if (!settings.hapticsEnabled) return;
             float amplitude = request.Complete ? settings.holdCompleteAmplitude : request.Note.Swing.HasValue ? settings.flickAmplitude : settings.tapAmplitude;
@@ -244,32 +272,92 @@ namespace Freeman
             duration = Mathf.Clamp(duration, 0, .05f);
             if (amplitude <= 0 || duration <= 0) return;
             int hand = request.RightHand ? 1 : 0;
+            // An independent note on this hand must survive a simultaneous Hold completion.
+            if (pending[hand].Amplitude == 0 && moving) pending[hand].MovingHead = request.NoteIndex;
+            if (!moving) pending[hand].MovingHead = null;
             pending[hand].Amplitude = Mathf.Max(pending[hand].Amplitude, amplitude);
             pending[hand].Duration = Mathf.Max(pending[hand].Duration, duration);
             HapticEvents++;
         }
 
-        // Once after all judgements for the frame: at most one request per hand.
-        public void FlushHaptics(double realtimeSeconds = 0, bool leftOnHold = false, bool rightOnHold = false)
+        internal void FlushHaptics(double now, RhythmJudge judge) =>
+            FlushHaptics(now, judge.LeftOnHold, judge.RightOnHold, judge);
+
+        public void FlushHaptics(double realtimeSeconds = 0, bool leftOnHold = false, bool rightOnHold = false) =>
+            FlushHaptics(realtimeSeconds, leftOnHold, rightOnHold, null);
+
+        // Once after all judgements, so a final strike cannot start another pulse.
+        void FlushHaptics(double realtimeSeconds, bool leftOnHold, bool rightOnHold, RhythmJudge judge)
         {
             if (disposed) return;
-            float holdAmplitude = Mathf.Clamp01(settings.holdSustainAmplitude * Mathf.Clamp(settings.masterStrength, 0, 2));
+            if (!settings.hapticsEnabled || settings.masterStrength <= 0)
+            {
+                ClearPendingHaptics();
+                return;
+            }
+            foreach (var request in pendingHolds)
+            {
+                bool moving = judge?.Path(request.NoteIndex)?.Flicks != null;
+                if (moving && (request.Complete || judge.States[request.NoteIndex] != NoteState.Holding)) continue;
+                QueueHaptic(request, moving);
+            }
+            pendingHolds.Clear();
+
+            float holdAmplitude = settings.Amplitude(settings.holdSustainAmplitude, false);
             for (int hand = 0; hand < 2; hand++)
             {
-                var impulse = pending[hand]; pending[hand] = default;
-                if (!settings.hapticsEnabled) continue;
+                bool right = hand == 1;
+                double until = 0;
+                if (judge != null && holdAmplitude > 0)
+                    foreach (int index in judge.MovingHolds)
+                    {
+                        var chain = judge.Path(index).Flicks;
+                        int slot = index * 2 + hand;
+                        if (right ? chain.RightStruck : chain.LeftStruck)
+                        {
+                            strikeUntil[slot] = realtimeSeconds + StrikeDuration;
+                            hasStrikes = true;
+                        }
+                        until = Math.Max(until, strikeUntil[slot]);
+                    }
+
+                var impulse = pending[hand];
+                pending[hand] = default;
+                bool movingPulse = false;
+                if (playingUntil[hand] <= realtimeSeconds) playingUntil[hand] = 0;
+                if (nextHoldPulse[hand] <= realtimeSeconds) playingHead[hand] = null;
+                bool headEnded = playingHead[hand] is int head && judge?.States[head] != NoteState.Holding;
+                if (headEnded || (playingUntil[hand] > realtimeSeconds && until <= realtimeSeconds))
+                {
+                    haptics?.Stop(right);
+                    playingUntil[hand] = nextHoldPulse[hand] = 0;
+                    playingHead[hand] = null;
+                }
                 if (impulse.Amplitude > 0)
+                {
+                    // Short note impulses have priority. Resume any remaining strike time afterwards.
                     nextHoldPulse[hand] = realtimeSeconds + impulse.Duration;
-                else if ((hand == 0 ? leftOnHold : rightOnHold) && holdAmplitude > 0 && realtimeSeconds >= nextHoldPulse[hand])
+                }
+                else if (until > realtimeSeconds)
+                {
+                    if (realtimeSeconds < nextHoldPulse[hand] || playingUntil[hand] == until) continue;
+                    impulse = new Impulse { Amplitude = holdAmplitude, Duration = (float)(until - realtimeSeconds) };
+                    movingPulse = true;
+                }
+                else if ((right ? rightOnHold : leftOnHold) && holdAmplitude > 0 && realtimeSeconds >= nextHoldPulse[hand])
                 {
                     impulse = new Impulse { Amplitude = holdAmplitude, Duration = HoldPulseDuration };
                     nextHoldPulse[hand] = realtimeSeconds + HoldPulseInterval;
                 }
                 else continue;
                 HapticRequests++;
-                if (hand == 0) LeftRequests++; else RightRequests++;
-                if (haptics != null && haptics.Send(hand == 1, impulse.Amplitude, impulse.Duration)) HapticAccepted++;
-                // Counters in the diagnostic Inspector/report replace per-note failure logs.
+                if (right) RightRequests++; else LeftRequests++;
+                if (haptics != null && haptics.Send(right, impulse.Amplitude, impulse.Duration))
+                {
+                    HapticAccepted++;
+                    playingUntil[hand] = movingPulse ? until : 0;
+                    playingHead[hand] = impulse.MovingHead;
+                }
             }
         }
 
@@ -379,8 +467,16 @@ namespace Freeman
         public float GetSpawnDelay(int slotIndex, uint particleSeed) => slots[slotIndex].Seeds[(int)particleSeed - 1].Delay;
         public void ClearPendingHaptics()
         {
-            pending[0] = pending[1] = default;
-            nextHoldPulse[0] = nextHoldPulse[1] = 0;
+            pendingHolds.Clear();
+            for (int hand = 0; hand < 2; hand++)
+            {
+                if (playingUntil[hand] > 0 || playingHead[hand].HasValue) haptics?.Stop(hand == 1);
+                pending[hand] = default;
+                playingHead[hand] = null;
+                playingUntil[hand] = nextHoldPulse[hand] = 0;
+            }
+            if (hasStrikes) Array.Clear(strikeUntil, 0, strikeUntil.Length);
+            hasStrikes = false;
         }
 
         public void ClearEffects()

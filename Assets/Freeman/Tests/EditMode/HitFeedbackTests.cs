@@ -12,6 +12,8 @@ namespace Freeman.Tests
         sealed class FakeHaptics : IRhythmHapticOutput
         {
             public bool Accept = true;
+            public readonly List<bool> Stops = new List<bool>();
+            public void Stop(bool rightHand) => Stops.Add(rightHand);
             public readonly List<(bool right,float amplitude,float duration)> Calls = new List<(bool,float,float)>();
             public bool Send(bool rightHand,float amplitude,float duration)
             { Calls.Add((rightHand,amplitude,duration)); return Accept; }
@@ -103,13 +105,13 @@ namespace Freeman.Tests
                 var contact = frame == 0 ? RhythmTests.TapAt(position) : new HandSample(true, position, position, .02f);
                 bool right = frame < 25 ? !chartRight : chartRight;
                 judge.Step(seconds, !right || frame == 24 ? contact : default, right || frame == 24 ? contact : default);
-                feedback.FlushHaptics();
+                feedback.FlushHaptics(seconds, judge);
             }
             Assert.AreEqual(1, judge.HoldsCompleted);
             Assert.AreEqual(0, judge.HoldsBroken);
-            Assert.AreEqual(2, haptics.Calls.Count);
             Assert.AreEqual(!chartRight, haptics.Calls[0].right);
-            Assert.AreEqual(chartRight, haptics.Calls[1].right);
+            Assert.True(haptics.Calls.Exists(c => c.right == chartRight && c.duration == .30f));
+            Assert.False(haptics.Calls.Exists(c => c.amplitude == settings.holdCompleteAmplitude));
         }
 
         [Test] public void EarlyMovingHoldHeadCannotBeTriggeredAgainByTheOtherHand()
@@ -131,44 +133,104 @@ namespace Freeman.Tests
             Assert.Zero(judge.HoldPerfect);
         }
 
-        [Test] public void HoldSustainFollowsLiveContactAndPreservesHeadAndTailImpulses()
+        RhythmJudge BeginMovingHold()
         {
-            var note = map.Notes[0];
-            var judge = new RhythmJudge(map, .7f);
-            double beatTime = map.BeatToSeconds(note.Beat);
-            judge.Judged += (index, result) => feedback.OnJudged(index, result, judge.JudgementSeconds, judge.LastContactWasRight(index));
+            var judge = new RhythmJudge(map, .7f, approachSeconds: 2);
+            judge.Judged += (index, result) => feedback.OnJudged(index, result, judge.JudgementSeconds,
+                judge.LastContactWasRight(index));
+            judge.Step(3, RhythmTests.TapAt(judge.Path(0).Flicks.Center(0)), default);
+            feedback.FlushHaptics(3, judge);
+            return judge;
+        }
 
-            void Follow(double offset, bool left, bool right, bool pressed = false, double? pathOffset = null)
+        [Test] public void StrikingCreditedPointsRefreshesOnlyTheStrikingHandForThreeTenths()
+        {
+            var judge = BeginMovingHold();
+            var chain = judge.Path(0).Flicks;
+            Assert.AreEqual(3, chain.Consumed);
+            Assert.AreEqual((false, .60f, .035f), haptics.Calls[0]);
+
+            void Follow(double time, int point)
             {
-                double seconds = beatTime + offset;
-                var target = map.WorldPosition(note, map.SecondsToBeat(beatTime + (pathOffset ?? offset)), judge.Reach);
-                var hand = offset == 0 ? RhythmTests.TapAt(target) : new HandSample(true, target, target, .02f, pressed);
-                judge.Step(seconds, left ? hand : default, right ? hand : default);
-                feedback.FlushHaptics(seconds, judge.LeftOnHold, judge.RightOnHold);
+                Vector3 p = chain.Center(point);
+                judge.Step(time, default, new HandSample(true, p, p, .02f));
+                feedback.FlushHaptics(time, judge);
             }
 
-            Follow(0, true, false);
-            Follow(.02, true, false);
-            CollectionAssert.AreEqual(new[] { (false, .60f, .035f) }, haptics.Calls);
+            Follow(3.01, 1); // Already credited by the head.
+            Assert.True(chain.Struck(1));
+            Assert.AreEqual((true, .12f, .30f), haptics.Calls[1]);
+            Follow(3.04, 1);
+            Follow(3.09, 1);
+            Assert.AreEqual(2, haptics.Calls.Count, "Resting near a point cannot retrigger it.");
+            Follow(3.11, 2);
+            Assert.True(chain.Struck(2));
+            Assert.AreEqual((true, .12f, .30f), haptics.Calls[2]);
+            Follow(3.42, 2);
+            Assert.AreEqual(3, haptics.Calls.Count);
+            Assert.IsEmpty(haptics.Stops);
+            feedback.ClearPendingHaptics();
+            Assert.IsEmpty(haptics.Stops, "The impulse expired on its own.");
+        }
 
-            Follow(.09, true, false);
-            Follow(.10, true, false);
-            Follow(.11, false, true, pathOffset: .10);
-            Follow(.15, false, true);
-            CollectionAssert.AreEqual(new[] { (false, .60f, .035f), (false, .12f, .05f), (true, .12f, .05f), (true, .12f, .05f) }, haptics.Calls);
-            Follow(.20, false, false);
-            Assert.AreEqual(NoteState.Holding, judge.States[0]);
-            Assert.AreEqual(4, haptics.Calls.Count);
-
-            Follow(.24, false, true, pathOffset: .15);
-            for (int frame = 0; frame < 10; frame++) Follow(.26 + frame * .08, false, true);
-            Follow(map.BeatToSeconds(note.EndBeat) - beatTime, false, true);
+        [Test] public void ConsumingTheLastGroupStopsBothHandsAndNeverBuzzesForTheVisibleTail()
+        {
+            var judge = BeginMovingHold();
+            var chain = judge.Path(0).Flicks;
+            double time = 3.05;
+            // Reacquire a stationary point on alternating hands. Each physical strike
+            // credits one further point, leaving two visible points at completion.
+            for (int i = 1; i <= chain.Count - 3; i++)
+            {
+                var p = chain.Center(i);
+                var hand = new HandSample(true, p, p, .005f);
+                judge.Step(time, i % 2 == 0 ? hand : default, i % 2 == 1 ? hand : default);
+                feedback.FlushHaptics(time, judge);
+                Assert.True(chain.Struck(i), $"point {i}");
+                time += .005;
+            }
+            Assert.True(chain.Complete);
+            Assert.False(chain.Cleared);
             Assert.AreEqual(1, judge.HoldsCompleted);
-            Assert.IsFalse(judge.LeftOnHold || judge.RightOnHold);
-            Assert.AreEqual((true, .25f, .025f), haptics.Calls[haptics.Calls.Count - 1]);
-            int completedCalls = haptics.Calls.Count;
-            Follow(1.06, false, true);
-            Assert.AreEqual(completedCalls, haptics.Calls.Count);
+            CollectionAssert.AreEquivalent(new[] { false, true }, haptics.Stops);
+            Assert.AreEqual(1, feedback.CompletionBursts);
+            Assert.AreEqual(chain.Count - 3, haptics.Calls.Count);
+            int count = haptics.Calls.Count;
+            judge.Step(time, default, default);
+            var tail = chain.Center(chain.Count - 1);
+            judge.Step(time + .02, new HandSample(true, tail, tail, .02f), default);
+            feedback.FlushHaptics(time + .02, judge);
+            Assert.True(chain.Cleared);
+            Assert.AreEqual(count, haptics.Calls.Count);
+        }
+
+        [Test] public void MovingStrikeStopsOnPauseAndDoesNotResumeByProximity()
+        {
+            settings.masterStrength = .5f;
+            var judge = BeginMovingHold();
+            var p = judge.Path(0).Flicks.Center(1);
+            var hand = new HandSample(true, p, p, .02f);
+            judge.Step(3.06, default, hand);
+            feedback.FlushHaptics(3.06, judge);
+            Assert.AreEqual((true, .06f, .30f), haptics.Calls[1]);
+            feedback.ClearPendingHaptics();
+            CollectionAssert.AreEqual(new[] { true }, haptics.Stops);
+            judge.Step(3.08, default, hand);
+            feedback.FlushHaptics(3.08, judge);
+            Assert.AreEqual(2, haptics.Calls.Count);
+        }
+
+        [Test] public void FinishingOnTheHeadDoesNotBuzzOrSuppressAnIndependentNote()
+        {
+            var note = map.Notes[0];
+            note.Hold[1].Pitch = note.Pitch;
+            note.Hold[1].Yaw = note.Yaw + 3;
+            var judge = BeginMovingHold();
+            Assert.AreEqual(1, judge.HoldsCompleted);
+            Assert.IsEmpty(haptics.Calls);
+            feedback.OnJudged(1, Judgement.Perfect, 3, false);
+            feedback.FlushHaptics(3, judge);
+            Assert.AreEqual((false, .60f, .05f), haptics.Calls[0]);
         }
 
         [Test] public void HoldSustainRespectsHapticSettingsAndResetsItsCadenceOnPause()
@@ -231,16 +293,28 @@ namespace Freeman.Tests
             Assert.AreEqual(1,feedback.HeadBursts); Assert.AreEqual(1,feedback.CompletionBursts); Assert.AreEqual(3,feedback.DuplicateEvents);
         }
 
-        [Test] public void HoldHasOneHeadAndOneLightCompletionAtEndpoint()
+        [TestCase(true)] [TestCase(false)]
+        public void BothHoldTypesKeepEndpointParticlesButOnlyStationaryHoldsBuzzAtCompletion(bool stationary)
         {
-            feedback.OnJudged(0,Judgement.Good,3); feedback.FlushHaptics();
-            feedback.Advance(3.5); feedback.FlushHaptics(); Assert.AreEqual(1,haptics.Calls.Count);
-            feedback.OnJudged(0,Judgement.HoldComplete,4); feedback.FlushHaptics();
-            Assert.AreEqual((false,.25f,.025f),haptics.Calls[1]);
+            var note = map.Notes[0];
+            if (stationary)
+            {
+                note.Hold[1].Pitch = note.Pitch;
+                note.Hold[1].Yaw = note.Yaw;
+            }
+            var judge = new RhythmJudge(map, .7f);
+            Assert.AreEqual(stationary, judge.Path(0).Stationary);
+            feedback.OnJudged(0,Judgement.Good,3); feedback.FlushHaptics(3, judge);
+            feedback.Advance(3.5); feedback.FlushHaptics(3.5, judge); Assert.AreEqual(1,haptics.Calls.Count);
+            feedback.OnJudged(0,Judgement.HoldComplete,4); feedback.FlushHaptics(4, judge);
+            Assert.AreEqual(stationary ? 2 : 1, haptics.Calls.Count);
+            if (stationary) Assert.AreEqual((false,.25f,.025f),haptics.Calls[1]);
             var burst=feedback.GetBurstInfo(0);
             Assert.IsTrue(burst.Request.Complete); Assert.AreEqual(2,burst.Count);
-            Assert.Less(Vector3.Distance(stage.transform.TransformPoint(map.WorldPosition(map.Notes[0],8,.7f)),burst.Request.Position),1e-6);
-            Assert.Greater(Vector3.Distance(burst.Request.Position,stage.transform.TransformPoint(map.WorldPosition(map.Notes[0],4,.7f))),.1f);
+            Assert.Less(Vector3.Distance(stage.transform.TransformPoint(map.WorldPosition(note,8,.7f)),burst.Request.Position),1e-6);
+            float distance = Vector3.Distance(burst.Request.Position,stage.transform.TransformPoint(map.WorldPosition(note,4,.7f)));
+            if (stationary) Assert.Less(distance, 1e-6);
+            else Assert.Greater(distance, .1f);
             Assert.AreEqual(2,feedback.CopyParticles(0,particles));
             feedback.Advance(4d+feedback.GetSpawnDelay(0,3));
             Assert.AreEqual(3,feedback.CopyParticles(0,particles));

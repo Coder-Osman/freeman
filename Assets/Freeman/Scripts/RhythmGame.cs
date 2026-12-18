@@ -429,7 +429,7 @@ namespace Freeman
                         else Judge.Step(time, left, right);
                     }
                     finally { judging = false; }
-                    HitFeedback.FlushHaptics(Time.unscaledTimeAsDouble, Judge.LeftOnHold, Judge.RightOnHold);
+                    HitFeedback.FlushHaptics(Time.unscaledTimeAsDouble, Judge);
                 }
                 else HitFeedback.ClearPendingHaptics();
                 if (time > Map.BeatToSeconds(Map.EndBeat) + .65 && (TutorialPlaying || !PlayThroughAudio || time >= music.length))
