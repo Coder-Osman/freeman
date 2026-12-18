@@ -75,10 +75,10 @@ namespace Freeman
         internal static readonly Lesson[] Lessons =
         {
             new Lesson(Skill.Welcome, 0, 16, "欢迎来到 Freeman！"),
-            new Lesson(Skill.Tap, 16, 56, "<color=#73C2FF>Tap</color>　外圈收拢时，冲拳穿过蓝环。", 24, 64, 92),
-            new Lesson(Skill.Move, 96, 118, "<color=#75F5CF>动起来</color> 边走边打。", 104, 128, 140),
-            new Lesson(Skill.Flick, 196, 216, "<color=#FF819E>Flick</color>  跟着粉色箭头，快速划过。", 200, 224, 235.5),
-            new Lesson(Skill.Hold, 260, 281, "<color=#D4DDF2>Hold</color>　跟着白圈从头滑到尾。", 264, 288, 303)
+            new Lesson(Skill.Tap, 16, 56, "<color=#73C2FF>Tap</color>\n外圈收拢时，\n冲拳穿过蓝环。", 24, 64, 92),
+            new Lesson(Skill.Move, 96, 118, "<color=#75F5CF>动起来</color>\n边走边打。", 104, 128, 140),
+            new Lesson(Skill.Flick, 196, 216, "<color=#FF819E>Flick</color>\n跟着粉色箭头，\n快速划过。", 200, 224, 235.5),
+            new Lesson(Skill.Hold, 260, 281, "<color=#D4DDF2>Hold</color>\n跟着白圈从头滑到尾。", 264, 288, 303)
         };
 
         internal static Lesson At(double beat)

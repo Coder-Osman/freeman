@@ -128,9 +128,9 @@ namespace Freeman.Tests
                 Assert.True(game.TutorialPlaying);
                 Assert.AreEqual(1.25, game.NoteApproachSeconds, .0001);
                 Assert.That(game.SongSeconds, Is.LessThan(0));
-                var captions = head.Find("Tutorial captions");
                 var stage = game.transform.Find("Freeman Playfield (Runtime)");
                 var demo = stage.Find("Tutorial demonstration");
+                var captions = demo.Find("Tutorial captions");
                 var corridor = stage.Find("Movement corridor");
                 var label = captions.Find("Caption").GetComponent<Text>();
                 double previous = 0;
@@ -146,34 +146,79 @@ namespace Freeman.Tests
                     game.RecordingFrameSeconds = previous = target;
                     game.SendMessage("LateUpdate");
                 }
-                void CheckWallScores(bool visible)
+                void CheckCaptionPlacement()
+                {
+                    var forward = Vector3.ProjectOnPlane(demo.position - head.position, Vector3.up).normalized;
+                    var right = Vector3.Cross(Vector3.up, forward);
+                    var corners = new Vector3[4];
+                    ((RectTransform)captions).GetWorldCorners(corners);
+                    foreach (var corner in corners)
+                    {
+                        Assert.Greater(Vector3.Dot(corner - demo.position, right), .7f * game.reach);
+                        Assert.Greater(Vector3.Dot(corner - head.position, forward), game.reach);
+                    }
+                    Assert.Greater(Vector3.Dot(captions.forward, (captions.position - head.position).normalized), .9f);
+                    Assert.LessOrEqual(label.preferredHeight, label.rectTransform.rect.height);
+                }
+                void CheckWallScores()
                 {
                     var walls = stage.Find("Playfield walls");
                     Assert.AreEqual(4, walls.childCount);
                     foreach (Transform wall in walls)
                     {
                         Assert.True(wall.Find("Grid").gameObject.activeInHierarchy);
-                        Assert.AreEqual(visible, wall.Find("Scoreboard").gameObject.activeInHierarchy);
+                        var board = wall.Find("Scoreboard");
+                        Assert.True(board.gameObject.activeInHierarchy);
+                        Assert.AreEqual(game.Judge.Score.ToString("000000"), board.Find("Score").GetComponent<Text>().text);
+                        Assert.AreEqual(game.Judge.Combo.ToString("00"), board.Find("Combo").GetComponent<Text>().text);
                     }
                 }
+                var group = captions.GetComponent<CanvasGroup>();
+                At(.5);
+                float fadingIn = group.alpha;
                 At(3);
-                CheckWallScores(false);
+                Assert.That(group.alpha, Is.InRange(.01f, .99f));
+                Assert.That(fadingIn, Is.InRange(.01f, group.alpha - .01f));
+                Assert.That(group.alpha * captions.GetComponent<Image>().color.a, Is.EqualTo(.5f).Within(.05f));
+                CheckWallScores();
                 Assert.That(label.text, Does.Contain("欢迎"));
                 Assert.That(RhythmRoomArea.Horizontal(demo.position - head.position).magnitude, Is.EqualTo(2 * game.reach).Within(.001));
+                CheckCaptionPlacement();
+                At(15);
+                Assert.AreEqual("欢迎来到 Freeman！", label.text);
                 At(24);
-                Assert.That(label.text, Does.Contain("Tap"));
+                CheckCaptionPlacement();
+                Assert.That(label.text, Does.Contain("Tap").And.Contain("冲拳穿过蓝环"));
+                void CheckHand(string side, Color expected)
+                {
+                    var joint = demo.Find("Instructor/Screen " + side + " hand");
+                    Assert.That(joint.localScale.x, Is.EqualTo(.0945f * game.reach).Within(.0001f));
+                    var block = new MaterialPropertyBlock();
+                    joint.GetComponent<Renderer>().GetPropertyBlock(block);
+                    var color = block.GetColor("_BaseColor");
+                    Assert.That(color.r, Is.EqualTo(expected.r).Within(.001f));
+                    Assert.That(color.g, Is.EqualTo(expected.g).Within(.001f));
+                    Assert.That(color.b, Is.EqualTo(expected.b).Within(.001f));
+                }
+                CheckHand("left", new Color(.36f, 1, .82f));
+                CheckHand("right", new Color(1, .86f, .16f));
                 var hand = demo.Find("Instructor/Screen left hand");
                 Assert.Less(hand.localPosition.x, 0);
                 Assert.Less(Vector3.Distance(hand.position, demo.Find("Tap circle").position), .001f);
                 Assert.That(game.Judge.Score, Is.Zero);
                 At(56);
-                CheckWallScores(true);
+                Assert.That(group.alpha, Is.Zero);
+                CheckWallScores();
                 Assert.False(demo.gameObject.activeSelf);
                 At(101);
+                Assert.That(label.text, Does.Contain("动起来").And.Contain("边走边打"));
                 var hip = demo.Find("Instructor/Hips");
+                CheckCaptionPlacement();
                 var firstHip = hip.position;
+                var captionStart = captions.position;
                 At(110);
                 Assert.Greater(Vector3.Distance(hip.position, firstHip), .1f);
+                Assert.AreEqual(captionStart, captions.position);
                 Assert.True(demo.gameObject.activeSelf);
                 Assert.False(corridor.gameObject.activeInHierarchy);
                 head.position = start + Vector3.right * 5;
@@ -189,16 +234,19 @@ namespace Freeman.Tests
                 Assert.False(demo.gameObject.activeSelf);
                 Assert.True(corridor.gameObject.activeInHierarchy);
                 At(200);
+                CheckCaptionPlacement();
                 var arrow = demo.Find("Flick silhouette");
                 Assert.True(arrow.gameObject.activeInHierarchy);
                 Assert.Less(Vector3.Dot(arrow.up, demo.right), 0);
                 Assert.Less(arrow.up.y, 0);
                 At(265.5);
-                CheckWallScores(false);
-                Assert.That(label.text, Does.Contain("Hold"));
+                CheckCaptionPlacement();
+                CheckWallScores();
+                Assert.That(label.text, Does.Contain("Hold").And.Contain("跟着白圈从头滑到尾。"));
+                Assert.That(label.text, Does.Not.Contain("有箭头"));
                 Assert.Less(Vector3.Distance(hand.position, demo.Find("Demo cursor").position), .001f);
                 At(352);
-                CheckWallScores(true);
+                CheckWallScores();
                 Assert.False(demo.gameObject.activeSelf);
                 Assert.That(captions.GetComponent<CanvasGroup>().alpha, Is.Zero);
                 At(512);

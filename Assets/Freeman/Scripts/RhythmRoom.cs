@@ -11,7 +11,8 @@ namespace Freeman
 {
     internal sealed partial class RhythmRoom : IDisposable
     {
-        const int DefaultStep = 14, MinStep = 0, MinReach = 8, MaxStep = 24;
+        // Step and reach are stored as independent 5 cm increments.
+        const int DefaultStep = 8, DefaultReach = 14, MinStep = 0, MinReach = 8, MaxStep = 24;
         const int DefaultNoteRadiusMillimetres = 65, MinNoteRadiusMillimetres = 30, MaxNoteRadiusMillimetres = 130;
         const int NoteRadiusIncrementMillimetres = 5;
         const string StepPreference = "Freeman.Room.StepCentimetres";
@@ -26,13 +27,14 @@ namespace Freeman
         const string RealityBackgroundPreference = "Freeman.Room.RealityBackground";
         const string RealityWeightPreference = "Freeman.Room.RealityWeightPercent";
         const int WeightStep = 5;
-        const string ScrollSpeedPreference = "Freeman.Room.ScrollSpeedTenths";
+        internal const string ApproachPreferencePrefix = "Freeman.Room.ApproachMilliseconds.";
+        internal const int MinApproachMs = 100, MaxApproachMs = 2000;
+        const int ApproachIncrementMs = 10;
         const string PredictionPreference = "Freeman.Room.TapPredictionCentiseconds";
         const string FlickThicknessPreference = "Freeman.Room.FlickThicknessCentimetres";
         const string HoldJudgementPreference = "Freeman.Room.HoldThicknessCentimetres";
         const string FlickAnglePreference = "Freeman.Room.FlickDirectionToleranceDegrees";
-        const int MinScrollSpeed = 5, MaxScrollSpeed = 30, MaxPredictionCentiseconds = 50;
-        internal const double MinimumScrollSpeed = MinScrollSpeed / 10d;
+        const int MaxPredictionCentiseconds = 50;
         const int DefaultFlickThicknessCentimetres = (int)(RhythmJudge.DefaultFlickHitRadius * 100f);
         const int MinFlickThicknessCentimetres = 5, MaxFlickThicknessCentimetres = 50;
         const int DefaultHoldJudgementCentimetres = (int)(RhythmJudge.DefaultHoldJudgementRadius * 100f);
@@ -107,16 +109,23 @@ namespace Freeman
                 Flash.color = behind ? new Color(1, 1, 1, .5f) : Color.clear;
             }
             public Rect Footprint;
-            public GameObject DifficultyOptions;
+            public Action<bool> ShowDifficulties;
             public RhythmPositionBeacon Beacon;
             public int Selected;
             public bool Fits;
             public Chart Current => Charts[Selected];
+            // The song ID is stable across translated titles and difficulty changes.
+            public readonly string ApproachKey;
+            public int ApproachMs(Chart chart) => PlayerPrefs.HasKey(ApproachKey)
+                ? Mathf.Clamp(PlayerPrefs.GetInt(ApproachKey), MinApproachMs, MaxApproachMs)
+                : (int)Math.Round(chart.Map.ApproachSeconds * 1000);
+            public double ApproachSeconds(Chart chart) => ApproachMs(chart) / 1000d;
             public Quaternion Facing => Quaternion.Euler(0, (float)Charts[0].Map.TrailAt(Charts[0].Map.StartBeat).Heading, 0);
 
             public Song(string id, string key, params (string file, string level)[] charts)
             {
                 Id = id;
+                ApproachKey = ApproachPreferencePrefix + id;
                 Key = key;
                 string path = $"FreemanSongs/{id}/";
                 var metadata = Load<TextAsset>(path + "index");
@@ -196,7 +205,7 @@ namespace Freeman
         // Session-only. Tracking-space coordinates must never survive a recenter.
         RhythmRoomArea? confirmedArea;
         int corners, stepValue = Mathf.Clamp(PlayerPrefs.GetInt(StepPreference, DefaultStep), MinStep, MaxStep);
-        int reachStep = Mathf.Clamp(PlayerPrefs.GetInt(ReachPreference, DefaultStep), MinReach, MaxStep), row;
+        int reachStep = Mathf.Clamp(PlayerPrefs.GetInt(ReachPreference, DefaultReach), MinReach, MaxStep), row;
         int noteRadiusMillimetres = Mathf.Clamp(PlayerPrefs.GetInt(NoteRadiusPreference, DefaultNoteRadiusMillimetres),
             MinNoteRadiusMillimetres, MaxNoteRadiusMillimetres);
         int flickThicknessCentimetres = Mathf.Clamp(PlayerPrefs.GetInt(FlickThicknessPreference, DefaultFlickThicknessCentimetres),
@@ -245,8 +254,7 @@ namespace Freeman
                 new Song("UmiyuriKaiteitan", "UMIYURI KAITEITAN", ("constraint", "6"), ("freedom", "13")),
                 new Song("Meinichi", "MEINICHI", ("debug", "DEBUG")),
                 new Song("WarningWarningWarning", "WARNING WARNING WARNING", ("ver4", "VER4")),
-                new Song("Mousou", "MOUSOU", ("freedom", "FREEDOM")),
-                new Song("Cthugha", "CTHUGHA", ("punch", "PUNCH TEST"))
+                new Song("Mousou", "MOUSOU", ("freedom", "FREEDOM"))
             };
             presentation = new GameObject("Freeman Room (Runtime)");
             presentation.transform.SetParent(game.transform, false);
@@ -532,7 +540,16 @@ namespace Freeman
 
         void ReturnHome()
         {
-            if (locked) anchored = false;
+            if (locked)
+            {
+                // Present the menu on the very frame that hides the lobby.
+                anchored = false;
+                if (headTracked && lobby.activeSelf && !originChanged)
+                {
+                    AnchorEntry(area.Origin.y);
+                    home.SetTracking(true, confirmedArea.HasValue);
+                }
+            }
             atHome = true;
             stickReleased = false;
             if (originChanged) anchored = false;
@@ -627,7 +644,7 @@ namespace Freeman
                     autoMenu.Hide();
                     entry.gameObject.SetActive(false);
                     game.StartAutoPlay(chart.Map, song.Music, chart.Map.Title,
-                        Metres(stepValue == 0 ? DefaultStep : stepValue), Metres(reachStep), freeView);
+                        Metres(stepValue == 0 ? DefaultStep : stepValue), Metres(reachStep), freeView, song.ApproachSeconds(chart));
                     return true;
             }
             return false;
@@ -727,7 +744,7 @@ namespace Freeman
 
         void ConfigurePreview()
         {
-            preview.Configure(Metres(reachStep), NoteRadius, NoteHeightOffset, ScrollSpeed);
+            preview.Configure(Metres(reachStep), NoteRadius, NoteHeightOffset, settingsSong.ApproachSeconds(settingsSong.Current));
             settingsSong.Beacon.CenterShaftAt(preview.Root.position.y + NoteHeightOffset);
         }
 
@@ -762,18 +779,14 @@ namespace Freeman
         internal static float FlickDirectionToleranceDegrees => Mathf.Clamp(PlayerPrefs.GetInt(FlickAnglePreference, DefaultFlickAngleDegrees),
             MinFlickAngleDegrees, MaxFlickAngleDegrees);
 
-        static int ScrollSpeedTenths => Mathf.Clamp(PlayerPrefs.GetInt(ScrollSpeedPreference, 10), MinScrollSpeed, MaxScrollSpeed);
-
-        internal static double ScrollSpeed => ScrollSpeedTenths / 10d;
-
         internal static float TapPredictionSeconds(float sceneDefault) => PlayerPrefs.HasKey(PredictionPreference)
             ? Mathf.Clamp(PlayerPrefs.GetInt(PredictionPreference), 0, MaxPredictionCentiseconds) / 100f : sceneDefault;
 
         string SpeedSettingText()
         {
-            double speed = ScrollSpeed;
-            double lead = settingsSong.Current.Map.ApproachSeconds / speed;
-            return $"渐显 {lead:0.00} 秒    通道 {MovementCorridor.LeadSeconds(lead):0.00} 秒";
+            var chart = settingsSong.Current;
+            double lead = settingsSong.ApproachSeconds(chart);
+            return $"原谱 {chart.Map.ApproachSeconds * 1000:0} 毫秒    通道 {MovementCorridor.LeadSeconds(lead):0.00#} 秒";
         }
 
         (string Label, string Value) SettingText(Setting setting) => setting switch
@@ -781,7 +794,7 @@ namespace Freeman
             Setting.Step => ("步长", $"{Metres(stepValue):0.00} 米/格"),
             Setting.Reach => ("伸手距离", $"{Metres(reachStep):0.00} 米"),
             Setting.Radius => ("音符半径", $"{noteRadiusMillimetres / 10f:0.0} 厘米"),
-            Setting.Speed => ("流速", $"{ScrollSpeed:0.0} 倍"),
+            Setting.Speed => ("流速", $"提前 {settingsSong.ApproachMs(settingsSong.Current)} 毫秒"),
             Setting.Vibration => ("振动强度", $"{Mathf.RoundToInt(game.hitFeedbackSettings.masterStrength * 100)}%"),
             Setting.Height => ("音符高度", $"{NoteHeightOffsetCentimetres:+0;-0;0} 厘米"),
             Setting.Ray => ("点击预测射线", game.showTapPredictionRay ? "开启" : "关闭"),
@@ -823,6 +836,7 @@ namespace Freeman
             if (direction.y != 0)
             {
                 row = Mathf.Clamp(row - direction.y, 0, Rows.Length - 1);
+                if (globalSettings && Rows[row] == Setting.Speed) row -= direction.y;
                 return;
             }
             int delta = direction.x;
@@ -840,8 +854,9 @@ namespace Freeman
                     noteRadiusMillimetres = ChangePreference(NoteRadiusPreference, noteRadiusMillimetres,
                         delta * NoteRadiusIncrementMillimetres, MinNoteRadiusMillimetres, MaxNoteRadiusMillimetres);
                     break;
-                case Setting.Speed:
-                    ChangePreference(ScrollSpeedPreference, ScrollSpeedTenths, delta, MinScrollSpeed, MaxScrollSpeed);
+                case Setting.Speed when settingsSong != null:
+                    ChangePreference(settingsSong.ApproachKey, settingsSong.ApproachMs(settingsSong.Current),
+                        delta * ApproachIncrementMs, MinApproachMs, MaxApproachMs);
                     break;
                 case Setting.Height:
                     ChangePreference(NoteHeightPreference, NoteHeightOffsetCentimetres, delta * NoteHeightIncrement,
@@ -938,12 +953,10 @@ namespace Freeman
 
         void Measure(bool confirm, float floor, bool tracked)
         {
-            if (!panel.gameObject.activeSelf)
-            {
-                SetCalibrationLayout(true);
-                diagram.Show(true);
-            }
-            if (!tracked || !realityBackgroundAvailable || applicationPaused)
+            if (!panel.gameObject.activeSelf) SetCalibrationLayout(true);
+            bool ready = tracked && realityBackgroundAvailable && !applicationPaused;
+            diagram.Show(ready);
+            if (!ready)
             {
                 shell.Hide();
                 string waiting = applicationPaused ? "校准已暂停" : !tracked ? "正在等待地面和头显追踪" : "环境透视暂不可用，正在重试";
@@ -998,7 +1011,7 @@ namespace Freeman
             bool valid = check == RhythmRoomArea.Check.Valid;
             shell.Render(corners, first, second, position, candidate, valid, rejected,
                 corners == 0 ? game.head.position.y - floor : eyeHeight);
-            diagram.Draw(corners, area.Area, Time.unscaledTime);
+            diagram.Draw(Time.unscaledTime);
             bool justMarked = !rejected && (corners == 1 && distance <= CalibrationShell.MarkTolerance ||
                 corners == 2 && Vector3.Distance(second, position) <= CalibrationShell.MarkTolerance);
             string heading, status, actions;
@@ -1152,7 +1165,8 @@ namespace Freeman
         {
             StopPreview();
             var chart = song.Current;
-            if (!game.StartRoomChart(chart.Map, song.Music, $"{song.Title}  /  {chart.Level}", Metres(stepValue), Metres(reachStep), area, song.Anchor, eyeHeight))
+            if (!game.StartRoomChart(chart.Map, song.Music, $"{song.Title}  /  {chart.Level}", Metres(stepValue), Metres(reachStep),
+                area, song.Anchor, eyeHeight, song.ApproachSeconds(chart)))
             {
                 notice = "正在加载音频    A 重试";
                 song.Actions.text = notice;
@@ -1366,21 +1380,11 @@ namespace Freeman
             var ink = new Color(.045f, .067f, .097f);
             // A single layer per pixel avoids stacking two translucent rectangles
             // behind the cover when the player is on the wrong side.
-            float ratio = (float)song.Cover.width / song.Cover.height;
-            Vector2 size = ratio >= 1 ? new Vector2(512, 512 / ratio) : new Vector2(512 * ratio, 512);
-            var half = new Vector2(size.x / 1024, size.y / 1460);
-            var centre = new Vector2(.5f, 410f / 730);
-            var min = centre - half;
-            var max = centre + half;
-            var surfaces = new List<Graphic>(5);
-            void Fill(Vector2 a, Vector2 b)
-            {
-                if (b.x > a.x && b.y > a.y) surfaces.Add(PosterOverlay("Card", canvas, a, b, Vector2.zero, ink));
-            }
-            Fill(Vector2.zero, new Vector2(1, min.y));
-            Fill(new Vector2(0, max.y), Vector2.one);
-            Fill(new Vector2(0, min.y), new Vector2(min.x, max.y));
-            Fill(new Vector2(max.x, min.y), new Vector2(1, max.y));
+            Image Fill() => PosterOverlay("Card", canvas, Vector2.zero, Vector2.zero, Vector2.zero, ink);
+            var bottom = Fill();
+            var top = Fill();
+            var left = Fill();
+            var right = Fill();
             var number = RhythmStage.MakeText("Track", canvas, new Vector2(-124, 334), 20, Accent);
             number.font = font;
             number.text = $"FREEMAN   /   {Array.IndexOf(songs, song) + 1:00}";
@@ -1389,17 +1393,14 @@ namespace Freeman
             tempo.text = $"{song.Current.Map.Bpm:0.##} BPM";
             var cover = new GameObject("Cover", typeof(RectTransform), typeof(RawImage));
             cover.transform.SetParent(canvas, false);
-            var rect = cover.GetComponent<RectTransform>();
-            rect.sizeDelta = size;
-            rect.anchoredPosition = new Vector2(0, 45);
             var artwork = cover.GetComponent<RawImage>();
             artwork.texture = song.Cover;
-            surfaces.Add(artwork);
-            song.PosterSurface = surfaces.ToArray();
-            song.Label = RhythmStage.MakeText("Song", canvas, new Vector2(0, -245), 32, Color.white);
+            song.PosterSurface = new Graphic[] { artwork, bottom, top, left, right };
+            song.Label = RhythmStage.MakeText("Song", canvas, Vector2.zero, 32, Color.white);
             song.Label.font = font;
             song.Label.rectTransform.sizeDelta = new Vector2(500, 44);
-            var credit = RhythmStage.MakeText("Artist", canvas, new Vector2(0, -278), 21, new Color(.76f,.83f,.94f));
+            var credit = RhythmStage.MakeText("Artist", canvas, Vector2.zero, 21, new Color(.76f,.83f,.94f));
+            credit.rectTransform.sizeDelta = new Vector2(500, 32);
             credit.font = font;
             credit.text = song.Artist;
             var band = PosterOverlay("Action strip", canvas, new Vector2(.5f,0), new Vector2(.5f,0), new Vector2(512, 55), ink);
@@ -1415,24 +1416,50 @@ namespace Freeman
             song.Actions.gameObject.SetActive(false);
             song.Label.text = song.Title;
 
-            song.DifficultyOptions = new GameObject("Difficulty options", typeof(RectTransform));
-            song.DifficultyOptions.transform.SetParent(canvas, false);
-            var optionsRect = song.DifficultyOptions.GetComponent<RectTransform>();
-            optionsRect.sizeDelta = new Vector2(500, 54);
-            optionsRect.anchoredPosition = new Vector2(0, -327);
-            float spacing = 10;
-            float badgeWidth = Mathf.Min(240, (500 - spacing * (song.PosterDifficulties.Length - 1)) /
-                song.PosterDifficulties.Length);
-            float rowWidth = badgeWidth * song.PosterDifficulties.Length + spacing * (song.PosterDifficulties.Length - 1);
-            float firstX = -rowWidth * .5f + badgeWidth * .5f;
+            const float badgeWidth = 240, badgeHeight = 48, pitch = badgeHeight + 10;
+            var options = new GameObject("Difficulty options", typeof(RectTransform));
+            var optionsRect = options.GetComponent<RectTransform>();
+            optionsRect.SetParent(canvas, false);
+            float extraHeight = pitch * (song.PosterDifficulties.Length - 1);
+            optionsRect.sizeDelta = new Vector2(badgeWidth, badgeHeight + extraHeight);
+            optionsRect.anchoredPosition = new Vector2(0, -327 + extraHeight / 2);
+
+            // Only make room for the column while the song is selected. Keep the
+            // poster, focus frame and start action fixed, and fit the cover without cropping.
+            void ShowDifficulties(bool visible)
+            {
+                if (options.activeSelf == visible) return;
+                options.SetActive(visible);
+                float lift = visible ? extraHeight : 0;
+                float ratio = (float)song.Cover.width / song.Cover.height;
+                float height = Mathf.Min(512 - lift, 512 / ratio);
+                var size = new Vector2(height * ratio, height);
+                var center = new Vector2(0, 45 + lift / 2);
+                artwork.rectTransform.sizeDelta = size;
+                artwork.rectTransform.anchoredPosition = center;
+                song.Label.rectTransform.anchoredPosition = new Vector2(0, -245 + lift);
+                credit.rectTransform.anchoredPosition = new Vector2(0, -278 + lift);
+
+                var min = Vector2.one * .5f + (center - size / 2) / canvas.sizeDelta;
+                var max = Vector2.one * .5f + (center + size / 2) / canvas.sizeDelta;
+                bottom.rectTransform.anchorMax = new Vector2(1, min.y);
+                top.rectTransform.anchorMin = new Vector2(0, max.y);
+                top.rectTransform.anchorMax = Vector2.one;
+                left.rectTransform.anchorMin = new Vector2(0, min.y);
+                left.rectTransform.anchorMax = new Vector2(min.x, max.y);
+                right.rectTransform.anchorMin = new Vector2(max.x, min.y);
+                right.rectTransform.anchorMax = new Vector2(1, max.y);
+            }
+            song.ShowDifficulties = ShowDifficulties;
+            ShowDifficulties(false);
             for (int index = 0; index < song.PosterDifficulties.Length; index++)
             {
                 var difficulty = song.PosterDifficulties[index];
                 var badge = new GameObject($"Difficulty {difficulty.Rating}", typeof(RectTransform), typeof(Image));
-                badge.transform.SetParent(song.DifficultyOptions.transform, false);
+                badge.transform.SetParent(optionsRect, false);
                 var badgeRect = badge.GetComponent<RectTransform>();
-                badgeRect.sizeDelta = new Vector2(badgeWidth, 48);
-                badgeRect.anchoredPosition = new Vector2(firstX + index * (badgeWidth + spacing), 0);
+                badgeRect.sizeDelta = new Vector2(badgeWidth, badgeHeight);
+                badgeRect.anchoredPosition = new Vector2(0, extraHeight / 2 - index * pitch);
                 difficulty.Background = badge.GetComponent<Image>();
                 difficulty.Background.raycastTarget = false;
                 difficulty.SelectedMark = PosterOverlay("Selected", badgeRect, new Vector2(.12f,0), new Vector2(.88f,0),
@@ -1459,7 +1486,6 @@ namespace Freeman
                 difficulty.Label.resizeTextMinSize = 12;
                 difficulty.Label.resizeTextMaxSize = difficulty.Label.fontSize;
             }
-            song.DifficultyOptions.SetActive(false);
             var frame = new GameObject("Focus frame", typeof(RectTransform)).GetComponent<RectTransform>();
             frame.SetParent(canvas, false);
             frame.sizeDelta = canvas.sizeDelta;

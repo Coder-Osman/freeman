@@ -66,6 +66,9 @@ namespace Freeman
             readonly Text[] labels = new Text[Rows.Length], values = new Text[Rows.Length];
             readonly Image[] bands = new Image[Rows.Length];
             readonly Image[,] buttons = new Image[Rows.Length,2];
+            readonly RectTransform[][] rowParts = new RectTransform[Rows.Length][];
+            static readonly int SpeedRow = System.Array.IndexOf(Rows, Setting.Speed);
+            bool compact;
             const float Pitch = 44;
             const float Top = 264;
             public SettingsCard(RectTransform canvas, Font font) : base(canvas, font, "演奏设置", "")
@@ -74,6 +77,7 @@ namespace Freeman
                 timings.alignment = TextAnchor.MiddleRight;
                 for (int i = 0; i < Rows.Length; i++)
                 {
+                    int first = root.childCount;
                     float y = Top - i * Pitch;
                     bands[i] = Tile("Row " + i, 0, y, 740, 42, Surface);
                     labels[i] = Label("Setting " + i, "", -348, y, 290, 25, Ink);
@@ -95,8 +99,16 @@ namespace Freeman
                         arrow.sprite = icons[side == 0 ? WorkshopIcon.Previous : WorkshopIcon.Next];
                         arrow.type = Image.Type.Simple;
                     }
+                    rowParts[i] = new RectTransform[root.childCount - first];
+                    for (int j = 0; j < rowParts[i].Length; j++)
+                        rowParts[i][j] = (RectTransform)root.GetChild(first + j);
                 }
             }
+
+            // The global card has no song context. Close the gap and keep ray
+            // hitboxes on the same centres as their visible controls.
+            static float RowY(int index, bool global) => Top - index * Pitch
+                + (global ? (index > SpeedRow ? Pitch / 2 : -Pitch / 2) : 0);
 
             public void UpdateRows(RhythmRoom room)
             {
@@ -105,10 +117,22 @@ namespace Freeman
                 heading.text = room.globalSettings ? "全局设置" : "演奏设置";
                 for (int i = 0; i < Rows.Length; i++)
                 {
+                    bool visible = !room.globalSettings || i != SpeedRow;
+                    float y = RowY(i, room.globalSettings);
+                    if (compact != room.globalSettings)
+                    {
+                        foreach (var part in rowParts[i])
+                        {
+                            part.gameObject.SetActive(visible);
+                            part.anchoredPosition = new Vector2(part.anchoredPosition.x, y);
+                        }
+                    }
+                    if (!visible) continue;
                     var text = room.SettingText(Rows[i]);
                     labels[i].text = text.Label;
                     values[i].text = text.Value;
                 }
+                compact = room.globalSettings;
             }
 
             public void Highlight(int active, int hover, int direction, string message)
@@ -125,9 +149,10 @@ namespace Freeman
                 }
             }
 
-            public bool ButtonAt(Vector2 point, out int index, out int direction)
+            public bool ButtonAt(Vector2 point, bool global, out int index, out int direction)
             {
-                index = Mathf.RoundToInt((Top - point.y) / Pitch);
+                index = Mathf.RoundToInt((RowY(0, global) - point.y) / Pitch);
+                if (global && index >= SpeedRow) index++;
                 direction = point.x < 160 ? -1 : 1;
                 return index >= 0 && index < Rows.Length && Mathf.Abs(point.x - (direction < 0 ? -10 : 330)) <= 49;
             }
@@ -175,7 +200,7 @@ namespace Freeman
             {
                 if (!Project(settingsBoard.Rect, hand.Ray, out var point, out float d)) return false;
                 ShowRay(hand.Ray, d);
-                if (settingsBoard.ButtonAt(point, out int index, out int change))
+                if (settingsBoard.ButtonAt(point, globalSettings, out int index, out int change))
                 {
                     hover = index;
                     side = change;
@@ -205,12 +230,20 @@ namespace Freeman
         {
             panel.gameObject.SetActive(false);
             if (pause) { ResetCalibration(); return false; }
+            if (!lobby.activeSelf) exit.Reset(game.head.position);
             lobby.SetActive(true);
+            pointer.enabled = false;
+            targetDot.gameObject.SetActive(false);
             outline.enabled = true;
             posters.SetActive(true);
             var direction = ReadStick(stick);
             double now = Time.unscaledTimeAsDouble;
             UpdateLobbyBeacons(Time.unscaledDeltaTime);
+            if (exit.ApproachDoor(game.head.position))
+            {
+                ReturnHome();
+                return false;
+            }
             if (settingsSong != centeredSong)
             {
                 notice = null;
@@ -235,11 +268,6 @@ namespace Freeman
             focus = LookAtBoards(now);
             editing = focus == BoardFocus.Settings;
             focused = focus == BoardFocus.Poster ? centeredSong : null;
-            if (CheckExit(left, right))
-            {
-                ReturnHome();
-                return false;
-            }
             bool openTutorial = CheckWallCard(tutorialPoster.Rect, left, right, out bool overTutorial);
             tutorialPoster.Hover(overTutorial);
             if (openTutorial)
@@ -261,7 +289,7 @@ namespace Freeman
             foreach (var song in songs)
             {
                 bool active = song == focused;
-                song.DifficultyOptions.SetActive(song == centeredSong);
+                song.ShowDifficulties(song == centeredSong);
                 song.FocusFrame.SetActive(active);
                 song.Actions.gameObject.SetActive(active);
                 song.ActionBand.SetActive(active);

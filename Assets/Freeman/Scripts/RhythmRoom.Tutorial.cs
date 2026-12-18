@@ -53,7 +53,7 @@ namespace Freeman
             tutorial = new RhythmTutorial();
             tutorialInvitation = false;
             HideTutorialLobby();
-            if (tutorial.Place(area, Metres(stepValue), Metres(reachStep), game.countdownSeconds))
+            if (tutorial.Place(area, Metres(stepValue == 0 ? DefaultStep : stepValue), Metres(reachStep), game.countdownSeconds))
                 CreateTutorialMarkers();
             UpdateTutorialMenu(false, false, true);
         }
@@ -136,7 +136,6 @@ namespace Freeman
             ClearTutorial();
             panel.gameObject.SetActive(false);
             RestorePosters();
-            exitArmed = false;
         }
 
         void ClearTutorial()

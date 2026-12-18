@@ -131,7 +131,100 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
-        public IEnumerator WalkAndPointExitsAndLookFocusAreIndependent()
+        public IEnumerator ExitDoorsSwingOutwardInsideTheFrameAndReturnAtTheThreshold()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            VerifyHingedExit();
+            yield return new ExitPlayMode();
+        }
+
+        static void VerifyHingedExit()
+        {
+            var game = RhythmRoomTests.CreateRoomGame();
+            var head = game.head;
+            var room = (RhythmRoom)typeof(RhythmGame).GetField("room", Private).GetValue(game);
+            void Tick(bool confirm = false) => room.Update(confirm, false, false, default);
+            var rotation = Quaternion.Euler(0, 37, 0);
+            head.SetPositionAndRotation(new Vector3(3, 1.65f, -4), rotation);
+            Tick(); Tick(true); Tick(true); Tick(true);
+            head.position += rotation * Vector3.forward * 2;
+            Tick(true);
+            head.position += rotation * Vector3.right * 2;
+            Tick(true); Tick(true); Tick();
+            Assert.That(room.InLobby, Is.True);
+            var door = game.transform.Find("Freeman Room (Runtime)/Selection hall/Return to menu");
+            var destination = door.Find("Home").GetComponent<CanvasGroup>();
+            var left = door.Find("Left leaf");
+            var right = door.Find("Right leaf");
+            var leftHinge = left.localPosition;
+            var rightHinge = right.localPosition;
+            Assert.That(leftHinge.x, Is.LessThan(0));
+            Assert.That(rightHinge.x, Is.EqualTo(-leftHinge.x));
+            Assert.That(leftHinge.z, Is.InRange(-600f, -500f));
+            Assert.That(rightHinge.z, Is.EqualTo(leftHinge.z));
+
+            float Opening(float depth, float side = 0, float height = .59f)
+            {
+                head.position = door.position + Vector3.up * height - door.forward * depth + door.right * side;
+                Tick();
+                Assert.That(left.localPosition, Is.EqualTo(leftHinge));
+                Assert.That(right.localPosition, Is.EqualTo(rightHinge));
+                float angle = Mathf.DeltaAngle(0, right.localEulerAngles.y);
+                Assert.That(Mathf.DeltaAngle(0, left.localEulerAngles.y), Is.EqualTo(-angle).Within(.001f));
+                return angle;
+            }
+
+            // Sample all eight corners of every moving part, including the projecting push rails.
+            void CheckSweep(Transform leaf)
+            {
+                foreach (var mesh in leaf.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    var bounds = mesh.sharedMesh.bounds;
+                    var toFrame = door.worldToLocalMatrix * mesh.transform.localToWorldMatrix;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        var corner = new Vector3((i & 1) == 0 ? bounds.min.x : bounds.max.x,
+                            (i & 2) == 0 ? bounds.min.y : bounds.max.y, (i & 4) == 0 ? bounds.min.z : bounds.max.z);
+                        var p = toFrame.MultiplyPoint3x4(corner);
+                        Assert.That(p.z, Is.InRange(-600f, 0f), mesh.name);
+                        Assert.That(p.x * Mathf.Sign(leaf.localPosition.x), Is.InRange(0f, 468f), mesh.name);
+                    }
+                }
+            }
+
+            Assert.That(Opening(2.7f), Is.Zero);
+            Assert.That(destination.alpha, Is.Zero);
+            float previous = 0;
+            for (int i = 0; i <= 20; i++)
+            {
+                float angle = Opening(Mathf.Lerp(2.6f, .61f, i / 20f));
+                Assert.That(angle, Is.GreaterThanOrEqualTo(previous));
+                CheckSweep(left);
+                CheckSweep(right);
+                previous = angle;
+            }
+            Assert.That(destination.alpha, Is.EqualTo(1f));
+            Assert.That(Opening(1.6f, 0, .1f), Is.EqualTo(45).Within(.01f));
+            foreach (var leaf in new[] { left, right })
+            {
+                var edge = leaf.Find("Leading edge");
+                Assert.That(Vector3.Dot(edge.position - leaf.position, door.forward), Is.GreaterThan(.28f));
+            }
+            Assert.That(Opening(2.7f), Is.Zero);
+            Assert.That(Opening(.55f, .48f), Is.LessThan(90), "Standing at a jamb cannot trigger the exit");
+            Assert.That(Opening(-.1f), Is.Zero);
+            Assert.That(Opening(1.19f), Is.LessThan(90), "Former canopy edge");
+            Assert.That(Opening(.61f), Is.LessThan(90));
+            Assert.That(room.InLobby, Is.True);
+            Assert.That(Opening(.59f, .35f), Is.EqualTo(90).Within(.001f));
+            CheckSweep(left);
+            CheckSweep(right);
+            Assert.That(room.MenuVisible, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator WalkAndShortcutExitsAndLookFocusAreIndependent()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             yield return new EnterPlayMode();
@@ -165,7 +258,7 @@ namespace Freeman.Tests
                 }
                 for (int attempt = 0; attempt < 3; attempt++)
                 {
-                    head.SetPositionAndRotation(new Vector3(0,1.65f,0), Quaternion.identity);
+                    if (attempt != 1) head.SetPositionAndRotation(new Vector3(0,1.65f,0), Quaternion.identity);
                     Tick();
                     Tick(true);
                     if (attempt == 0)
@@ -176,19 +269,29 @@ namespace Freeman.Tests
                         head.position += new Vector3(0,0,12);
                         Tick(true); Tick(true);
                     }
-                    Assert.True(room.InLobby, "A confirmed room is reused after both walk and ray exits");
+                    Assert.True(room.InLobby, "A confirmed room is reused after walking out or pressing Y");
                     Tick();
                     var root = game.transform.Find("Freeman Room (Runtime)");
                     var hall = root.Find("Selection hall");
                     Assert.That(room.InLobby, Is.True);
                     Assert.That(head.Find("Room instructions").gameObject.activeSelf, Is.False);
                     Assert.That(hall.GetComponentsInChildren<Text>().Count(t => t.text == "选曲大厅"), Is.EqualTo(4));
-                    var pad = hall.Find("Return zone");
+                    Assert.That(hall.Find("Return zone"), Is.Null);
                     var door = hall.Find("Return to menu");
                     Assert.That(door.Find("Title").GetComponent<Text>().text, Is.EqualTo("安全出口"));
                     Assert.That(door.Find("Left jamb").lossyScale.y, Is.GreaterThan(1.9f));
                     Assert.That(door.Find("Threshold").position.y, Is.LessThan(.03f));
-                    Assert.That(door.Find("Push rail"), Is.Not.Null);
+                    Assert.That(door.Find("Canopy"), Is.Null);
+                    Assert.That(door.Find("Track"), Is.Null);
+                    foreach (string name in new[] { "Left jamb", "Right jamb", "Lintel" })
+                        Assert.That(door.Find(name).lossyScale.z, Is.EqualTo(.6f).Within(.001f));
+                    Assert.That(door.Find("Left leaf/Push rail"), Is.Not.Null);
+                    Assert.That(door.Find("Right leaf/Push rail"), Is.Not.Null);
+                    void Stand(float depth, float offset = 0)
+                    {
+                        head.position = door.position + Vector3.up * .59f - door.forward * depth + door.right * offset;
+                        Tick();
+                    }
                     if (attempt == 0)
                     {
                         var poster = root.Find("Song posters/GEKKOU poster");
@@ -243,6 +346,12 @@ namespace Freeman.Tests
                         Assert.That(RhythmRoom.NoteRadius, Is.EqualTo(before + .005f).Within(1e-5));
                         Aim(settings.Find("Decrease 2"), false, true);
                         Assert.That(RhythmRoom.NoteRadius, Is.EqualTo(before).Within(1e-5));
+                        var lead = settings.Find("Value 3").GetComponent<Text>();
+                        Assert.AreEqual("提前 556 毫秒", lead.text);
+                        Aim(settings.Find("Decrease 3"), false, true);
+                        Assert.AreEqual("提前 546 毫秒", lead.text);
+                        Aim(settings.Find("Increase 3"), true, true);
+                        Assert.AreEqual("提前 556 毫秒", lead.text);
                         head.LookAt(history);
                         Tick(true);
                         Assert.That(history.Find("Edge").GetComponent<Image>().color.g, Is.GreaterThan(.9f));
@@ -285,20 +394,40 @@ namespace Freeman.Tests
                         Finish();
                         Assert.That(store.Read("Gekkou","freedom",ScoreHistory.Order.Time).Length, Is.EqualTo(9));
                         room.Update(false, true, false, default);
-                        head.position = pad.position + Vector3.up * 1.63f;
-                        Tick();
+                        Stand(2.8f);
+                        Stand(.59f);
+                    }
+                    else if (attempt == 1)
+                    {
+                        // The player hasn't moved since walking out. Re-enter, then leave and walk back in.
+                        Assert.That(door.InverseTransformPoint(head.position).z, Is.EqualTo(-590).Within(.1f));
+                        Assert.That(door.Find("Right leaf").localEulerAngles.y, Is.EqualTo(90).Within(.001f));
+                        Stand(.61f);
+                        Stand(.59f);
+                        Assert.That(room.InLobby, Is.True);
+                        Stand(1.6f);
+                        Stand(.58f, -.36f);
                     }
                     else
                     {
-                        head.position = door.position - door.forward * 1.5f;
-                        Tick();
-                        Aim(door, attempt == 1, false);
-                        Assert.That(room.InLobby, Is.True);
-                        Assert.That(hall.Find("Lobby ray").GetComponent<LineRenderer>().enabled, Is.True);
-                        Aim(door, attempt == 1, true);
+                        Stand(1.9f);
+                        foreach (bool left in new[] { true, false })
+                        {
+                            Aim(door, left, false);
+                            Aim(door, left, true);
+                            Aim(door.Find("Title"), left, true);
+                            Assert.That(room.InLobby, Is.True);
+                            Assert.That(hall.Find("Lobby ray").GetComponent<LineRenderer>().enabled, Is.False);
+                            Assert.That(hall.Find("Lobby cursor").gameObject.activeSelf, Is.False);
+                        }
+                        Assert.That(room.ModeShortcut(), Is.True, "Y still exits from the lobby");
                     }
+                    Assert.That(room.MenuVisible, Is.True);
                     Assert.That(room.InLobby, Is.False);
                     Assert.That(hall.gameObject.activeSelf, Is.False);
+                    var menu = root.Find("Entry space/Start menu");
+                    Assert.That(menu.gameObject.activeInHierarchy, Is.True, "No blank frame when leaving");
+                    Assert.That(menu.Find("Start label").GetComponent<Text>().text, Is.EqualTo("继续选曲"));
                     Assert.That(root.GetComponent<AudioSource>().clip, Is.Null);
                     yield return null;
                 }

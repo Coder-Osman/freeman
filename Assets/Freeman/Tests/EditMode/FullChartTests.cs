@@ -26,8 +26,12 @@ namespace Freeman.Tests
             Assert.NotNull(music);
             Assert.NotNull(cover);
             var map=Beatmap.Parse(metadata.text,chart.text);
-            Assert.AreEqual(1122,map.Notes.Length);
-            Assert.AreEqual(121,map.Notes.Count(note=>note.Hold.Length>1));
+            var start = map.TrailAt(map.StartBeat);
+            Assert.AreEqual(.4, start.X, 1e-6);
+            Assert.AreEqual(5.7, start.Y, 1e-6);
+            Assert.AreEqual(35, start.Heading, 1e-6);
+            Assert.AreEqual(1117,map.Notes.Length);
+            Assert.AreEqual(117,map.Notes.Count(note=>note.Hold.Length>1));
             Assert.AreEqual(592,map.EndBeat);
             Assert.Less(map.BeatToSeconds(map.EndBeat),music.length);
         }
