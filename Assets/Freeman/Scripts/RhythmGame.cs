@@ -349,6 +349,7 @@ namespace Freeman
             if (State == SessionState.Error) return;
             if (UsesRoom)
             {
+                room.AdvanceBackground(Time.unscaledDeltaTime);
                 if (returnHome.WasPressedThisFrame() && room.ModeShortcut()) return;
                 if (openWorkshop.WasPressedThisFrame() && room.OpenWorkshop()) return;
                 bool rightInputReady = RoomPreview || AutoPlaying || ControllerTracked(1, rightController);

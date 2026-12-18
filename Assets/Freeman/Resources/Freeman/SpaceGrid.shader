@@ -5,6 +5,7 @@ Shader "Freeman/Space Grid"
         _Dimensions ("Width, height and floor flag", Vector) = (6, 3.5, 0, 0)
         _Workshop ("Workshop backdrop", Float) = 0
         _ShowSky ("Transparent entry walls", Float) = 0
+        _Passthrough ("Entry passthrough", Float) = 0
     }
     SubShader
     {
@@ -22,7 +23,7 @@ Shader "Freeman/Space Grid"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _Dimensions;
-                float _Workshop, _ShowSky;
+                float _Workshop, _ShowSky, _Passthrough;
             CBUFFER_END
 
             struct Attributes
@@ -67,6 +68,8 @@ Shader "Freeman/Space Grid"
                 color = lerp(color, half3(.09,.24,.25), seam * .72);
                 half open = max(_Workshop, _ShowSky * (1 - ground));
                 half alpha = lerp(1, .04 + .52 * lattice + .4 * junction + .6 * seam, open);
+                // Preserve the grid lines without covering the camera feed with the entry floor.
+                alpha = lerp(alpha, .52 * lattice + .4 * junction + .6 * seam, _Passthrough);
                 return half4(color, saturate(alpha) * fade);
             }
             ENDHLSL

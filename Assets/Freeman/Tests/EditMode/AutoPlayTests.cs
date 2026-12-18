@@ -46,7 +46,9 @@ namespace Freeman.Tests
         {
             var head = game.head;
             void Tick(bool confirm = false) => room.Update(confirm, false, false, default);
-            Tick(); Tick(true); Tick(true); Tick(true);
+            Tick(); Tick(true);
+            RhythmRoomTests.SettleBackground(room);
+            Tick(true); Tick(true);
             head.position += Vector3.forward * 12;
             Tick(true);
             head.position += Vector3.right * 12;
@@ -54,7 +56,7 @@ namespace Freeman.Tests
             var invitation = RhythmTutorial.InvitationPreference;
             int previous = PlayerPrefs.GetInt(invitation, -1);
             PlayerPrefs.SetInt(invitation, 1);
-            try { Tick(true); }
+            try { Tick(true); room.AdvanceBackground(RhythmRoom.CalibrationFadeSeconds); }
             finally
             {
                 if (previous < 0) PlayerPrefs.DeleteKey(invitation);

@@ -49,7 +49,9 @@ namespace Freeman.Tests
             void Confirm() => room.Update(true, false, false, default);
             head.SetPositionAndRotation(new Vector3(-2, 1.65f, 3), Quaternion.Euler(0, yaw, 0));
             room.Update(false, false, false, default);
-            Confirm(); Confirm(); Confirm();
+            Confirm();
+            RhythmRoomTests.SettleBackground(room);
+            Confirm(); Confirm();
             head.position += head.forward * size;
             Confirm();
             head.position += head.right * (width ?? size);
@@ -63,7 +65,7 @@ namespace Freeman.Tests
                 if (previous < 0) PlayerPrefs.DeleteKey(invitation);
                 else PlayerPrefs.SetInt(invitation, previous);
             }
-            room.Update(false, false, false, default);
+            RhythmRoomTests.SettleBackground(room);
             Assert.True(room.InLobby);
             return room;
         }

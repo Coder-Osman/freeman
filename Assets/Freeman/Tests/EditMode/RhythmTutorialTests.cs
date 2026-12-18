@@ -106,6 +106,7 @@ namespace Freeman.Tests
                 void Calibrate()
                 {
                     head.position = Vector3.up * 1.65f;
+                    RhythmRoomTests.SettleBackground(room);
                     Tick(true); // boundary
                     Tick(true);
                     head.position += Vector3.forward * 2;

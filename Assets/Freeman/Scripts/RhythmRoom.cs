@@ -233,6 +233,10 @@ namespace Freeman
         int realityWeight = Mathf.Clamp(Mathf.RoundToInt(PlayerPrefs.GetInt(RealityWeightPreference,
             PlayerPrefs.GetInt(RealityBackgroundPreference, 0) == 0 ? 0 : 100) / (float)WeightStep) * WeightStep, 0, 100);
         bool realityBackgroundAvailable = true;
+        // A temporary override, independent of the saved passthrough slider.
+        internal const float CalibrationFadeSeconds = .45f;
+        float calibrationFade;
+        bool Calibrating => !atHome && !locked && !WorkshopActive;
         enum Setting { Step, Reach, Radius, Speed, Height, Vibration, Ray, Background, Brightness, Prediction, Thickness, HoldJudgement, Angle }
         static readonly Setting[] Rows = (Setting[])Enum.GetValues(typeof(Setting));
         bool editing;
@@ -373,22 +377,34 @@ namespace Freeman
 #endif
         }
 
+        // Driven once per frame, even when a shortcut returns to a menu, a song starts,
+        // or the editor opens before the previous transition has finished.
+        internal void AdvanceBackground(float elapsed)
+        {
+            float target = Calibrating ? 1 : 0;
+            // The OpenXR session may still be starting on the first menu frame.
+            if (applicationPaused || (calibrationFade == target && realityBackgroundAvailable)) return;
+            calibrationFade = Mathf.MoveTowards(calibrationFade, target, elapsed / CalibrationFadeSeconds);
+            ApplyBackground();
+        }
+
         void ApplyBackground()
         {
             if (applicationPaused) return;
-            bool calibrating = !atHome && !locked && !WorkshopActive;
-            int weight = atHome || (game.AutoPlaying && !game.ThirdPerson) ? 0 : calibrating ? 100 : realityWeight;
-            bool request = weight > 0;
+            // Start the underlay before fading out. Keep it alive until the last
+            // translucent frame, even when the user's normal weight is zero.
+            bool request = Calibrating || calibrationFade > 0 || realityWeight > 0;
             bool accepted = setPassthrough(request);
             bool available = !request || accepted;
-            // Hide the sky throughout calibration, including when the runtime rejects passthrough.
-            var clear = new Color(0, 0, 0, accepted ? 1 - weight / 100f : 1);
+            float opacity = (1 - realityWeight / 100f) * Mathf.SmoothStep(1, 0, calibrationFade);
+            if (!available) opacity = 1;
+            var clear = new Color(0, 0, 0, opacity);
             if (eyeCamera && eyeCamera.backgroundColor != clear) eyeCamera.backgroundColor = clear;
-            sky?.SetOpacity(sunset && available && !calibrating ? clear.a : 0);
-            if (atHome) grid.SetSkyVisible(sunset);
+            sky?.SetOpacity(sunset && available ? opacity : 0);
+            if (atHome) grid.SetBackground(sunset && available, 1 - opacity);
             if (realityBackgroundAvailable != available) settingsDirty = true;
             realityBackgroundAvailable = available;
-            if (!available && !calibrating) notice = "透视不可用，已切换到黑色网格";
+            if (!available && !Calibrating) notice = "透视不可用，已切换到黑色网格";
         }
 
         public bool Update(bool confirm, bool back, bool pause, Vector2 stick) =>
@@ -536,7 +552,8 @@ namespace Freeman
                 // of a usable system boundary. Show the prompt before accepting a fresh press.
                 string waiting = applicationPaused ? "校准已暂停" :
                     !realityBackgroundAvailable ? "透视暂不可用，请停在原地等待重试" :
-                    !tracked ? "请停在原地，等待地面和头显追踪" : null;
+                    !tracked ? "请停在原地，等待地面和头显追踪" :
+                    calibrationFade < 1 && realityWeight < 100 ? "正在开启现实透视" : null;
                 if (waiting != null || !boundaryGuide.CanConfirm || !confirm || back)
                 {
                     boundaryGuide.Show(waiting);
@@ -761,8 +778,9 @@ namespace Freeman
             Setting.Height => ("音符高度", $"{NoteHeightOffsetCentimetres:+0;-0;0} 厘米"),
             Setting.Ray => ("点击预测射线", game.showTapPredictionRay ? "开启" : "关闭"),
             Setting.Background => ("背景", !realityBackgroundAvailable ? "透视不可用" :
-                realityWeight == 0 ? (sunset ? "霓虹落日" : "黑色网格") : realityWeight == 100 ? "现实透视" : "混合透视"),
-            Setting.Brightness => ("亮度叠加", $"{realityWeight}%"),
+                realityWeight == 0 ? (sunset ? "霓虹落日" : "黑色网格") : realityWeight == 100 ? "现实透视" :
+                sunset ? "落日＋透视" : "网格＋透视"),
+            Setting.Brightness => ("透视权重", $"{realityWeight}%"),
             Setting.Prediction => ("点击预测时长", $"{TapPredictionSeconds(game.tapPredictionSeconds):0.00} 秒"),
             Setting.Thickness => ("滑击与滑条厚度", $"{flickThicknessCentimetres} 厘米"),
             Setting.HoldJudgement => ("原地长按厚度", $"{holdJudgementCentimetres} 厘米"),

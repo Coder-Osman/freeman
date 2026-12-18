@@ -330,6 +330,7 @@ namespace Freeman.Tests
             game.head.SetPositionAndRotation(Vector3.up * 1.65f, Quaternion.identity);
             Tick();
             Tick(true); // Start, boundary guide, then three corners of a 9 m room.
+            SettleBackground(room);
             Tick(true);
             Tick(true);
             game.head.position += Vector3.forward * 7;
@@ -582,12 +583,60 @@ namespace Freeman.Tests
             room.Update(false, false, false, default);
             Assert.AreEqual(heading, sky.GetFloat("_Yaw"));
             room.Update(true, false, false, default);
+            room.AdvanceBackground(RhythmRoom.CalibrationFadeSeconds / 2);
+            Assert.That(sky.GetFloat("_Opacity"), Is.EqualTo(.5f).Within(.0001f));
+            Assert.AreEqual(CameraClearFlags.Skybox, camera.clearFlags);
+            room.Update(true, false, false, default);
+            Assert.True(game.head.Find("Boundary guide").gameObject.activeSelf, "A cannot skip the fade");
+            SettleBackground(room);
             Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
             Assert.AreEqual(Color.clear, camera.backgroundColor);
             Assert.Zero(sky.GetFloat("_Opacity"));
             Assert.True(room.ModeShortcut());
+            Assert.Zero(sky.GetFloat("_Opacity"));
+            room.AdvanceBackground(RhythmRoom.CalibrationFadeSeconds / 2);
+            Assert.That(sky.GetFloat("_Opacity"), Is.EqualTo(.5f).Within(.0001f));
+            SettleBackground(room);
             Assert.AreEqual(CameraClearFlags.Skybox, camera.clearFlags);
             Assert.AreEqual(1, sky.GetFloat("_Opacity"));
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator SavedMixSurvivesCalibrationReversalLobbyAndFirstPersonAutoPlay()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            PlayerPrefs.SetInt(RealityWeightPreference, 35);
+            var game = CreateRoomGame();
+            var room = (RhythmRoom)typeof(RhythmGame).GetField("room", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(game);
+            var camera = game.head.GetComponent<Camera>();
+            var sky = game.head.GetComponent<Skybox>().material;
+            void Check(float opacity)
+            {
+                Assert.That(camera.backgroundColor.a, Is.EqualTo(opacity).Within(.0001f));
+                Assert.That(sky.GetFloat("_Opacity"), Is.EqualTo(opacity).Within(.0001f));
+                Assert.AreEqual(35, PlayerPrefs.GetInt(RealityWeightPreference));
+            }
+
+            game.head.position = Vector3.up * 1.65f;
+            room.Update(false, false, false, default);
+            Check(.65f);
+            room.Update(true, false, false, default);
+            room.AdvanceBackground(RhythmRoom.CalibrationFadeSeconds / 2);
+            Check(.325f);
+            Assert.True(room.ModeShortcut());
+            Check(.325f); // Reversing mid-fade starts from the rendered opacity.
+            room.AdvanceBackground(RhythmRoom.CalibrationFadeSeconds);
+            Check(.65f);
+
+            var poster = AutoPlayTests.OpenPoster(game, room);
+            Check(.65f);
+            AutoPlayTests.Press(room, game.head, poster, "Master");
+            game.head.LookAt(poster);
+            Assert.True(room.Update(true, false, false, default));
+            Assert.True(game.AutoPlaying && !game.ThirdPerson);
+            Check(.65f);
             yield return new ExitPlayMode();
         }
 
@@ -672,6 +721,7 @@ namespace Freeman.Tests
             Move(0, 0);
             Tick();
             Tick(a: true); // Start
+            SettleBackground(room);
             Tick(a: true); // Boundary guide
             Expect(pending, CalibrationShell.Green);
             var diagram = (CalibrationDiagram)typeof(RhythmRoom).GetField("diagram", flags).GetValue(room);
@@ -873,7 +923,7 @@ namespace Freeman.Tests
                 var marker = owner.transform.Find("Freeman Room (Runtime)/Marked boundary").GetComponent<MeshRenderer>();
                 game.head.position = new Vector3(0, 1.65f, 0);
                 Tick();
-                Assert.That(requested, Is.False);
+                Assert.That(requested, Is.EqualTo(preference == 1));
                 Assert.That(guide.gameObject.activeSelf, Is.False);
                 Tick(confirm: true);
                 Assert.That(requested, Is.True);
@@ -887,6 +937,7 @@ namespace Freeman.Tests
                 Assert.That(marker.enabled, Is.False);
                 Assert.That(panel.localPosition.y + panel.rect.yMax * panel.localScale.y, Is.LessThan(0));
                 Assert.That(backdrop.color.a, Is.LessThan(.8f));
+                room.AdvanceBackground(RhythmRoom.CalibrationFadeSeconds);
                 available = true;
                 Tick(confirm: true); // The first ready frame must show the prompt, even with A held.
                 Assert.That(guide.gameObject.activeSelf, Is.True);
@@ -943,6 +994,11 @@ namespace Freeman.Tests
                 Assert.IsTrue(requested);
                 Assert.IsNull(owner.transform.Find("Freeman Room (Runtime)/Song posters"));
                 Tick(confirm: true);
+                Assert.True(requested, "Leave the real world visible while transitioning back to the lobby.");
+                room.AdvanceBackground(RhythmRoom.CalibrationFadeSeconds / 2);
+                Assert.True(requested);
+                Assert.That(game.head.GetComponent<Camera>().backgroundColor.a, Is.EqualTo(.5f * (1 - preference)).Within(.0001f));
+                room.AdvanceBackground(RhythmRoom.CalibrationFadeSeconds);
                 Assert.That(requested, Is.EqualTo(preference == 1));
                 Assert.That(game.head.GetComponent<Camera>().backgroundColor.a, Is.EqualTo(1 - preference));
                 Assert.AreEqual(preference == 1 ? CameraClearFlags.SolidColor : CameraClearFlags.Skybox,
@@ -951,6 +1007,7 @@ namespace Freeman.Tests
                 Assert.That(backdrop.color.a, Is.EqualTo(.94f).Within(.001f));
                 Tick(reset: true);
                 Assert.That(requested, Is.True);
+                room.AdvanceBackground(RhythmRoom.CalibrationFadeSeconds);
                 Assert.That(game.head.GetComponent<Camera>().backgroundColor.a, Is.Zero);
                 Assert.AreEqual(CameraClearFlags.SolidColor, game.head.GetComponent<Camera>().clearFlags);
                 Assert.Zero(game.head.GetComponent<Skybox>().material.GetFloat("_Opacity"));
@@ -1018,6 +1075,7 @@ namespace Freeman.Tests
             game.head.position = Vector3.up * 1.65f;
             Tick();
             Tick(confirm: true); // Choose Start on the world-space menu.
+            SettleBackground((RhythmRoom)room);
             Tick(confirm: true); // Confirm the boundary guide.
             Tick(confirm: true);
             var panel = game.head.Find("Room instructions");
@@ -1028,6 +1086,7 @@ namespace Freeman.Tests
             Tick(confirm: true);
             Assert.IsNull(owner.transform.Find("Freeman Room (Runtime)/Song posters"));
             Tick(confirm: true); // Accept the completed outline.
+            ((RhythmRoom)room).AdvanceBackground(RhythmRoom.CalibrationFadeSeconds);
             var hall = owner.transform.Find("Freeman Room (Runtime)/Song posters");
             Assert.That(hall, Is.Not.Null);
             Tick();
@@ -1078,7 +1137,7 @@ namespace Freeman.Tests
             Assert.That(Shown(), Does.Contain("霓虹落日"));
             Assert.AreEqual(1, PlayerPrefs.GetInt(RhythmRoom.SunsetPreference));
             Tick(stick: Vector2.down); Tick();
-            Assert.That(Shown(), Does.Contain("> 亮度叠加   0%"));
+            Assert.That(Shown(), Does.Contain("> 透视权重   0%"));
             var camera = game.head.GetComponent<Camera>();
             for (int i = 1; i <= 21; i++)
             {
@@ -1366,6 +1425,12 @@ namespace Freeman.Tests
             yield return new ExitPlayMode();
         }
 
+        internal static void SettleBackground(RhythmRoom room)
+        {
+            room.AdvanceBackground(RhythmRoom.CalibrationFadeSeconds);
+            room.Update(false, false, false, default);
+        }
+
         internal static RhythmGame CreateRoomGame()
         {
             var owner = new GameObject("Room test");
@@ -1404,6 +1469,7 @@ namespace Freeman.Tests
             game.head.position = Vector3.up * 1.65f;
             Tick();
             Tick(confirm: true); // Choose Start on the world-space menu.
+            SettleBackground((RhythmRoom)room);
             Tick(confirm: true); // Confirm the boundary guide.
             Tick(confirm: true);
             game.head.position += new Vector3(20, 0, 0);
@@ -1412,6 +1478,7 @@ namespace Freeman.Tests
             Tick(confirm: true);
             Assert.IsNull(owner.transform.Find("Freeman Room (Runtime)/Song posters"));
             Tick(confirm: true); // Accept the completed outline.
+            ((RhythmRoom)room).AdvanceBackground(RhythmRoom.CalibrationFadeSeconds);
             var hall = owner.transform.Find("Freeman Room (Runtime)/Song posters");
             Assert.That(hall, Is.Not.Null);
             Text BadgeLabel(string song, string rating) => hall.Find($"{song} poster/Difficulty options/Difficulty {rating}/Rating").GetComponent<Text>();

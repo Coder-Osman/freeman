@@ -147,7 +147,9 @@ namespace Freeman.Tests
             void Tick(bool confirm = false) => room.Update(confirm, false, false, default);
             var rotation = Quaternion.Euler(0, 37, 0);
             head.SetPositionAndRotation(new Vector3(3, 1.65f, -4), rotation);
-            Tick(); Tick(true); Tick(true); Tick(true);
+            Tick(); Tick(true);
+            RhythmRoomTests.SettleBackground(room);
+            Tick(true); Tick(true);
             head.position += rotation * Vector3.forward * 2;
             Tick(true);
             head.position += rotation * Vector3.right * 2;
@@ -263,6 +265,7 @@ namespace Freeman.Tests
                     Tick(true);
                     if (attempt == 0)
                     {
+                        RhythmRoomTests.SettleBackground(room);
                         Tick(true); Tick(true);
                         head.position += new Vector3(12,0,0);
                         Tick(true);

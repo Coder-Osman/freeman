@@ -27,7 +27,11 @@ namespace Freeman
             }
         }
 
-        public void SetSkyVisible(bool visible) => material.SetFloat("_ShowSky", visible ? 1 : 0);
+        public void SetBackground(bool sunset, float passthrough)
+        {
+            material.SetFloat("_ShowSky", sunset ? 1 : 0);
+            material.SetFloat("_Passthrough", passthrough);
+        }
 
         public void Place(Rect rect)
         {
