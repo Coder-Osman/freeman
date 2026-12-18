@@ -11,8 +11,6 @@ namespace Freeman
 
         internal readonly Beatmap Map;
         internal readonly AudioClip Music;
-        internal float Stride { get; private set; }
-        internal Vector2 Anchor { get; private set; }
         internal Quaternion Facing => Quaternion.Euler(0, (float)Map.TrailAt(Map.StartBeat).Heading, 0);
 
         internal RhythmTutorial()
@@ -25,30 +23,78 @@ namespace Freeman
         static T Load<T>(string name) where T : UnityEngine.Object =>
             Resources.Load<T>(Path + name) ?? throw new InvalidOperationException("Missing tutorial resource: " + name);
 
-        // The authored start is off-centre. Fit the actual route and targets relative to it.
-        internal bool Place(RhythmRoomArea area, float preferredStride, float reach, double countdown)
+        // Keep the route, note extents and starting stance inside the calibrated walls.
+        Rect Footprint(float stride, float reach, double countdown)
         {
-            Stride = 0;
-            var first = Math.Min(Map.StartBeat, Map.SecondsToBeat(-countdown));
+            double first = Math.Min(Map.StartBeat, Map.SecondsToBeat(-countdown));
+            var bounds = Map.HorizontalFootprint(stride, reach, first);
+            bounds.Expand(2 * RhythmRoom.NoteRadius);
+            var start = Map.TrailPosition(Map.StartBeat, stride);
+            var min = RhythmRoomArea.Horizontal(bounds.min - start);
+            var max = RhythmRoomArea.Horizontal(bounds.max - start);
             float radius = RhythmRoomArea.StartRadius;
-            int steps = Mathf.RoundToInt((preferredStride > 0 ? preferredStride : .70f) / .05f);
-            for (; steps > 0; --steps)
+            return RhythmRoomArea.Union(new Rect(min, max - min),
+                new Rect(-radius * Vector2.one, 2 * radius * Vector2.one));
+        }
+
+        // The chart starts at 80 degrees. Turn it left with the poster so the poster
+        // faces the aisle and the first demonstration appears straight ahead.
+        internal float FitPoster(RhythmRoomArea area, Vector2 offset, float preferred, float reach,
+            double countdown, out Rect footprint)
+        {
+            footprint = default;
+            for (int steps = Mathf.RoundToInt(preferred / .05f); steps > 0; --steps)
             {
                 float stride = steps * .05f;
-                var bounds = Map.HorizontalFootprint(stride, reach, first);
-                bounds.Expand(2 * RhythmRoom.NoteRadius);
-                var start = Map.TrailPosition(Map.StartBeat, stride);
-                var min = RhythmRoomArea.Horizontal(bounds.min - start);
-                var max = RhythmRoomArea.Horizontal(bounds.max - start);
-                var footprint = RhythmRoomArea.Union(new Rect(min, max - min),
-                    new Rect(-radius * Vector2.one, 2 * radius * Vector2.one));
-                var anchor = area.Interior.center - footprint.center;
-                if (!area.Fits(RhythmRoomArea.Translate(footprint, anchor))) continue;
-                Anchor = anchor;
-                Stride = stride;
-                return true;
+                footprint = RhythmRoomArea.RotateLeft(Footprint(stride, reach, countdown));
+                if (area.TryGetAnchorBounds(footprint, offset, out _)) return stride;
             }
-            return false;
+            return 0;
+        }
+
+        // The invitation can be accepted beside any corner. Use the player's feet
+        // as the start, choosing the closest fitting heading without moving the walls.
+        internal (RhythmRoomArea Field, Vector2 Anchor, float Stride) FitInvitation(
+            RhythmRoomArea area, Transform head, float preferred, float reach, double countdown)
+        {
+            var left = area.TurnLeft();
+            var fields = new[] { area, left, area.Opposite(), left.Opposite() };
+            var forward = Facing * Vector3.forward;
+            // With long arms the corners of one bounding box can cross a rounded
+            // wall even when no note reaches that corner. A second safe bound is
+            // the walking route inset by a full arm length plus the note radius.
+            double first = Math.Min(Map.StartBeat, Map.SecondsToBeat(-countdown));
+            var route = Map.HorizontalFootprint(1, 0, first);
+            var start = Map.TrailPosition(Map.StartBeat, 1);
+            var min = RhythmRoomArea.Horizontal(route.min - start);
+            var max = RhythmRoomArea.Horizontal(route.max - start);
+            var inset = Vector2.one * Mathf.Max(RhythmRoomArea.CornerRadius, reach + RhythmRoom.NoteRadius);
+            for (int steps = Mathf.RoundToInt(preferred / .05f); steps > 0; --steps)
+            {
+                float stride = steps * .05f;
+                Rect footprint = Footprint(stride, reach, countdown);
+                float best = float.NegativeInfinity;
+                (RhythmRoomArea Field, Vector2 Anchor, float Stride) choice = default;
+                foreach (var field in fields)
+                {
+                    Vector2 feet = field.ToRoom(head.position);
+                    Vector2 anchor = feet;
+                    if (!field.Fits(RhythmRoomArea.Translate(footprint, feet)))
+                    {
+                        var low = field.Interior.min + inset - min * stride;
+                        var high = field.Interior.max - inset - max * stride;
+                        if (low.x > high.x || low.y > high.y) continue;
+                        anchor = RhythmRoomArea.ClampToBounds((low, high), feet);
+                        if (Vector2.Distance(anchor, feet) > RhythmRoomArea.StartRadius) continue;
+                    }
+                    float score = Vector3.Dot(head.forward, field.Rotation * forward);
+                    if (score <= best) continue;
+                    best = score;
+                    choice = (field, anchor, stride);
+                }
+                if (choice.Stride > 0) return choice;
+            }
+            return default;
         }
 
         internal enum Skill { Welcome, Tap, Move, Flick, Hold }

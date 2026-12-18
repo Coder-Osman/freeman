@@ -111,6 +111,11 @@ namespace Freeman
         internal RhythmRoomArea Opposite() => new RhythmRoomArea(Origin,
             Rotation * Quaternion.Euler(0, 180, 0), HalfTurn(Area), IsUnbounded);
 
+        // Rotate the chart axes while preserving the same physical walls and rounded corners.
+        internal static Rect RotateLeft(Rect rect) => new Rect(-rect.yMax, rect.xMin, rect.height, rect.width);
+        internal RhythmRoomArea TurnLeft() => new RhythmRoomArea(Origin, Rotation * Quaternion.Euler(0, -90, 0),
+            new Rect(Area.yMin, -Area.xMax, Area.height, Area.width), IsUnbounded);
+
         public Vector3 ToWorld(Vector2 point, float height = 0) => Origin + Rotation * new Vector3(point.x, height, point.y);
 
         public Vector2 ToRoom(Vector3 point) => Horizontal(Quaternion.Inverse(Rotation) * (point - Origin));

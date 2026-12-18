@@ -63,17 +63,22 @@ namespace Freeman.Tests
             foreach (float side in new[] { 2f, 9f })
             {
                 Assert.True(RhythmRoomArea.TryMeasure(Vector3.zero, Vector3.forward * side, Vector3.right * side, out var area));
-                Assert.True(tutorial.Place(area, .7f, reach, 2));
-                Assert.That(tutorial.Stride, Is.GreaterThan(0));
-                if (side == 9) Assert.That(tutorial.Stride, Is.EqualTo(.7f).Within(.0001f));
-                else Assert.That(tutorial.Stride, Is.LessThan(.7f));
-                var pose = area.PlayfieldPose(tutorial.Map, tutorial.Anchor, tutorial.Stride, 1.65f);
+                var field = area.TurnLeft();
+                var offset = RhythmRoomArea.Horizontal(Quaternion.Euler(0, -90, 0) * tutorial.Facing * Vector3.forward)
+                    * RhythmRoomArea.PosterDistance;
+                float stride = tutorial.FitPoster(area, offset, .7f, reach, 2, out var footprint);
+                Assert.That(stride, Is.GreaterThan(0));
+                if (side == 9) Assert.That(stride, Is.EqualTo(.7f).Within(.0001f));
+                else Assert.That(stride, Is.LessThan(.7f));
+                Assert.True(area.TryFitAnchor(footprint, area.Interior.max, offset, out var anchor));
+                Assert.True(area.Fits(RhythmRoomArea.Translate(footprint, anchor)));
+                var pose = field.PlayfieldPose(tutorial.Map, field.ToRoom(area.ToWorld(anchor)), stride, 1.65f);
                 bool Fits(Vector3 point) => area.ContainsLocal(area.ToRoom(pose.position + pose.rotation * point));
                 for (int beat = 0; beat < 512; ++beat)
-                    Assert.True(Fits(tutorial.Map.TrailPosition(beat, tutorial.Stride)));
+                    Assert.True(Fits(tutorial.Map.TrailPosition(beat, stride)));
                 foreach (var n in tutorial.Map.Notes)
                     for (double beat = n.Beat; beat <= n.EndBeat; beat += .25)
-                        Assert.True(Fits(tutorial.Map.WorldPosition(n, beat, reach, tutorial.Stride)), n.Beat.ToString());
+                        Assert.True(Fits(tutorial.Map.WorldPosition(n, beat, reach, stride)), n.Beat.ToString());
                 Assert.That(tutorial.Facing.eulerAngles.y, Is.EqualTo(80f).Within(.001f));
             }
         }
@@ -85,6 +90,73 @@ namespace Freeman.Tests
             Assert.False(TutorialDemo.Crossed(64, 64.05, 64, 196));
             Assert.False(TutorialDemo.Crossed(60, 64.1, 64, 196));
             Assert.False(TutorialDemo.Crossed(double.NaN, 64.1, 64, 196));
+        }
+
+        [TestCase(-1)]
+        [TestCase(1)]
+        public void LongReachFitsAtEitherFinalCornerWithoutAnotherWalk(int side)
+        {
+            var tutorial = new RhythmTutorial();
+            var head = new GameObject("Tutorial head").transform;
+            try
+            {
+                var last = new Vector3(2 * side, 0, 2);
+                Assert.AreEqual(RhythmRoomArea.Check.Valid,
+                    RhythmRoomArea.Extend(Vector3.zero, Vector3.forward * 2, last, out var room));
+                head.SetPositionAndRotation(last + Vector3.up * 1.65f, Quaternion.Euler(0, 30, 0));
+                var (field, anchor, stride) = tutorial.FitInvitation(room, head, .4f, 1.2f, 2);
+                Assert.That(stride, Is.GreaterThan(0).And.LessThanOrEqualTo(.4f));
+                Assert.True(field.CanPreview(head.position, anchor));
+                var pose = field.PlayfieldPose(tutorial.Map, anchor, stride, 1.65f);
+                foreach (var note in tutorial.Map.Notes)
+                    for (double beat = note.Beat; beat <= note.EndBeat; beat += .25)
+                    {
+                        var point = tutorial.Map.WorldPosition(note, beat, 1.2f, stride);
+                        Assert.True(room.ContainsLocal(room.ToRoom(pose.position + pose.rotation * point)));
+                    }
+            }
+            finally { Object.DestroyImmediate(head.gameObject); }
+        }
+
+        [UnityTest]
+        public IEnumerator FirstInvitationStartsAtTheLastCornerWithOnePress()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var settings = new RhythmRoomTests();
+            settings.SetRoomSettingDefaults();
+            try
+            {
+                PlayerPrefs.DeleteKey(RhythmTutorial.InvitationPreference);
+                var game = RhythmRoomTests.CreateRoomGame();
+                var room = (RhythmRoom)typeof(RhythmGame).GetField("room", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(game);
+                var head = game.head;
+                bool Tick(bool confirm = false) => room.Update(confirm, false, false, default);
+                head.position = Vector3.up * 1.65f;
+                Tick(); Tick(true);
+                RhythmRoomTests.SettleBackground(room);
+                Tick(true); Tick(true);
+                head.position += Vector3.forward * 2;
+                Tick(true);
+                head.position += Vector3.right * 2;
+                Tick(true); Tick(true);
+                Assert.False(game.TutorialPlaying);
+                Assert.True(Tick(true));
+                Assert.True(game.TutorialPlaying);
+                Assert.AreEqual(SessionState.Playing, game.State);
+                Assert.AreEqual(1, PlayerPrefs.GetInt(RhythmTutorial.InvitationPreference));
+                Assert.False(head.Find("Room instructions").gameObject.activeSelf);
+                var stage = game.transform.Find("Freeman Playfield (Runtime)");
+                var start = stage.TransformPoint(game.Map.TrailPosition(game.Map.StartBeat, game.Judge.Stride));
+                Assert.Less(RhythmRoomArea.Horizontal(start - head.position).magnitude, .0001f);
+                Tick();
+                Assert.AreEqual(SessionState.Playing, game.State);
+                Assert.True(room.ModeShortcut());
+                Assert.True(room.InLobby);
+                Assert.False(game.TutorialPlaying);
+            }
+            finally { settings.RestoreRoomSettings(); }
+            yield return new ExitPlayMode();
         }
 
         [UnityTest]
@@ -139,31 +211,29 @@ namespace Freeman.Tests
                 Tick();
                 Assert.True(poster.Find("Focus frame").gameObject.activeInHierarchy);
                 Assert.AreEqual("新手教程", poster.Find("Song").GetComponent<Text>().text);
-                Assert.AreEqual("A  进入教程", poster.Find("Poster actions").GetComponent<Text>().text);
+                Assert.AreEqual("A  开始", poster.Find("Poster actions").GetComponent<Text>().text);
                 Assert.IsNull(poster.Find("Auto Play"));
                 Assert.False(root.Find("Selection hall/Score history").gameObject.activeInHierarchy);
                 Assert.False(root.Find("Selection hall/Performance settings").gameObject.activeInHierarchy);
                 Assert.AreEqual("Tutorial", root.GetComponent<AudioSource>().clip.name);
-                Tick(true);
+                var start = head.position;
+                Assert.True(Tick(true), "Confirming the poster must start the countdown on this frame.");
                 Assert.False(room.InLobby);
                 Assert.False(poster.gameObject.activeInHierarchy);
+                Assert.False(beacon.gameObject.activeInHierarchy);
                 Assert.IsNull(root.GetComponent<AudioSource>().clip);
-                Assert.AreEqual("新手教程", head.Find("Room instructions/Heading").GetComponent<Text>().text);
-                var tutorial = (RhythmTutorial)room.GetType().GetField("tutorial", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(room);
-                Assert.That(RhythmRoomArea.Extend(Vector3.zero, Vector3.forward * 2, new Vector3(2, 0, 2), out var area), Is.EqualTo(RhythmRoomArea.Check.Valid));
-                var start = area.ToWorld(tutorial.Anchor, 1.65f);
-                head.rotation = area.Rotation * tutorial.Facing;
-                var inward = tutorial.Anchor.x > area.Area.center.x ? Vector2.left : Vector2.right;
-                head.position = area.ToWorld(tutorial.Anchor + inward * (RhythmRoomArea.StartRadius + .1f), 1.65f);
-                Assert.True(area.ContainsLocal(area.ToRoom(head.position)));
-                Assert.False(Tick(true), "Outside the start circle");
-                Assert.False(game.TutorialPlaying);
-                head.position = start;
-                Assert.True(Tick(true));
+                Assert.False(head.Find("Room instructions").gameObject.activeSelf);
+                Assert.IsNull(root.Find("Tutorial start"));
+                Assert.IsNull(root.Find("Tutorial facing"));
+                Assert.AreEqual(SessionState.Playing, game.State);
                 Assert.True(game.TutorialPlaying);
                 Assert.AreEqual(1.25, game.NoteApproachSeconds, .0001);
                 Assert.That(game.SongSeconds, Is.LessThan(0));
                 var stage = game.transform.Find("Freeman Playfield (Runtime)");
+                var chartStart = game.Map.TrailPosition(game.Map.StartBeat, game.Judge.Stride);
+                Assert.Less(RhythmRoomArea.Horizontal(stage.TransformPoint(chartStart) - start).magnitude, .0001f);
+                var heading = Quaternion.Euler(0, (float)game.Map.TrailAt(game.Map.StartBeat).Heading, 0);
+                Assert.Greater(Vector3.Dot(stage.rotation * heading * Vector3.forward, poster.forward), .9999f);
                 var demo = stage.Find("Tutorial demonstration");
                 var captions = demo.Find("Tutorial captions");
                 var guide = stage.Find("Movement guide");

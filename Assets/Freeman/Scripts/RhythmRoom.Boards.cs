@@ -320,9 +320,8 @@ namespace Freeman
             {
                 if (focused.IsTutorial)
                 {
-                    focused.Actions.text = "A  进入教程";
-                    if (confirm) EnterTutorial();
-                    return false;
+                    focused.Actions.text = focused.Fits ? "A  开始" : "场地不足，请调整步长或重新标定";
+                    return confirm && focused.Fits && EnterTutorial(focused);
                 }
                 if (confirm)
                 {

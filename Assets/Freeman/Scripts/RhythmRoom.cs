@@ -140,8 +140,7 @@ namespace Freeman
                 Music = lesson.Music;
                 Charts = new[] { new Chart("tutorial", "4", lesson.Map) };
                 PosterDifficulties = new[] { new PosterDifficulty("入门", "4", 0, 0) };
-                // This is an entrance only. Place() fits the actual route and facing on confirmation.
-                Facing = Quaternion.identity;
+                Facing = Quaternion.Euler(0, -90, 0) * lesson.Facing;
             }
 
             public Song(Chapter chapter, string id, string key, params (string file, string level)[] charts)
@@ -1105,8 +1104,8 @@ namespace Freeman
                 var offset = RhythmRoomArea.Horizontal(song.Facing * Vector3.forward) * RhythmRoomArea.PosterDistance;
                 if (song.IsTutorial)
                 {
-                    float radius = RhythmRoomArea.StartRadius;
-                    song.Footprint = new Rect(-radius * Vector2.one, 2 * radius * Vector2.one);
+                    tutorialStride = tutorial.FitPoster(area, offset, PreferredTutorialStride, Metres(reachStep),
+                        game.countdownSeconds, out song.Footprint);
                 }
                 else
                 {
