@@ -683,7 +683,7 @@ namespace Freeman.Tests
             var ghostGlass=echoPart.GetComponent<MeshRenderer>().sharedMaterial;
             Assert.AreEqual(0,ghostGlass.GetFloat("_DepthWrite"));
             float opacity=ghostGlass.GetVector("_Light").x;
-            Assert.That(opacity,Is.GreaterThan(0f).And.LessThan(.15f));
+            Assert.AreEqual(.12f,opacity,.0001f);
             stage.AnimateResults(contact+.055);
             Assert.IsTrue(impact.gameObject.activeSelf);
             Assert.AreEqual(GyroMotion.Rest.y,gyro.localPosition.y,.001f);
@@ -698,6 +698,8 @@ namespace Freeman.Tests
             Assert.AreEqual(cameraRotation,head.rotation);
             CollectionAssert.AreEqual(restingScore,Vertices(results));
             var firstHit=results.localPosition;
+            stage.AnimateResults(contact+.14);
+            Assert.AreEqual(opacity*.5f,ghostGlass.GetVector("_Light").x,.0001f);
             stage.AnimateResults(contact+.17);
             Assert.Greater(results.localPosition.y,centre.y);
             Assert.True(echo.gameObject.activeSelf);
@@ -707,8 +709,13 @@ namespace Freeman.Tests
             var arrival=Vertices(results);
             Assert.Greater(Vector3.Distance(arrival[0],restingScore[0]),5);
             Assert.AreEqual(restingScore.Last(),arrival.Last(),"Wave has not reached the percent sign");
-            stage.AnimateResults(contact+.43);
+            // The left echo lasts through frame 114 and clears before frame 115.
+            stage.AnimateResults(contact+16/60.0);
+            Assert.True(echo.gameObject.activeSelf);
+            Assert.That(ghostGlass.GetVector("_Light").x,Is.GreaterThan(0f).And.LessThan(.002f));
+            stage.AnimateResults(contact+17/60.0);
             Assert.IsFalse(echo.gameObject.activeSelf);
+            stage.AnimateResults(contact+.43);
             var separated=Vertices(results);
             Assert.Greater(Vector3.Distance(separated.Last(),restingScore.Last()),5);
             Assert.Greater(Vector3.Distance(separated[0]-restingScore[0],separated[4]-restingScore[4]),5);

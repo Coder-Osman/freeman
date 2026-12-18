@@ -11,7 +11,7 @@ namespace Freeman
         readonly Transform pivot, cradle, inner, flywheel;
         readonly Transform wave, contact, echo;
         readonly Material echoBlue, echoGold;
-        const float EchoOffset=6, EchoSeconds=.19f, EchoAlpha=.075f;
+        const float EchoOffset=6, EchoSeconds=.28f, EchoAlpha=.12f;
         readonly Renderer reflection;
         readonly MaterialPropertyBlock footprint = new MaterialPropertyBlock();
         readonly Material blue, gold, pulse, radiance;
