@@ -22,9 +22,9 @@ namespace Freeman.Tests
             Assert.That(map.ApproachSeconds, Is.EqualTo(1.25));
             Assert.That(map.EndBeat, Is.EqualTo(511.5));
             Assert.That(tutorial.Music.length, Is.EqualTo(179.593).Within(.08));
-            Assert.That(map.Notes.Length, Is.EqualTo(112));
+            Assert.That(map.Notes.Length, Is.EqualTo(121));
             Assert.That(map.Notes.Count(n => n.Hold.Length > 1 && n.Swing.HasValue), Is.EqualTo(6));
-            CollectionAssert.AreEqual(new[] { 0, 10, 6, 4, 4 },
+            CollectionAssert.AreEqual(new[] { 0, 11, 6, 4, 4 },
                 RhythmTutorial.Lessons.Select(l => map.Notes.Count(l.Includes)));
             foreach (var lesson in RhythmTutorial.Lessons.Skip(1))
             {
@@ -235,15 +235,15 @@ namespace Freeman.Tests
                 At(512);
                 Assert.AreEqual(SessionState.Playing, game.State);
                 At(515);
-                Assert.That(game.Judge.Misses, Is.EqualTo(112));
+                Assert.That(game.Judge.Misses, Is.EqualTo(121));
                 Assert.That(game.State, Is.EqualTo(SessionState.Finished));
                 Assert.That(game.SongSeconds, Is.LessThan(game.music.length - 20));
                 var results = head.Find("Freeman Results");
                 Assert.True(results.gameObject.activeInHierarchy);
                 Assert.That(results.Find("Result heading").GetComponent<Text>().text, Is.EqualTo("新手教程完成"));
                 Assert.That(results.Find("Result actions").GetComponent<Text>().text, Does.Not.Contain("重试"));
-                Assert.That(results.Find("TAP miss").GetComponent<Text>().text, Is.EqualTo("50"));
-                Assert.That(results.Find("FLICK miss").GetComponent<Text>().text, Is.EqualTo("28"));
+                Assert.That(results.Find("TAP miss").GetComponent<Text>().text, Is.EqualTo("58"));
+                Assert.That(results.Find("FLICK miss").GetComponent<Text>().text, Is.EqualTo("29"));
                 Assert.That(results.Find("HOLD miss").GetComponent<Text>().text, Is.EqualTo("34"));
                 Tick(b: true);
                 Assert.True(room.InLobby);
