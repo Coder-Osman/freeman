@@ -532,7 +532,16 @@ namespace Freeman
 
         void ReturnHome()
         {
-            if (locked) anchored = false;
+            if (locked)
+            {
+                // Present the menu on the very frame that hides the lobby.
+                anchored = false;
+                if (headTracked && lobby.activeSelf && !originChanged)
+                {
+                    AnchorEntry(area.Origin.y);
+                    home.SetTracking(true, confirmedArea.HasValue);
+                }
+            }
             atHome = true;
             stickReleased = false;
             if (originChanged) anchored = false;

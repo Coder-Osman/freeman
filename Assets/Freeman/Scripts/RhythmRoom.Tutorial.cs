@@ -136,7 +136,6 @@ namespace Freeman
             ClearTutorial();
             panel.gameObject.SetActive(false);
             RestorePosters();
-            exitArmed = false;
         }
 
         void ClearTutorial()

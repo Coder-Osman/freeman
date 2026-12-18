@@ -205,12 +205,20 @@ namespace Freeman
         {
             panel.gameObject.SetActive(false);
             if (pause) { ResetCalibration(); return false; }
+            if (!lobby.activeSelf) exit.Reset(game.head.position);
             lobby.SetActive(true);
+            pointer.enabled = false;
+            targetDot.gameObject.SetActive(false);
             outline.enabled = true;
             posters.SetActive(true);
             var direction = ReadStick(stick);
             double now = Time.unscaledTimeAsDouble;
             UpdateLobbyBeacons(Time.unscaledDeltaTime);
+            if (exit.ApproachDoor(game.head.position))
+            {
+                ReturnHome();
+                return false;
+            }
             if (settingsSong != centeredSong)
             {
                 notice = null;
@@ -235,11 +243,6 @@ namespace Freeman
             focus = LookAtBoards(now);
             editing = focus == BoardFocus.Settings;
             focused = focus == BoardFocus.Poster ? centeredSong : null;
-            if (CheckExit(left, right))
-            {
-                ReturnHome();
-                return false;
-            }
             bool openTutorial = CheckWallCard(tutorialPoster.Rect, left, right, out bool overTutorial);
             tutorialPoster.Hover(overTutorial);
             if (openTutorial)
