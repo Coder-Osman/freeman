@@ -52,7 +52,8 @@ namespace Freeman
                 indices[i + 5] = v + 3;
             }
             mesh.SetIndices(indices, MeshTopology.Triangles, 0, false);
-            mesh.bounds = new Bounds(new Vector3(0, 500, 0), new Vector3(3000, 1400, 500));
+            // Include the outer tips of the tangent planes during the overhead approach.
+            mesh.bounds = new Bounds(new Vector3(0, 600, -200), new Vector3(3000, 1400, 800));
             GetComponent<MeshFilter>().sharedMesh = mesh;
             material = new Material(Resources.Load<Shader>("Freeman/Entrance")) { mainTexture = atlas };
             display = GetComponent<MeshRenderer>();

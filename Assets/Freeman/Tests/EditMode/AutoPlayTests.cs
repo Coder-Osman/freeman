@@ -521,6 +521,24 @@ namespace Freeman.Tests
                 return points;
             }
             var settled = DrawnVertices();
+            // Front quads carry the six glyph IDs (E is used twice). Check both
+            // the arc and its inward normals, independent of the menu's world yaw.
+            var data = new System.Collections.Generic.List<Vector4>();
+            mesh.GetUVs(0, data);
+            int faces = 0;
+            for (int i = 0; i < settled.Length; i += 4)
+            {
+                if (Mathf.RoundToInt(data[mesh.GetSubMesh(0).firstVertex + i].z * 255) > 5) continue;
+                var centre = (settled[i] + settled[i+1] + settled[i+2] + settled[i+3]) / 4;
+                var toPlayer = game.head.position - title.transform.TransformPoint(centre);
+                var normal = title.transform.TransformDirection(
+                    Vector3.Cross(settled[i+1] - settled[i], settled[i+3] - settled[i]));
+                toPlayer.y = normal.y = 0;
+                Assert.That(toPlayer.magnitude, Is.EqualTo(1.65f).Within(.003f));
+                Assert.Less(Vector3.Angle(normal, toPlayer), 1f, "Letter faces away from the player.");
+                faces++;
+            }
+            Assert.AreEqual(7, faces);
             title.ShowPose(60);
             Tick();
             Assert.IsTrue(visual.enabled, "A visible menu must not restart on each tick.");
@@ -533,6 +551,46 @@ namespace Freeman.Tests
             Assert.IsTrue(home.gameObject.activeInHierarchy);
             Assert.IsFalse(visual.enabled, "Re-entering should replay from the first frame.");
             Assert.AreSame(mesh, title.GetComponent<MeshFilter>().sharedMesh);
+            Object.Destroy(game.gameObject);
+            yield return null;
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator CompactMenuKeysKeepAStableRayTargetDuringFocusChanges()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var game = RhythmRoomTests.CreateRoomGame();
+            const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+            var room = (RhythmRoom)typeof(RhythmGame).GetField("room", fields).GetValue(game);
+            room.Update(false, false, false, Vector2.zero);
+            var input = (StartMenu)typeof(RhythmRoom).GetField("home", fields).GetValue(room);
+            var menu = game.transform.Find("Freeman Room (Runtime)/Entry space/Start menu");
+            var start = (RectTransform)menu.Find("Start");
+            var workshop = (RectTransform)menu.Find("Workshop");
+            Assert.That(start.rect.width, Is.LessThan(menu.GetComponent<RectTransform>().rect.width * .5f));
+            Assert.AreEqual(start.rect.size, workshop.rect.size);
+            float resting = workshop.localScale.x;
+            Assert.Less(resting, start.localScale.x);
+            input.Read(Vector2Int.down, false, default, default, .08f);
+            Assert.That(workshop.localScale.x, Is.InRange(resting + .001f, .999f));
+            input.Read(Vector2Int.up, false, default, default, .08f);
+            Assert.AreEqual(resting, workshop.localScale.x);
+
+            int Point(RectTransform key, float offset)
+            {
+                var target = menu.TransformPoint(key.anchoredPosition + Vector2.right * offset);
+                var origin = game.head.position;
+                return input.Read(Vector2Int.zero, false, default,
+                    new MenuRay(new Ray(origin, target - origin), true), .02f);
+            }
+            Assert.AreEqual(-1, Point(workshop, 250), "The old long tail must not respond.");
+            Assert.AreEqual(StartMenu.Workshop, Point(workshop, workshop.rect.xMax - 4));
+            Assert.AreEqual(StartMenu.Start, Point(start, -126));
+            input.SetTracking(true, true);
+            Assert.AreEqual("选择章节", menu.Find("Start label").GetComponent<Text>().text);
+            Assert.AreEqual(StartMenu.Start, Point(start, 0));
             Object.Destroy(game.gameObject);
             yield return null;
             yield return new ExitPlayMode();

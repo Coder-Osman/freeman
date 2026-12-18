@@ -5,13 +5,13 @@ import { railState, cueTime, distance, contourOffsets } from './rail.mjs';
 // Letter, hit, flick bearing, x, y, height, yaw, pitch, roll, release, rail gap.
 // prettier-ignore
 const sequence = [
-  ['F', 60, null, 194, 531, 279, 10, -4, -6, 0.85, 1],
-  ['R', 75, null, 439, 437, 248, 7, 2, 3, 0.83, 1],
-  ['E', 90, null, 685, 489, 238, 5, -4, 3, 0.885, 0.89],
-  ['E', 90, null, 926, 395, 250, -4, 2, -3, 0.655, 0.89],
-  ['M', 135, 180, 1189, 464, 249, -9, -4, 2, 0.81, 0.81],
-  ['A', 150, 0, 1458, 530, 234, -8, 3, -4, 0.795, 0.84],
-  ['N', 165, 135, 1736, 454, 279, -10, 2, 3, 0.93, 1],
+  ['F', 60, null, 154, 403, 279, 0, -4,  6, 0.85,  1],
+  ['R', 75, null, 433, 453, 248, 0,  2, -2, 0.83,  1],
+  ['E', 90, null, 686, 493, 238, 0, -4,  4, 0.885, 0.89],
+  ['E', 90, null, 931, 530, 250, 0,  2, -2, 0.655, 0.89],
+  ['M', 135, 180, 1200, 489, 249, 0, 0,  2, 0.81, 0.81],
+  ['A', 150, 0,   1478, 446, 234, 0, 0, -4, 0.795, 0.84],
+  ['N', 165, 135, 1768, 393, 279, 0, 0, -5, 0.93, 1],
 ].map(([letter, frame, swing, x, y, h, yaw, pitch, roll, releaseSide, railGap]) =>
   ({letter,frame,swing,x,y,h,yaw,pitch,roll,releaseSide,railGap}));
 const clock = { fps: 60, bpm: 120, restBeats: 0.5, drop: 183, impact: 225, hero: 291 };

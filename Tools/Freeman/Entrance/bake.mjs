@@ -37,14 +37,23 @@ for (let id = 0; id < 6; ++id) {
       );
     }
 }
-// Keep the original centre-eye layout and motion, but fit depth to the
-// 1.65 metre menu distance so no flying letter can get close to the head.
+// The menu is 1.65 m in front of the player and 14 cm below the eye.
+// Use one tangent plane per letter. The strip curves around the initial
+// head position, while each glyph, its rail and the released chips stay flat.
 const eye = 1.65 / 0.00155,
   eyeY = 0.14 / 0.00155;
-function menuPoint([sx, sy], depth, setback) {
-  const z = Math.min(130, Math.max(-165, (depth - 660) * 0.34)),
-    p = 1 + z / eye;
-  return [(sx - 960) * 0.451 * p, eyeY + (227 + (500 - sy) * 0.426 - eyeY) * p, z + setback];
+const anchors = stageAt(hero).map((n) => {
+  const theta = Math.atan2((n.x - 960) * 0.451, eye);
+  return { sin: Math.sin(theta), cos: Math.cos(theta), depth: n.Z };
+});
+function menuPoint([sx, sy], depth, anchor) {
+  const x = (sx - 960) * 0.451,
+    y = 227 + (500 - sy) * 0.426 - eyeY;
+  const radius = eye + Math.min(130, Math.max(-165, (depth - anchor.depth) * 0.34));
+  // Intersect the eye ray with the tangent plane. Keep the same aim
+  // through a flick instead of rotating its plane as the letter moves.
+  const p = radius / (x * anchor.sin + eye * anchor.cos);
+  return [x * p, eyeY + y * p, eye * (p - 1)];
 }
 const uv = [
   [0, 0],
@@ -68,11 +77,12 @@ function quad(points, rgb, a, kind, extra = 0) {
 }
 function letter(n) {
   const isN = n.letter === 'N';
-  const setback = isN ? 0.02 / 0.00155 : 0;
+  const anchor = anchors[n.i];
   // Scale the complete note about its moving centre, keeping the flick and drop paths.
-  const centre = isN && menuPoint([n.x, n.y], n.Z, setback);
-  const menu = (xy, depth) => {
-    const p = menuPoint(xy, depth, setback);
+  const centre = isN && menuPoint([n.x, n.y], n.Z, anchor);
+  const menu = ([x, y], depth) => {
+    // Compensate for the wider projected strokes near the two ends.
+    const p = menuPoint([n.x + (x - n.x) * anchor.cos, y], depth, anchor);
     if (!isN) return p;
     return p.map((v, i) => centre[i] + (v - centre[i]) * 0.95);
   };

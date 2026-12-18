@@ -30,10 +30,10 @@ const bounded = (x, limit) => x / Math.hypot(1, x / limit);
 // Each row gives the clearances on the left and right and vertical stretch.
 const room = {
   F: [28, 5.55, 0.5],
-  R: [6.05, 12.15, 0.31],
-  E: [7.25, 7.25, 0.51],
-  M: [12.0, 13.75, 0.68],
-  A: [11.2, 13.1, 0.32],
+  R: [6.05, 6.2, 0.31],
+  E: [5.2, 5.2, 0.51],
+  M: [10.0, 10.0, 0.68],
+  A: [10.0, 10.5, 0.32],
   N: [5.5, 28, 0.6],
 };
 export function contourOffsets(letter, g) {

@@ -36,29 +36,32 @@ Shader "Freeman/Entrance Key"
                 Varyings o;
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 o.pos = TransformObjectToHClip(v.vertex);
-                o.p = (v.uv - .5) * float2(640,124);
+                o.p = (v.uv - .5) * float2(408,124);
                 o.color = v.color;
                 return o;
             }
 
             float ink(float d, float aa) { return 1 - smoothstep(-aa,aa,d); }
 
-            // A round leading edge follows the note. The other end is a cut prism.
-            float plate(float2 p)
+            // The blade and its two trailing fins share a sloped cut.
+            float blade(float2 p)
             {
-                float x = p.x - .46 * p.y;
-                float endCut = max((x - 278) * .91, (p.x + p.y - 327) * .707);
-                return max(length(float2(min(0.,p.x+248),p.y))-49, endCut);
+                float x = p.x - p.y*.46;
+                float ends = max((x-142.)*.91, (-p.x-132.));
+                float cuts = max(p.x+p.y-192., -p.x+p.y-158.)*.7071;
+                return max(max(abs(p.y)-40.,ends),cuts)-3.;
             }
 
-            float symbol(float2 p, bool draw)
+            float glyph(float2 p, bool workshop)
             {
-                if (!draw) return max(-p.x - 10, dot(float2(p.x,abs(p.y)), float2(.5,.866))-9)-1;
-                // Pencil with a separate cap, bevel and point.
+                if (!workshop)
+                    return max(-p.x-10., dot(float2(p.x,abs(p.y)), float2(.50,.866))-9.5)-1.3;
+
+                // Split the cap, shaft and nib of the workshop stylus.
                 float2 q = float2(p.x+p.y,p.y-p.x)*.7071;
-                float shaft = max(abs(q.y)-6, max(-13-q.x,q.x-11));
-                float cap = length(max(abs(q-float2(17,0))-float2(1.5,4),0))-2;
-                float nib = max(q.x+14.7, abs(q.y)-.68*(q.x+23.7));
+                float shaft = max(abs(q.y)-5.4, abs(q.x)-10.5);
+                float cap = length(max(abs(q-float2(16.5,0))-float2(1.5,3.4),0))-2.;
+                float nib = max(q.x+13., abs(q.y)-.62*(q.x+22.));
                 return min(shaft,min(cap,nib));
             }
 
@@ -66,71 +69,81 @@ Shader "Freeman/Entrance Key"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float2 p = i.p;
-                float aa = max(.35,.58*fwidth(p.x));
-                bool draw = i.color.r > i.color.b;
-                half selected = saturate((i.color.a-.6)*2.5);
-                half3 hue = i.color.rgb;
+                float aa = max(.38, .58*fwidth(p.x));
+                bool workshop = i.color.r > i.color.b;
+                half focused = step(.8, i.color.a);
+                half power = max(i.color.r,i.color.b);
                 #if !defined(UNITY_COLORSPACE_GAMMA)
-                    hue = LinearToSRGB(hue);
+                    power = LinearToSRGB(power.xxx).r;
                 #endif
-                half3 frost = lerp(hue,1,.78);
-                float d = plate(p);
+                half selected = saturate((power-.51)/.49);
+                half3 hue = workshop ? half3(1,.095,.40) : half3(.025,.46,1);
+                half3 light = workshop ? half3(1,.42,.72) : half3(.10,.90,1);
+                half3 frost = lerp(light,1,.74);
+
+                float x = p.x - .46*p.y;
+                float d = blade(p);
                 float face = ink(d,aa);
-                float bevel = ink(plate(p+float2(1,4)),aa);
-                float x = p.x-.46*p.y;
-                float h = saturate(p.y/98+.5);
-                float2 note = p + float2(248,0);
-                float r = length(note);
-                float nearNote = saturate(1-r/162);
-                float intensity = .45+.55*selected;
+                float base = ink(blade(p+float2(0,4)),aa);
+                float h = saturate(p.y/86.+.5);
+                float edge = abs(d);
+                float nearEnd = smoothstep(52.,160.,x);
+                float nearGem = 1.-smoothstep(-123.,-28.,p.x);
+                // Deep ink under the lettering, transparent ice at both ends.
+                half3 body = lerp(half3(.018,.027,.080),half3(.042,.075,.156),h);
+                body += hue * power * (.09 + .20*h*h + .5*nearGem + .17*nearEnd);
+                body += light * power * (.05*ink(17.+p.x*.095-p.y,aa) + .08*nearEnd*h);
+                body += hue * power * (.20*ink(107.-x,aa)+.28*ink(127.-x,aa));
+                body += hue * power * (.64*exp2(-.20*edge) + .20*ink(abs(d+6.)-.55,aa));
+                float hot = saturate(.22+.47*h+.46*nearEnd+.32*nearGem);
+                half3 rim = lerp(hue,frost,hot*selected+.14);
+                body = lerp(body, rim * (.71+.29*selected), ink(abs(d+1.)-1.15,aa));
+                float cut = max(ink(abs(x+44.)-34.,aa)*step(0.,p.y),ink(abs(x-68.)-35.,aa)*step(p.y,0.));
+                body += frost * cut * ink(abs(d+1.6)-1.7,aa)*power*.62;
+                half3 rgb = lerp(hue*.34*power*base,body,face);
+                float alpha = max(.95*base,.99*face);
+                rgb += hue * power * (1.-face) * .65 * saturate(exp2(-.32*edge)-.04);
 
-                half3 body = lerp(half3(.032,.044,.106),half3(.07,.093,.18),h);
-                body += hue * (.025 + .19*selected + nearNote*.33*intensity + .09*h*h);
-                // Broad facets, kept clear of the title text.
-                float facet = smoothstep(65.,220.,x)*.10 + step(172.,x)*.08 + step(211.,x)*.12;
-                body += hue * intensity * facet;
-                body += frost * (.04 + .035*selected) * saturate((p.y - 12 - p.x*.067)*.8);
-                float rim = ink(abs(d+1)-.95,aa);
-                float insetRim = ink(abs(d+5.4)-.46,aa);
-                float sheen = saturate(.36+.48*h+.34*nearNote);
-                body += hue * exp2(-.20*abs(d)) * intensity * .63;
-                body += hue * insetRim * (.12+.31*selected);
-                body = lerp(body,lerp(hue,frost,sheen*selected),rim*intensity);
-                // A narrow luminous lip on the two opposing bevels.
-                float strip = max(ink(abs(x+118)-71,aa)*step(0.,p.y), ink(abs(x-178)-50,aa)*step(p.y,0.));
-                body += frost * strip * ink(abs(d+2)-1.6,aa)*(.18+.68*selected);
+                // Free-standing, cut-glass tail. Leave a real gap between the fins.
+                float f1 = max(abs(x-155.)-3.8,abs(p.y-1.)-35.);
+                float f2 = max(abs(x-167.)-2.,abs(p.y-4.)-24.);
+                float fins = ink(min(f1,f2),aa);
+                rgb += hue*focused*.38*exp2(-.38*abs(f1));
+                half3 fin = lerp(hue,light,h)*(.48+.52*focused)*(.70+.46*step(x,161.));
+                fin += frost * ink(abs(f1)-.65,aa)*(.18+.32*focused)*h;
+                rgb = lerp(rgb,fin,fins);
+                alpha = max(alpha,fins);
 
-                // The action glyph sits on a smaller, recessed note.
-                if (r<56)
+                // Faceted rhombus with an independently lit, recessed action glyph.
+                float2 q = p + float2(126.,0.);
+                if (abs(q.x)<78.)
                 {
-                    float ring = ink(abs(r-37)-1.35,aa);
-                    float arc = ink(abs(r-42)-1.25,aa)*smoothstep(20.,22.,abs(note.y+.39*note.x));
-                    float bloom = exp2(-.30*abs(r-36));
-                    half3 disc = half3(.022,.034,.10)+hue*(.19+.18*selected+.08*h+.53*bloom);
-                    disc += hue*.17*smoothstep(1.,14.,-note.y-.36*note.x);
-                    body = lerp(body,disc,ink(r-38,aa));
-                    body += hue*(bloom*.38 + arc*.7) + frost*ring*intensity;
-                    float mark = symbol(note,draw);
-                    body += hue * .45*exp2(-.37*abs(mark));
-                    body = lerp(body,lerp(frost,1,selected),ink(mark,aa));
+                    float2 local = float2(q.x-.12*q.y,q.y);
+                    float2 a = abs(local);
+                    float gem = max((a.x+.99*a.y-55.)*.71,max(a.x-50.,a.y-50.))-1.6;
+                    float fill = ink(gem,aa);
+                    float outer = ink(gem-3.,aa);
+                    float seam = ink(abs(gem+8.5)-.5,aa);
+                    float top = ink(-local.y,aa);
+                    float facet = ink(a.x-a.y,aa);
+                    float shine = saturate(.48+q.y*.008-q.x*.006);
+                    half3 glass = half3(.023,.032,.103) + hue*power*(.09 + .34*shine);
+                    glass += hue*power*(.47*exp2(-abs(gem+8.)*.16)+.29*seam);
+                    glass += light*power*(.10*ink(local.y*.82+local.x-4.,aa)+.09*facet*top);
+                    // Alternating polished faces and a dark groove just inside the rim.
+                    float bevelLight = saturate(.14+.36*top+.25*facet+.22*shine);
+                    half3 bevel = lerp(hue,light,bevelLight);
+                    bevel *= .41 + .58*smoothstep(-6.,-2.,gem);
+                    bevel += frost*.28*ink(22.-a.x,aa)*step(0.,local.x*local.y);
+                    glass = lerp(glass,bevel*power,ink(-gem-6.5,aa));
+                    glass = lerp(glass,lerp(light,frost,.26+.72*shine)*(.73+.27*selected),ink(abs(gem+1.)-1.1,aa));
+                    float mark = glyph(q*1.04,workshop);
+                    glass += light * .52 * power * exp2(-.46*abs(mark));
+                    glass = lerp(glass,lerp(frost,1,.65+.35*selected),ink(mark,aa));
+                    rgb = lerp(lerp(rgb, half3(.018,.032,.075),outer), glass,fill);
+                    rgb += hue * power * (1.-fill)*.72*saturate(exp2(-.36*abs(gem))-.05);
+                    alpha = max(alpha,outer);
                 }
-
-                // A short waveform, then a pair of beveled arrowheads.
-                float k = floor((p.x-11)/6);
-                float wave = .5+.5*sin(1.68*k+(draw ? 2. : 0.))*cos(.41*k+.5);
-                float envelope = saturate(1-abs(p.x-102)/100);
-                float amplitude = 1.1+envelope*wave*wave*29;
-                float bar = max(abs(p.x-14-k*6)-1.35,abs(p.y)-amplitude);
-                body += hue*ink(bar,aa)*envelope*(.36+.39*selected);
-                float lead = p.x+.80*abs(p.y);
-                float right = max(abs(lead-251)-4.8,abs(p.y)-14);
-                float left = max(abs(lead-236)-4.8,abs(p.y)-14);
-                body = lerp(body, frost, ink(left,aa)*(.18+.38*selected));
-                body = lerp(body, lerp(hue,1,.86),ink(right,aa)*(.72+.28*selected));
-
-                half3 rgb = lerp(hue*bevel*.26,body,face);
-                float alpha = max(bevel*.9,face*.99);
-                rgb += hue * intensity * .72 * (1-face)*saturate(exp2(-.35*abs(d))-.04);
                 #if !defined(UNITY_COLORSPACE_GAMMA)
                     rgb = SRGBToLinear(saturate(rgb));
                 #endif

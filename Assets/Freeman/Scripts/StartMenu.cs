@@ -47,14 +47,14 @@ namespace Freeman
         }
 
         protected abstract int Navigate(Vector2Int step);
-        protected abstract void Highlight();
+        protected abstract void Highlight(float delta);
 
         public void Show()
         {
             if (root.gameObject.activeSelf) return;
             root.gameObject.SetActive(true);
             cursor.transform.SetAsLastSibling();
-            Highlight();
+            Highlight(float.PositiveInfinity);
         }
 
         public void Hide()
@@ -86,11 +86,10 @@ namespace Freeman
             return -1;
         }
 
-        public int Read(Vector2Int step, bool confirm, MenuRay left, MenuRay right)
+        public int Read(Vector2Int step, bool confirm, MenuRay left, MenuRay right, float? delta = null)
         {
             Vector2 a = Project(left), b = Project(right);
             int first = Target(a), second = Target(b);
-            int old = focus;
             bool pressed = false;
             if (step != Vector2Int.zero)
             {
@@ -111,7 +110,7 @@ namespace Freeman
                 int target = activeHand == 0 ? first : activeHand == 1 ? second : -1;
                 if (target >= 0) focus = target;
             }
-            if (old != focus) Highlight();
+            Highlight(delta ?? Time.unscaledDeltaTime);
             var point = activeHand == 0 ? a : b;
             beam.enabled = cursor.enabled = activeHand >= 0 && root.rect.Contains(point);
             if (beam.enabled)
@@ -131,6 +130,8 @@ namespace Freeman
         readonly Text[] captions = new Text[2];
         readonly Material plate = Resources.Load<Material>("Freeman/EntranceKey");
         readonly Text trackingWarning;
+        float selection;
+        int lastFocus = -1;
 
         public StartMenu(RectTransform root, Font font, Material material) : base(root, font, material)
         {
@@ -148,14 +149,14 @@ namespace Freeman
 
         void Add(int index, string id, string title, string caption)
         {
-            int y = 20 - index * 132;
-            var key = Button(id, 0, y, 640, 124);
+            int y = 24 - index * 128;
+            var key = Button(id, 0, y, 408, 124);
             key.sprite = null;
             key.type = Image.Type.Simple;
             key.material = plate;
-            labels[index] = Label(id + " label", title, -169, y + 11, 194, 37, Ink);
+            labels[index] = Label(id + " label", title, -88, y + 11, 200, 36, Ink, true);
             labels[index].fontStyle = FontStyle.BoldAndItalic;
-            captions[index] = Label(id + " caption", caption, -171, y - 23, 190, 14, Ink);
+            captions[index] = Label(id + " caption", caption, -90, y - 22, 200, 14, Ink, true);
             captions[index].fontStyle = FontStyle.Bold;
         }
 
@@ -167,17 +168,29 @@ namespace Freeman
         }
 
         protected override int Navigate(Vector2Int step) => (focus + step.x - step.y + buttons.Count) % buttons.Count;
-        protected override void Highlight()
+        protected override void Highlight(float delta)
         {
+            if (lastFocus == focus && selection == focus) return;
+            lastFocus = focus;
+            selection = Mathf.MoveTowards(selection, focus, delta / .16f);
+            float blend = Mathf.SmoothStep(0, 1, selection);
             for (int i = 0; i < buttons.Count; i++)
             {
-                bool on = i == focus;
-                // The plate keeps its note colour. Focus strengthens the rim and face.
-                Color tint = i == Start ? new Color(.10f, .66f, 1) : new Color(1, .23f, .56f);
-                tint.a = on ? 1 : .6f;
-                buttons[i].color = tint;
-                labels[i].color = on ? Color.white : Ink;
-                captions[i].color = Color.Lerp(tint, Color.white, on ? .65f : .47f);
+                float weight = i == Workshop ? blend : 1 - blend;
+                var tint = i == Start ? new Color(.10f, .66f, 1) : new Color(1, .23f, .56f);
+                // The fins confirm focus immediately. Ease the glass and type together.
+                // Target() uses the unscaled rect, so the edge cannot steal focus.
+                var glass = tint * Mathf.Lerp(.51f, 1, weight);
+                glass.a = i == focus ? 1 : .6f;
+                buttons[i].color = glass;
+                labels[i].color = Color.Lerp(new Color(.81f, .85f, .94f), Color.white, weight);
+                captions[i].color = Color.Lerp(tint, Color.white, .44f + .3f * weight);
+                var scale = Vector3.one * Mathf.Lerp(.935f, 1, weight);
+                buttons[i].rectTransform.localScale = scale;
+                labels[i].rectTransform.localScale = captions[i].rectTransform.localScale = scale;
+                float y = buttons[i].rectTransform.anchoredPosition.y;
+                labels[i].rectTransform.anchoredPosition = new Vector2(12*scale.x, y + 11*scale.y);
+                captions[i].rectTransform.anchoredPosition = new Vector2(10*scale.x, y - 22*scale.y);
             }
         }
     }
