@@ -150,7 +150,7 @@ namespace Freeman.Tests
             var room = (RhythmRoom)typeof(RhythmGame).GetField("room", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(game);
             game.head.position = Vector3.up * 1.65f;
             var poster = AutoPlayTests.OpenPoster(game, room);
-            AutoPlayTests.Press(room, game.head, poster, "Master");
+            AutoPlayTests.Toggle(room);
             game.head.LookAt(poster);
             room.Update(true, false, false, default);
             Assert.True(game.AutoPlaying);
@@ -634,7 +634,7 @@ namespace Freeman.Tests
 
             var poster = AutoPlayTests.OpenPoster(game, room);
             Check(.65f);
-            AutoPlayTests.Press(room, game.head, poster, "Master");
+            AutoPlayTests.Toggle(room);
             game.head.LookAt(poster);
             Assert.True(room.Update(true, false, false, default));
             Assert.True(game.AutoPlaying && !game.ThirdPerson);
@@ -1330,6 +1330,9 @@ namespace Freeman.Tests
             Assert.IsTrue(constraint.Find("Selected").GetComponent<Image>().enabled);
             Assert.That(constraint.GetComponent<Outline>().enabled, Is.True);
             Assert.That(freedom.GetComponent<Outline>().enabled, Is.False);
+            Assert.False(poster.Find("Focus frame").gameObject.activeSelf);
+            Tick(stick: Vector2.left); Tick();
+            Assert.True(poster.Find("Focus frame").gameObject.activeSelf);
             var fixedPoster = poster.position;
             var songBeacon = hall.parent.Find("UMIYURI KAITEITAN position beacon");
             var fixedBeacon = songBeacon.position;
@@ -1346,7 +1349,7 @@ namespace Freeman.Tests
             Assert.IsTrue(freedom.GetComponent<Outline>().enabled);
             Assert.That(Shown(), Does.Contain("流速   提前 2000 毫秒"));
             Assert.That(focusFrame.transform.Find("Top").GetComponent<Image>().color, Is.EqualTo(freedom.GetComponent<Image>().color));
-            Assert.That(poster.Find("Poster actions").GetComponent<Text>().text, Is.EqualTo("A  开始"));
+            Assert.That(poster.Find("Poster actions").GetComponent<Text>().text, Is.EqualTo("A  开始        →  Auto Play"));
             Assert.That(poster.position, Is.EqualTo(fixedPoster));
             Assert.That(songBeacon.position, Is.EqualTo(fixedBeacon));
             Assert.That(focusFrame.activeInHierarchy, Is.True);
