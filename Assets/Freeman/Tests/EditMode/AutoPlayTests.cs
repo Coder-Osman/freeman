@@ -556,7 +556,7 @@ namespace Freeman.Tests
                 float u=i/98f;
                 stage.AnimateResults(end+GyroMotion.Contact*u);
                 float height=gyro.localPosition.y, drop=prevY-height;
-                Assert.AreEqual(Mathf.Lerp(entryY,GyroMotion.Rest.y,u*u),height,.001f);
+                Assert.AreEqual(Mathf.Lerp(entryY,GyroMotion.Rest.y,u*u*u),height,.001f);
                 Assert.Greater(drop,prevDrop);
                 prevY=height;
                 prevDrop=drop;

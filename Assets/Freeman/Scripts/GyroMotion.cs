@@ -57,9 +57,9 @@ namespace Freeman
             float phase=.28f+1.17f*elapsed+.26f*Sin(.81f*elapsed);
             float x=drift*.066f*(.8f*Sin(phase)+.2f*Sin(.53f*elapsed));
             float z=-drift*.14f*(.75f*Cos(phase)+.25f*Cos(.72f*elapsed));
-            // One ballistic arc. Height is panel Y, while Z follows the approach in depth.
+            // Cubic drop leaves 7/8 of the height at halfway. Depth follows its own route.
             float u=Clamp01(t/ApproachSeconds);
-            float y=EntryHeight*(1-u*u);
+            float y=EntryHeight*(1-u*u*u);
             var route=Route(t);
             return Rest+new Vector3(-Rest.x*route.x+Diameter*x, Diameter*y,
                 -Distance*(1-1/NearScale)*route.y-Diameter*z);
