@@ -37,6 +37,18 @@ mkdir -p Logs
 
 日常真机测试使用 `Freeman.Editor.SpaceProBuildOnce.BuildDeviceTest` 作为上述命令的 `-executeMethod`。它生成 `Builds/SpacePro/Freeman-Space-Pro-Device-Test.apk`，应用名为 **Freeman Dev**，与原版 Freeman 分开安装。使用同一签名更新时，运行 `pico-cli app install Builds/SpacePro/Freeman-Space-Pro-Device-Test.apk --replace`。安装完成后，可以拔掉数据线，在头显应用库中打开 Freeman Dev。内置歌曲、谱面和封面随 APK 安装。
 
+### Vibe Lab 构建
+
+Vibe Lab 在仓库根目录运行 Gradle。使用 JDK 17、Gradle 8.11.1、Android SDK Platform 36 和 Android SDK Build Tools 36.0.0。将 `ANDROID_HOME` 指向 SDK 目录后执行以下命令。
+
+```sh
+gradle --no-daemon --console=plain assembleRelease --no-parallel --max-workers=2 --no-configuration-cache -x lintVitalRelease
+```
+
+产物为 `launcher/build/outputs/apk/release/launcher-release-unsigned.apk`。应用包名为 `com.freeman.rhythmgame`，版本为 `0.1.0`，仅支持 ARM64。签名由发布环节处理，平台可通过 Gradle 初始化脚本指定版本号。
+
+`launcher` 和 `unityLibrary` 保存从 [Unity 源码 39d1d12](https://github.com/scp020/freeman/tree/39d1d124902e45c066c5c880b6ee6b2c82ff01c7) 导出的发布快照，包含已编译的 IL2CPP 动态库和游戏数据。Gradle 只打包这份快照。修改 Unity 脚本、场景、谱面或插件后，请重新导出 Android 工程、编译 Release 版 IL2CPP 并同步更新快照，再提交到 Vibe Lab。保留根目录 Gradle 配置，避免带入本机 SDK 路径、密钥和构建缓存。
+
 ## 进入游戏
 
 头显首次取得有效位姿后，脚下出现 6 × 6 米的网格，默认背景为「霓虹落日」。城市和落日的朝向以进入主菜单时为准，转头或走动时保持固定。FREEMAN 菜单在初始朝向正前方 1.65 米，中心略低于眼睛。走动、转头或退出子菜单都不会带动它。系统重置追踪原点后会重新定位。网格只用于显示空间位置，不代表 PICO 安全边界。

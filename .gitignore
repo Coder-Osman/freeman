@@ -39,6 +39,12 @@ __pycache__/
 .env
 .env.*
 local.properties
+/.gradle/
+/build/
+/launcher/build/
+/unityLibrary/build/
+/unityLibrary/*.androidlib/build/
+/.vibelab/
 
 # >>> pico-cli managed: do not edit >>>
 /.agents/skills/pico-unity-build/
