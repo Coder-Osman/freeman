@@ -129,7 +129,7 @@ namespace UnityEditor.XR.Interaction.Toolkit.Samples
                 BuildValidator.AddRules(buildTargetGroup, s_BuildValidationRules);
             }
 
-            ShowWindowIfIssuesExist();
+            // ShowWindowIfIssuesExist(); // Keep validation available without opening settings on every script reload.
         }
 
         static void ShowWindowIfIssuesExist()
