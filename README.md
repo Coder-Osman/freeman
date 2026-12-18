@@ -70,7 +70,7 @@ mkdir -p Logs
 
 半透明字幕位于示范小人的右侧，示范期间四面墙上的得分和连击持续显示。教程固定使用原谱的 1250 毫秒提前时间，沿用伸手距离、音符高度、判定容差和振动设置。按 **X** 暂停或恢复，越界或追踪中断后先回到有效区域再恢复。按 **Y** 随时退出教程。准备页、暂停页和结算页也可以按 **B** 返回大厅。结算显示得分、最高连击和三类音符的判定统计，教程成绩不计入排行榜。
 
-教程沿用原谱的 196 BPM 和 466 毫秒首拍偏移。全谱共 112 个音符，包含 50 个 Tap、28 个 Flick 和 34 个 Hold，其中 6 个 Hold 带方向起手。示范在练习前的空拍中播放，不计入判定。移动 Tap 只演示起步和前 6 个音符，最后的综合段由玩家独立完成。
+教程沿用原谱的 196 BPM 和 466 毫秒首拍偏移。全谱共 121 个音符，包含 58 个 Tap、29 个 Flick 和 34 个 Hold，其中 6 个 Hold 带方向起手。第 88、92 拍各有一组双押 Tap。示范在练习前的空拍中播放，不计入判定。移动 Tap 只演示起步和前 6 个音符，最后的综合段由玩家独立完成。
 
 ### 验证标定透视
 
@@ -171,7 +171,7 @@ Hold 必须先击中起手音符。Tap 起手使用普通 Tap 的速度、预测
 
 ## 素材来源
 
-《新手教程》使用 happy30 的《You spin my world》和叶帅编排的 [TUTORIAL 谱面](https://github.com/fnHoj/freeman/tree/f05a032a4b9b4916a5ff2d729f88f6a7b1860d3e/beatmaps/YouSpinMyWorld)。
+《新手教程》使用 happy30 的《You spin my world》和叶帅编排的 [TUTORIAL 谱面](https://github.com/fnHoj/freeman/blob/f7f45ec7476eac3736ee8c7ddbee4aac5b3a198e/beatmaps/YouSpinMyWorld/tutorial.json)。
 
 选曲大厅的五首歌曲、封面及六张谱面来自 [fnHoj/freeman 的 f05a032](https://github.com/fnHoj/freeman/tree/f05a032a4b9b4916a5ff2d729f88f6a7b1860d3e/beatmaps)。《WARNING×WARNING×WARNING》仅收录 VER4，歌曲索引也仅列出该版本。
 
