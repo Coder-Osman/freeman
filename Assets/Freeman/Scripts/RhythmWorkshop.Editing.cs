@@ -6,6 +6,7 @@ namespace Freeman
 {
     internal sealed partial class RhythmWorkshop
     {
+        readonly LineRenderer pendingLine;
         readonly Vector3[] samples = new Vector3[6];
         int sampleCount, sampleIndex, stepDirection;
         double nextStep;
@@ -107,6 +108,24 @@ namespace Freeman
             }
             if (flick) facing *= Quaternion.AngleAxis(-stickSwing.GetValueOrDefault(), Vector3.forward);
             placementCursor.transform.SetLocalPositionAndRotation(position, facing);
+        }
+
+        void ShowPendingPath(Vector3 end)
+        {
+            double stamp = PlacementTime;
+            if (stamp <= pendingHold.time) return;
+            var a = pendingHold.angles;
+            var b = Track.Angles(stamp, end);
+            pendingLine.enabled = true;
+            const int steps = 24;
+            pendingLine.positionCount = steps + 1;
+            for (int i = 0; i <= steps; i++)
+            {
+                float u = i / (float)steps;
+                double t = pendingHold.time + (stamp - pendingHold.time) * u;
+                pendingLine.SetPosition(i, Track.Position(t, new Vector2(
+                    Mathf.LerpAngle(a.x, b.x, u), Mathf.Lerp(a.y, b.y, u))));
+            }
         }
 
         string Hint()

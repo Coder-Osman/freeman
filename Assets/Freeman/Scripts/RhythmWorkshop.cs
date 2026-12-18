@@ -95,6 +95,9 @@ namespace Freeman
             var dragAudio = new GameObject("Workshop drag audio");
             scrubAudio = dragAudio.AddComponent<WorkshopScrubAudio>();
             dragAudio.transform.SetParent(scene, false);
+            pendingLine = MakeLine("Pending hold path", .008f);
+            pendingLine.enabled = false;
+            RhythmNoteVisuals.SetOpacity(pendingLine, WorkshopIcons.Mint, .72f, tint);
             activeSegment = MakeLine("Workshop selected segment", .029f);
             activeSegment.positionCount = 2;
             activeSegment.enabled = false;
@@ -169,6 +172,7 @@ namespace Freeman
             Vector2 stick, bool recallPanel, bool back, bool followHeld = false, Vector2 direction = default)
         {
             PollImport();
+            pendingLine.enabled = false;
             if (!visible || ExitRequested) return;
             if (calibration.HasValue && back)
             {
@@ -295,6 +299,8 @@ namespace Freeman
                     }
                 }
                 if (placementCursor.enabled) ShowTarget(position, facing);
+                if (tool == Tool.Hold && pendingHold != null && time > pendingHold.time + .01)
+                    ShowPendingPath(position);
                 if (right.Pressed)
                 {
                     dirty = true;
