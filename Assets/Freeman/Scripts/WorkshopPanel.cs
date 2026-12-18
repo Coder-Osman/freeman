@@ -25,6 +25,11 @@ namespace Freeman
         internal Action<Section> OnSection;
         internal bool ShowingProject => currentSection == Section.Project;
         internal bool ShowingSphere => currentSection == Section.Sphere;
+        Text gridLabel, slots;
+        readonly Text shortcuts;
+        WorkshopProject song;
+        readonly List<Image> marks = new List<Image>();
+        readonly int[] lanes = new int[110];
         readonly List<RectTransform> keys = new List<RectTransform>();
         WorkshopSphere track;
         bool keysDirty;
@@ -162,7 +167,16 @@ namespace Freeman
 
             Fill(root, "Status divider", 0, -201, 876, 2, Divider);
             status = Label(root, "Status", -438, -229, 668, 42, 21, Ink);
-            Label(editor, "Shortcuts", 227, -229, 211, 42, 19, Subtle, TextAnchor.MiddleRight).text = "X 试听    Y 显隐";
+            shortcuts = Label(editor, "Shortcuts", 0, -229, 438, 42, 19, Subtle, TextAnchor.MiddleRight);
+            shortcuts.text = "X 试听    Y 显隐";
+            shortcuts.resizeTextForBestFit = true;
+            shortcuts.resizeTextMinSize = 15;
+            shortcuts.resizeTextMaxSize = 19;
+            status.rectTransform.sizeDelta = new Vector2(427, 42);
+            status.rectTransform.anchoredPosition = new Vector2(-224.5f, -229);
+            status.resizeTextForBestFit = true;
+            status.resizeTextMinSize = 14;
+            status.resizeTextMaxSize = 21;
             editor.gameObject.SetActive(false);
 
             pointer = Glyph(root, Icon.Disc, 0, 0, 10, Ink);
@@ -253,6 +267,88 @@ namespace Freeman
 
         Text speedLabel;
 
+        public void AddGrid(Action change, Action calibrate)
+        {
+            var button = Add(editor, Icon.Wave, "节拍吸附 · 半拍、四分之一拍、整拍、自由", -90, 198,
+                180, 52, 1, change, selected: () => song?.division > 0);
+            button.Tile.name = "Beat grid";
+            button.Glyph.enabled = false;
+            gridLabel = Label(button.Tile.rectTransform, "Grid", -88, 0, 176, 46, 21, Accent, TextAnchor.MiddleCenter);
+            gridLabel.resizeTextForBestFit = true;
+            gridLabel.resizeTextMinSize = 16;
+            gridLabel.resizeTextMaxSize = 21;
+            slots = Label(editor, "Hand slots", 6, 198, 166, 46, 21, Ink, TextAnchor.MiddleCenter);
+            slots.resizeTextForBestFit = true;
+            slots.resizeTextMinSize = 15;
+            slots.resizeTextMaxSize = 21;
+            var set = Add(editor, Icon.Wave, "在第 1 拍和第 9 拍各点一次，设置节拍", -74, -153,
+                92, 72, 32, calibrate, Section.Project, tint: Accent);
+            set.Tile.name = "Set tempo";
+            set.Glyph.rectTransform.anchoredPosition = new Vector2(0, 12);
+            Label(set.Tile.rectTransform, "Caption", -45, -16, 90, 28, 18, Accent, TextAnchor.MiddleCenter).text = "对拍";
+        }
+
+        public void ShowGrid(WorkshopProject project, bool calibrating, int hands, double time, string tip)
+        {
+            if (song != project) { song = project; keysDirty = true; }
+            bool snap = song.division != 0 && !calibrating;
+            string division = song.division == 1 ? "整拍" : $"1/{song.division} 拍";
+            gridLabel.text = calibrating ? "对拍 · 终点" : song.bpm == 0 ? "自由 · 对拍" :
+                snap ? $"{song.bpm:0.##} BPM · {division}" : "自由 · 吸附关";
+            string beat = snap ? $"{(time - song.beatZero) * song.bpm / 60:0.##} 拍" : "占用";
+            slots.text = $"{beat}  {hands}/2 手";
+            slots.color = hands >= 2 ? Cursor : Ink;
+            shortcuts.text = tip;
+        }
+
+        void DrawNotes(double from, double to)
+        {
+            int count = 0;
+            void Mark(float x, float y, float w, float h, Color color)
+            {
+                if (marks.Count == count)
+                {
+                    var m = Fill(editor, "Beat or note", 0, 0, 0, 0, color);
+                    m.rectTransform.SetSiblingIndex(playhead.GetSiblingIndex());
+                    marks.Add(m);
+                }
+                var mark = marks[count++];
+                mark.enabled = true;
+                mark.color = color;
+                mark.rectTransform.anchoredPosition = new Vector2(x, y);
+                mark.rectTransform.sizeDelta = new Vector2(w, h);
+            }
+            if (song != null && song.division > 0 && to > from)
+            {
+                double step = 60 / (song.bpm * song.division);
+                if ((to - from) / step <= 88)
+                {
+                    var start = (int)Math.Ceiling((Math.Max(0, from) - song.beatZero) / step);
+                    for (int i = start; i <= start + 88; i++)
+                    {
+                        double t = song.beatZero + i * step;
+                        if (t > to) break;
+                        bool beat = i % song.division == 0;
+                        Mark(Position(t, from, to), TimelineY, beat ? 2 : 1, 66,
+                            new Color(.5f, .8f, 1, beat ? .36f : .15f));
+                    }
+                }
+            }
+            Array.Clear(lanes, 0, lanes.Length);
+            if (song != null)
+                foreach (var n in song.notes)
+                {
+                    if (n.time < from || n.time > to) continue;
+                    float x = Position(n.time, from, to);
+                    int lane = lanes[Mathf.Clamp((int)((x - Timeline.xMin) / 8), 0, lanes.Length - 1)]++;
+                    if (lane >= 2) continue;
+                    Mark(x, Timeline.yMin + 8 + lane * 10, 7, 8,
+                        n.kind == WorkshopProject.NoteKind.Hold ? WorkshopIcons.Mint :
+                        n.IsFlick ? WorkshopIcons.Coral : WorkshopIcons.Blue);
+                }
+            for (; count < marks.Count; count++) marks[count].enabled = false;
+        }
+
         public void AddSpeed(Action change)
         {
             var button = Add(editor, Icon.Play, null, 300, -2, 96, 56, 1, change);
@@ -312,7 +408,7 @@ namespace Freeman
                 Section.Notes => note ? -399 + 97 * index : -89 + (index - 3) * 82,
                 Section.Path => (index - 3.5f) * 106,
                 Section.Sphere => (index - 4.5f) * 87,
-                _ => -327 + index * 108
+                _ => -390 + index * 105
             };
             Color tint = icon switch
             {
@@ -572,6 +668,8 @@ namespace Freeman
         {
             if (deletion.gameObject.activeSelf) return;
             title.text = heading;
+            title.rectTransform.sizeDelta = new Vector2(duration > 0 ? 187 : 544, 50);
+            title.rectTransform.anchoredPosition = new Vector2(duration > 0 ? -292.5f : -114, 198);
             feedback = message;
             status.text = feedback == WorkshopProject.HandsFull || (feedback?.StartsWith("长条中途") ?? false) ? feedback : hint ?? feedback;
             if (hasMusic != (duration > 0))
@@ -590,7 +688,11 @@ namespace Freeman
 
             SetMask(startMask, Timeline.xMin, Position(first, viewStart, viewEnd));
             SetMask(endMask, Position(last, viewStart, viewEnd), Timeline.xMax);
-            if (keysDirty || waveformStart != viewStart || waveformEnd != viewEnd) DrawKeys(viewStart, viewEnd);
+            if (keysDirty || waveformStart != viewStart || waveformEnd != viewEnd)
+            {
+                DrawKeys(viewStart, viewEnd);
+                DrawNotes(viewStart, viewEnd);
+            }
 
             if (!waveformDirty && waveformStart == viewStart && waveformEnd == viewEnd) return;
             waveformDirty = false;

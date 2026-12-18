@@ -62,6 +62,12 @@ namespace Freeman.Tests
         {
             var p = NewSong("滑击起手", "audio.wav", Vector3.up * 1.65f, .7f);
             p.end = 20;
+            p.bpm = 195;
+            p.beatZero = 2.5;
+            p.division = 2;
+            double expected = 2.5 + 17.5 * 60 / 195;
+            Assert.AreEqual(expected, p.Snap(expected + .033), 1e-8);
+            Assert.AreEqual(expected, p.Snap(expected - .033), 1e-8);
             var take = new WorkshopFollow(p.sphere, 0, Vector3.zero);
             for (int i = 1; i <= 144; i++)
             {
@@ -76,6 +82,7 @@ namespace Freeman.Tests
             Assert.True(p.sphere.Keys.Any(k => k.PositionOnly));
             p.sphere.Set(2, p.sphere.At(2).Center, -90);
             Assert.AreEqual(-45, p.sphere.At(1).Heading, .01);
+            Assert.AreEqual(expected, p.Snap(expected + .04), 1e-8);
             var map = p.ToBeatmap(RhythmRoomArea.FreeWorkshop(Vector3.zero, 0, 0), 20);
             Assert.True(map.Notes.Single().Swing.HasValue);
             Assert.AreEqual(2, map.Notes.Single().Hold.Length);

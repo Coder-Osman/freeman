@@ -138,6 +138,14 @@ namespace Freeman
         public string title;
         public string audio;
         public double start, end;
+        internal double bpm, beatZero;
+        internal int division;
+        internal double Snap(double t)
+        {
+            if (division == 0 || bpm <= 0) return t;
+            double step = 60 / (bpm * division);
+            return beatZero + Math.Round((t - beatZero) / step, MidpointRounding.AwayFromZero) * step;
+        }
         public List<Note> notes = new List<Note>();
 
         public bool SetRange(double first, double last, double duration)
@@ -221,6 +229,8 @@ namespace Freeman
         public bool Validate(double duration, bool allowCrowdedDraft = false)
         {
             if (sphere == null || !sphere.Valid(duration)) return false;
+            if (!Finite(bpm) || !Finite(beatZero) || bpm < 0 || bpm > 999 ||
+                (division != 0 && (bpm <= 0 || division is not (1 or 2 or 4)))) return false;
             if (!SetRange(start, end, duration) || notes == null || notes.Count > MaximumNotes) return false;
             var ids = new HashSet<string>(StringComparer.Ordinal);
             foreach (var note in notes)

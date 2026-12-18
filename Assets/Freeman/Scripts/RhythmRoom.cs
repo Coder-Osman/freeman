@@ -648,7 +648,8 @@ namespace Freeman
             HideHome();
             var field = RhythmRoomArea.FreeWorkshop(game.head.position, game.head.eulerAngles.y, floor);
             workshop = new RhythmWorkshop(game, field, StartWorkshopTest, initialRadius: Metres(reachStep),
-                musicTitle: ImportedMusicTitle);
+                musicTitle: ImportedMusicTitle, timing: title =>
+                    Array.Find(songs, song => song.Title == title)?.Current.Map);
             ApplyBackground();
             return true;
         }

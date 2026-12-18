@@ -7,9 +7,70 @@ namespace Freeman
     internal sealed partial class RhythmWorkshop
     {
         readonly Vector3[] samples = new Vector3[6];
-        int sampleCount, sampleIndex;
+        int sampleCount, sampleIndex, stepDirection;
+        double nextStep;
         bool cursorFlick, repairing;
         float? stickSwing;
+        double? calibration;
+        bool GridOn => project != null && project.division > 0 && !calibration.HasValue;
+        double PlacementTime => playing && GridOn ? SnapTime(time) : time;
+
+        double SnapTime(double raw)
+        {
+            double t = project.Snap(raw);
+            if (raw <= 0 || raw >= Duration) return raw;
+            if (raw >= project.start && raw <= project.end) return Math.Clamp(t, project.start, project.end);
+            return Math.Clamp(t, 0, Duration);
+        }
+
+        void ChangeGrid()
+        {
+            if (!HasMusic || busy) return;
+            if (calibration.HasValue || project.bpm <= 0) { StartCalibration(); return; }
+            Pause();
+            project.division = project.division switch { 0 => 2, 2 => 4, 4 => 1, _ => 0 };
+            if (GridOn) Seek(SnapTime(time));
+            message = "";
+            Save();
+        }
+
+        void StartCalibration()
+        {
+            if (!HasMusic || busy) return;
+            Pause();
+            if (!calibration.HasValue)
+            {
+                calibration = time;
+                message = "移到 8 拍后，再点一次对拍。B 取消";
+            }
+            else
+            {
+                double interval = time - calibration.Value;
+                if (interval < .5 || interval > 24)
+                { message = "选择同一段音乐中相隔 8 拍的两个位置"; dirty = true; return; }
+                project.beatZero = calibration.Value;
+                project.bpm = Math.Round(480 / interval, 2);
+                project.division = 2;
+                calibration = null;
+                message = "已开启半拍吸附";
+                Save();
+            }
+            dirty = true;
+        }
+
+        void StepBeat(float input)
+        {
+            int direction = Mathf.Abs(input) < .35f ? 0 : input > 0 ? 1 : -1;
+            if (direction == 0) { stepDirection = 0; return; }
+            double now = Time.unscaledTimeAsDouble;
+            if (stepDirection == direction && now < nextStep) return;
+            nextStep = now + (stepDirection != direction ? .36 : .12);
+            stepDirection = direction;
+            double gap = 60 / (project.bpm * project.division);
+            double next = project.Snap(time);
+            if ((next - time) * direction <= MinimumGap) next += direction * gap;
+            Seek(next);
+        }
 
         // Filter just the last few stationary tip samples. Large moves,
         // transport changes and tracking loss must never drag a new note back.
@@ -48,8 +109,26 @@ namespace Freeman
             placementCursor.transform.SetLocalPositionAndRotation(position, facing);
         }
 
+        string Hint()
+        {
+            if (repairing) return "有重叠音符，请移走或删除";
+            if (calibration.HasValue) return "定位到 8 拍后，再点对拍";
+            if (panel.ShowingSphere) return "站入蓝圈，按住右摇杆录制走位";
+            if (panel.ShowingProject) return "X 试听    Y 显隐";
+            if (pendingHold != null) return "移动时间，再按右扳机定终点";
+            return tool switch
+            {
+                Tool.Hold => stickSwing.HasValue ? $"滑击起手 {stickSwing:0}°" : "右扳机定起点，推右摇杆改滑击",
+                Tool.Flick or Tool.AttachFlick => $"右摇杆定方向  {stickSwing.GetValueOrDefault():0}°",
+                Tool.Tap => GridOn ? "左摇杆逐格移动，右扳机放置" : "左手定位时间，右扳机放置",
+                _ => "X 试听    Y 显隐"
+            };
+        }
+
         void ResetEditing()
         {
+            stepDirection = sampleCount = 0;
+            calibration = null;
             repairing = project != null && !project.FitsHands();
         }
     }

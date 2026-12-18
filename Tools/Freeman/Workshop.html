@@ -146,7 +146,11 @@ function check(d,duration=600){
   function row(r,fields){ok(r&&r.constructor===Object&&Object.keys(r).every(k=>fields.includes(k)),'文件含未知字段，请检查 JSON')}
   const num=v=>Number.isFinite(v)&&Math.abs(v)<=1e7, valid=t=>num(t)&&t>=0&&t<=duration, angle=a=>num(a.x)&&num(a.y)&&Math.abs(a.y)<=90;
   ok(d?.version===2,'请选择 v2 球面谱。');
-  row(d,['version','title','audio','start','end','height','radius','trail','notes']);
+  row(d,['version','title','audio','start','end','height','radius','trail','notes','grid']);
+  if('grid' in d){
+    const g=d.grid;row(g,['bpm','offset','division']);
+    ok(num(g.bpm)&&g.bpm>0&&g.bpm<=999&&num(g.offset)&&[0,1,2,4].includes(g.division),'检查节拍网格')
+  }
   ok(typeof d.title==='string'&&d.title.trim()&&/^audio\.(mp3|wav|ogg)$/.test(d.audio),'请检查曲名和音乐文件名');
   ok(valid(d.start)&&valid(d.end)&&d.end-d.start>=.1,'裁剪范围无效，或超出了音乐时长');
   ok(num(d.radius)&&d.radius>=.4&&d.radius<=1.2&&num(d.height)&&d.height>=d.radius&&d.height<=4,'半径为 0.4 至 1.2 米，球高须介于半径和 4 米之间');

@@ -58,7 +58,7 @@ namespace Freeman
             var root = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
             if (reader.Read()) throw new FormatException("谱面末尾有额外数据");
             if (Number(root, "version") != 2) throw new FormatException("不支持此谱面版本");
-            Item(root, "version", "title", "audio", "start", "end", "height", "radius", "trail", "notes");
+            Item(root, "version", "title", "audio", "start", "end", "height", "radius", "trail", "notes", "grid");
             var p = new WorkshopProject {
                 title = Text(root, "title"), audio = Text(root, "audio"),
                 start = Number(root, "start"), end = Number(root, "end"),
@@ -66,6 +66,15 @@ namespace Freeman
             };
             if (p.audio != "audio.wav" && p.audio != "audio.mp3" && p.audio != "audio.ogg")
                 throw new FormatException("音频文件名无效");
+            if (root["grid"] != null)
+            {
+                var grid = Item(root["grid"], "bpm", "offset", "division");
+                p.bpm = Number(grid, "bpm");
+                p.beatZero = Number(grid, "offset");
+                double division = Number(grid, "division");
+                if (p.bpm <= 0 || division != (int)division) throw new FormatException("节拍网格无效");
+                p.division = (int)division;
+            }
             foreach (var token in Rows(root, "trail", WorkshopSphere.MaxKeys))
             {
                 var row = Item(token, "t", "x", "z", "o", "positionOnly");
@@ -140,11 +149,15 @@ namespace Freeman
                 }
                 notes.Add(row);
             }
-            var json = new JObject {
+            var root = new JObject {
                 ["version"] = 2, ["title"] = p.title, ["audio"] = p.audio,
                 ["start"] = p.start, ["end"] = p.end, ["height"] = p.sphere.Height, ["radius"] = p.sphere.Radius,
                 ["trail"] = trail, ["notes"] = notes
-            }.ToString(Formatting.Indented) + "\n";
+            };
+            if (p.bpm > 0) root["grid"] = new JObject {
+                ["bpm"] = p.bpm, ["offset"] = p.beatZero, ["division"] = p.division
+            };
+            var json = root.ToString(Formatting.Indented) + "\n";
             if (Utf8.GetByteCount(json) > MaxBytes) throw new FormatException("谱面文件超过 16 MB");
             return json;
         }

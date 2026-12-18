@@ -34,6 +34,7 @@ namespace Freeman
         const long MaxFileSize = 128L * 1024 * 1024;
         readonly RhythmGame game;
         readonly Func<string, string> musicTitle;
+        readonly Func<string, Beatmap> timing;
         internal readonly RhythmRoomArea Area;
         readonly WorkshopLibrary library;
         readonly WorkshopPanel panel;
@@ -68,10 +69,12 @@ namespace Freeman
         public bool CanLeave => !busy && !saveFailed;
 
         public RhythmWorkshop(RhythmGame game, RhythmRoomArea area, Func<Beatmap, AudioClip, bool> test,
-            WorkshopLibrary library = null, float initialRadius = .7f, Func<string, string> musicTitle = null)
+            WorkshopLibrary library = null, float initialRadius = .7f, Func<string, string> musicTitle = null,
+            Func<string, Beatmap> timing = null)
         {
             this.game = game;
             this.musicTitle = musicTitle;
+            this.timing = timing;
             Area = area;
             this.test = test;
             this.library = library ?? new WorkshopLibrary(Path.Combine(Application.persistentDataPath, "Workshop"));
@@ -125,6 +128,7 @@ namespace Freeman
             panel.AddTransport(Icon.TrimStart, "设为裁剪起点", -119, () => SetTrim(true));
             panel.AddTransport(Icon.TrimEnd, "设为裁剪终点", 201, () => SetTrim(false));
             panel.AddSpeed(CycleSpeed);
+            panel.AddGrid(ChangeGrid, StartCalibration);
             panel.AddTransport(Icon.Zoom, "缩放时间轴", 402, Zoom);
 
             var notes = WorkshopPanel.Section.Notes;
@@ -166,6 +170,13 @@ namespace Freeman
         {
             PollImport();
             if (!visible || ExitRequested) return;
+            if (calibration.HasValue && back)
+            {
+                calibration = null;
+                message = "";
+                dirty = true;
+                return;
+            }
             if (drawing.Count > 0 && (back || !inArea || !right.Tracked || toggleControls || recallPanel))
             {
                 drawing.Clear();
@@ -223,7 +234,11 @@ namespace Freeman
 #endif
             if (controlsVisible)
                 panel.Input(ray, inArea && !busy && !dismiss && drawing.Count == 0 ? left : default, stick.y, Scrub, PanTimeline);
-            if (wasAdjustingTime && !panel.AdjustingTime) FinishTimelineDrag();
+            if (wasAdjustingTime && !panel.AdjustingTime)
+            {
+                FinishTimelineDrag();
+                if (HasMusic && GridOn) Seek(SnapTime(time));
+            }
             if (!visible || ExitRequested) return;
 
             // Consume both the opening and closing frames so neither hand can edit through the dialog.
@@ -236,7 +251,8 @@ namespace Freeman
 
             bool stickSeek = inArea && drawing.Count == 0 && !wasAdjustingTime && !panel.Dragging && !recallPanel &&
                 Mathf.Abs(stick.x) > .18f && HasMusic && !busy;
-            if (stickSeek)
+            if (GridOn) StepBeat(stickSeek ? stick.x : 0);
+            else if (stickSeek)
                 Seek(time + stick.x * (Mathf.Abs(stick.x) > .8f ? 4 : .5) * Time.unscaledDeltaTime);
 
             // A press on the ruler and a tap on the waveform are jumps, not sweeps across the song.
@@ -339,6 +355,11 @@ namespace Freeman
                     selected == null ? selection : $"{KindName(selected.kind)}   {WorkshopPanel.Clock(selected.time)}    {selected.angles.x:0}° / {selected.angles.y:0}°";
             }
             const string unavailable = "正在等待位置追踪";
+            if (HasMusic)
+            {
+                var hands = project.HandsAt(PlacementTime);
+                panel.ShowGrid(project, calibration.HasValue, hands, time, Hint());
+            }
             panel.ShowSpeed(follow != null ? 1 : PreviewSpeed);
             panel.Display(heading, inArea ? message : unavailable, selection,
                 project?.start ?? 0, project?.end ?? 0, viewStart, viewStart + ViewLength, Duration, zoom);
@@ -976,23 +997,24 @@ namespace Freeman
             }
             if (time < project.start || time > project.end)
             { message = "超出裁剪范围"; return; }
+            double stamp = PlacementTime;
 
             switch (tool)
             {
-                case Tool.Tap: Add(NoteKind.Tap, time, position); break;
-                case Tool.Flick: Add(NoteKind.Flick, time, position); break;
+                case Tool.Tap: Add(NoteKind.Tap, stamp, position); break;
+                case Tool.Flick: Add(NoteKind.Flick, stamp, position); break;
                 case Tool.Hold:
                     if (pendingHold == null)
                     {
                         if (project.notes.Count >= MaximumNotes) { message = "已达到音符数量上限"; return; }
-                        if (project.HandsAt(time) >= 2) { message = HandsFull; return; }
-                        pendingHold = MakeNote(NoteKind.Hold, time, position);
+                        if (project.HandsAt(stamp) >= 2) { message = HandsFull; return; }
+                        pendingHold = MakeNote(NoteKind.Hold, stamp, position);
                         message = "长条 · 终点";
                     }
-                    else if (time <= pendingHold.time + .01) message = "终点必须晚于起点";
+                    else if (stamp <= pendingHold.time + .01) message = "终点必须晚于起点";
                     else
                     {
-                        pendingHold.path.Add(new Point { position = position, time = time, angles = Track.Angles(time, position) });
+                        pendingHold.path.Add(new Point { position = position, time = stamp, angles = Track.Angles(stamp, position) });
                         if (!project.FitsHands(pendingHold))
                         {
                             pendingHold.path.Clear();

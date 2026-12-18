@@ -16,8 +16,18 @@ namespace Freeman
         Vector3 Eye => scene.InverseTransformPoint(game.head.position);
         WorkshopSphere Track => project?.sphere;
 
-        WorkshopProject NewSong(string title, string audio) =>
-            WorkshopProject.NewSong(title, audio, scene.InverseTransformPoint(game.head.position), initialRadius);
+        WorkshopProject NewSong(string title, string audio)
+        {
+            var song = WorkshopProject.NewSong(title, audio, Eye, initialRadius);
+            var source = timing?.Invoke(title);
+            if (source != null)
+            {
+                song.bpm = source.Bpm;
+                song.beatZero = source.OffsetSeconds;
+                song.division = 2;
+            }
+            return song;
+        }
 
         void AddSphereTools()
         {
@@ -170,7 +180,8 @@ namespace Freeman
         // is elsewhere. Selecting and attaching can also reach past/future paths.
         bool ProjectToSurface(ref Vector3 tip, out Quaternion facing)
         {
-            double stamp = tool == Tool.Move && selected != null ? selected.time : time;
+            double stamp = tool == Tool.Move && selected != null ? selected.time :
+                tool is Tool.Tap or Tool.Flick or Tool.Hold ? PlacementTime : time;
             var center = Track.At(stamp).Center;
             var d = tip - center;
             facing = FacingFrom(center, tip);
