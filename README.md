@@ -173,4 +173,6 @@ Hold 必须先击中起手音符。Tap 起手使用普通 Tap 的速度、预测
 
 《新手教程》使用 happy30 的《You spin my world》和叶帅编排的 [TUTORIAL 谱面](https://github.com/fnHoj/freeman/tree/f05a032a4b9b4916a5ff2d729f88f6a7b1860d3e/beatmaps/YouSpinMyWorld)。
 
-歌曲、封面及谱面沿用 `fnHoj/freeman`（原有选曲资源对应提交 `7efc2b200fdc467b326be9706d260e8d82a8533b`；新增「命日」对应提交 `6a9bb5cc3426ea73b369007e4b65bfc8bc8c2dea`，《WARNING×WARNING×WARNING》和《妄想感傷代償連盟》来自 [guide 分支的 4a5d803](https://github.com/fnHoj/freeman/tree/4a5d803d2cdd72c68aacfa8483c97e2638eb7a5b/beatmaps)）。原型 Tap/Flick 音效来自 `phigros.work` 的社区整理，官方再分发许可尚未核实。本仓库用于私有开发，不另行授予第三方音乐、封面、谱面、音效或 SDK 的使用或再分发许可；对外分享工程或 APK 前请确认授权或替换相应素材。
+选曲大厅的五首歌曲、封面及六张谱面来自 [fnHoj/freeman 的 f05a032](https://github.com/fnHoj/freeman/tree/f05a032a4b9b4916a5ff2d729f88f6a7b1860d3e/beatmaps)。《WARNING×WARNING×WARNING》仅收录 VER4，歌曲索引也仅列出该版本。
+
+原型 Tap/Flick 音效来自 `phigros.work` 的社区整理，官方再分发许可尚未核实。本仓库用于私有开发，不另行授予第三方音乐、封面、谱面、音效或 SDK 的使用或再分发许可；对外分享工程或 APK 前请确认授权或替换相应素材。
