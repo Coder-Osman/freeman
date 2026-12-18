@@ -106,6 +106,35 @@ namespace Freeman.Tests
             Assert.AreEqual((Side)expected, frame.Sides);
         }
 
+        // A transparent render target exposes the actual opacity. The outer 6%
+        // stays at 70%, including in the dark stroke around the white triangle.
+        static void CheckLightProfile(Texture2D pixels, Side sides, float left, float right)
+        {
+            float span = right - left;
+            float tip = .025f * span;
+            float triangle = .022f * Mathf.Min(span, pixels.height);
+            float stroke = Mathf.Clamp(.1f * triangle, 1.5f, 3.5f) + .5f;
+            foreach (int y in new[] { 1, pixels.height / 2, pixels.height - 2 })
+            {
+                for (int x = 0; x < pixels.width; x++)
+                {
+                    float fromLeft = x + .5f - left, fromRight = right - (x + .5f);
+                    float inset = Mathf.Min((sides & Side.Left) != 0 ? fromLeft : float.PositiveInfinity,
+                        (sides & Side.Right) != 0 ? fromRight : float.PositiveInfinity);
+                    float expected = .7f * Mathf.Clamp01((.20f - inset / span) / .14f);
+                    Color c = pixels.GetPixel(x, y);
+                    if (Mathf.Abs(c.a - expected) > .01f)
+                        Assert.Fail($"{sides} at ({x}, {y}): expected opacity {expected}, got {c.a}.");
+                    // Only the outline can differ from premultiplied white.
+                    if (y == pixels.height / 2 && inset >= tip - 1.5f * stroke && inset <= tip + triangle + stroke)
+                        continue;
+                    if (Mathf.Abs(c.r - expected) > .01f || Mathf.Abs(c.g - expected) > .01f ||
+                        Mathf.Abs(c.b - expected) > .01f)
+                        Assert.Fail($"{sides} at ({x}, {y}): expected white at {expected}, got {c}.");
+                }
+            }
+        }
+
         [UnityTest]
         public IEnumerator CalibrationLinesAndArrowsShareAngularProjection()
         {
@@ -117,9 +146,10 @@ namespace Freeman.Tests
             var camera = new GameObject("Calibration test camera", typeof(Camera)).GetComponent<Camera>();
             camera.enabled = false;
             camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = Color.black;
-            var target = new RenderTexture(size, size, 24);
-            var pixels = new Texture2D(size, size, TextureFormat.RGB24, false);
+            camera.backgroundColor = Color.clear;
+            camera.allowHDR = false;
+            var target = new RenderTexture(size, size, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+            var pixels = new Texture2D(size, size, TextureFormat.RGBA32, false, true);
             var previous = RenderTexture.active;
             camera.targetTexture = target;
             camera.aspect = 1;
@@ -154,8 +184,10 @@ namespace Freeman.Tests
                 yield return null;
                 guide.Draw(Side.Both);
                 Read();
-                Assert.Greater(pixels.GetPixel(118, 256).g, .95f);
-                Assert.Greater(pixels.GetPixel(393, 256).g, .95f);
+                float extent = size * .5f * Mathf.Tan(30 * Mathf.Deg2Rad);
+                CheckLightProfile(pixels, Side.Both, size * .5f - extent, size * .5f + extent);
+                Assert.AreEqual(.7f, pixels.GetPixel(118, 256).g, .01f);
+                Assert.AreEqual(.7f, pixels.GetPixel(393, 256).g, .01f);
                 Assert.Less(pixels.GetPixel(256, 256).g, .01f);
             }
             finally
@@ -171,7 +203,7 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
-        public IEnumerator LightAndOutwardArrowStayInTheOuterQuarterAndClearTogether()
+        public IEnumerator OuterSixPercentStaysAtSeventyOpacityAndNextFourteenPercentFadesLinearly()
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 Assert.Ignore("The gradient test requires a graphics device.");
@@ -181,9 +213,10 @@ namespace Freeman.Tests
             var camera = new GameObject("Edge test camera", typeof(Camera)).GetComponent<Camera>();
             camera.enabled = false;
             camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = Color.black;
-            var target = new RenderTexture(width, height, 24);
-            var pixels = new Texture2D(width, height, TextureFormat.RGB24, false);
+            camera.backgroundColor = Color.clear;
+            camera.allowHDR = false;
+            var target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+            var pixels = new Texture2D(width, height, TextureFormat.RGBA32, false, true);
             var guide = new NoteEdgeGuide(camera);
             var previous = RenderTexture.active;
             camera.targetTexture = target;
@@ -207,46 +240,26 @@ namespace Freeman.Tests
                     camera.Render();
                     RenderTexture.active = target;
                     pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0);
-                    // At 900 x 360 each arrow starts 22.5 px from its edge.
-                    // The point is narrower than the base both above and below center.
+                    CheckLightProfile(pixels, side, 0, width);
+                    // In this 900 x 360 view the triangle starts 22.5 px in
+                    // from the edge and widens toward its base at 30.42 px.
                     foreach (var edge in new[] { Side.Left, Side.Right })
                     {
-                        bool IsWhite(int inset, int dy)
+                        float Light(int inset, int dy)
                         {
                             int x = edge == Side.Left ? inset : width - 1 - inset;
-                            Color c = pixels.GetPixel(x, height / 2 + dy);
-                            return Mathf.Min(c.r, c.g, c.b) > .95f;
+                            return pixels.GetPixel(x, height / 2 + dy).r;
                         }
-                        bool on = (side & edge) != 0;
-                        Assert.AreEqual(on, IsWhite(25, 0), $"{edge} arrow when showing {side}");
-                        Assert.IsFalse(IsWhite(20, 0));
-                        Assert.IsFalse(IsWhite(32, 0));
+                        if ((side & edge) == 0) continue;
+                        Assert.AreEqual(.7f, Light(18, 0), .01f);
+                        Assert.Less(Light(21, 0), .3f, "Point outline");
+                        Assert.AreEqual(.7f, Light(25, 0), .01f, "White triangle");
+                        Assert.Less(Light(31, 0), .3f, "Base outline");
+                        Assert.AreEqual(.7f, Light(34, 0), .01f);
                         foreach (int dy in new[] { -5, 4 })
                         {
-                            Assert.IsFalse(IsWhite(24, dy));
-                            Assert.AreEqual(on, IsWhite(29, dy));
-                        }
-                        Assert.IsFalse(IsWhite(29, 9));
-                        Assert.IsFalse(IsWhite(29, -10));
-                    }
-                    const int bandWidth = width / 4;
-                    foreach (int y in new[] { 10, height / 2, height - 10 })
-                    {
-                        for (int x = bandWidth; x < width - bandWidth; x++)
-                            if (pixels.GetPixel(x, y).maxColorComponent > .01f)
-                                Assert.Fail($"Light leaked into the center at {x}, {y} ({side}).");
-                        foreach (var edge in new[] { Side.Left, Side.Right })
-                        {
-                            int X(int offset) => edge == Side.Left ? offset : width - 1 - offset;
-                            Color outer = pixels.GetPixel(X(1), y);
-                            Assert.AreEqual((side & edge) != 0, outer.r > .1f, $"{edge} when showing {side}");
-                            if ((side & edge) == 0) continue;
-                            Assert.AreEqual(outer.r, outer.g, .01f);
-                            Assert.AreEqual(outer.r, outer.b, .01f);
-                            float middle = pixels.GetPixel(X(bandWidth / 2), y).r;
-                            float inner = pixels.GetPixel(X(bandWidth * 85 / 100), y).r;
-                            Assert.That(middle, Is.GreaterThan(inner).And.LessThan(outer.r));
-                            Assert.Greater(inner, 0);
+                            Assert.Less(Light(25, dy), .3f, "Sloping outline");
+                            Assert.AreEqual(.7f, Light(29, dy), .01f);
                         }
                     }
                     yield return null;

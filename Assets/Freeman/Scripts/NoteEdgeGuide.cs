@@ -9,6 +9,10 @@ namespace Freeman
     internal sealed class NoteEdgeGuide
     {
         internal const string AnglePreference = "Freeman.Room.ViewHalfAngleDegrees";
+        internal const int ViewUnits = 50, OuterUnits = 3, FadeUnits = 7;
+        internal const float OuterFraction = (float)OuterUnits / ViewUnits;
+        internal const float FadeFraction = (float)FadeUnits / ViewUnits;
+        internal const float PeakOpacity = .7f;
         internal const int StepDegrees = 5, SafetyMargin = 10, MaxDegrees = 90;
         internal static int SavedHalfAngle
         {
@@ -85,6 +89,7 @@ namespace Freeman
             this.camera = camera;
             this.halfAngle = halfAngle;
             material = new Material(Resources.Load<Shader>("Freeman/NoteEdgeGuide"));
+            material.SetVector("_Band", new Vector4(OuterFraction, FadeFraction, PeakOpacity, 0));
             // X selects the side. Z runs from the inner to the outer edge in the shader.
             strips = new Mesh
             {
