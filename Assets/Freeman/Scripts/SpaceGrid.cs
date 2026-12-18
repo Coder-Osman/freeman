@@ -27,6 +27,8 @@ namespace Freeman
             }
         }
 
+        public void SetSkyVisible(bool visible) => material.SetFloat("_ShowSky", visible ? 1 : 0);
+
         public void Place(Rect rect)
         {
             const float height = 3.5f;

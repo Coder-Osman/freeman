@@ -25,6 +25,7 @@ namespace Freeman
         const float PosterExitSeconds = 2.2f;
         const double PreviewGapSeconds = 2;
         const string RealityBackgroundPreference = "Freeman.Room.RealityBackground";
+        internal const string SunsetPreference = "Freeman.Room.Sunset";
         const string RealityWeightPreference = "Freeman.Room.RealityWeightPercent";
         const int WeightStep = 5;
         internal const string ApproachPreferencePrefix = "Freeman.Room.ApproachMilliseconds.";
@@ -226,6 +227,8 @@ namespace Freeman
         int flickAngleDegrees = Mathf.Clamp(PlayerPrefs.GetInt(FlickAnglePreference, DefaultFlickAngleDegrees),
             MinFlickAngleDegrees, MaxFlickAngleDegrees);
         readonly Camera eyeCamera;
+        readonly SunsetSky sky;
+        bool sunset = PlayerPrefs.GetInt(SunsetPreference, 1) != 0;
         readonly Color originalClear;
         int realityWeight = Mathf.Clamp(Mathf.RoundToInt(PlayerPrefs.GetInt(RealityWeightPreference,
             PlayerPrefs.GetInt(RealityBackgroundPreference, 0) == 0 ? 0 : 100) / (float)WeightStep) * WeightStep, 0, 100);
@@ -255,7 +258,11 @@ namespace Freeman
             game.hitFeedbackSettings.masterStrength = Mathf.Clamp(PlayerPrefs.GetInt(VibrationPreference,
                 Mathf.RoundToInt(game.hitFeedbackSettings.masterStrength * 100)), 0, 200) / 100f;
             eyeCamera = game.head.GetComponent<Camera>();
-            if (eyeCamera) originalClear = eyeCamera.backgroundColor;
+            if (eyeCamera)
+            {
+                originalClear = eyeCamera.backgroundColor;
+                sky = new SunsetSky(eyeCamera);
+            }
             origin = game.head.GetComponentInParent<XROrigin>();
             songs = new[] {
                 new Song(Chapter.Official, "Gekkou", "GEKKOU", ("freedom", "13+")),
@@ -320,6 +327,7 @@ namespace Freeman
             var head = game.head;
             var yaw = Quaternion.Euler(0, head.eulerAngles.y, 0);
             entry.SetPositionAndRotation(new Vector3(head.position.x, floor, head.position.z), yaw);
+            sky?.SetHeading(head.eulerAngles.y);
             startPanel.localPosition = new Vector3(0, head.position.y - floor - .14f, 1.65f);
             anchored = true;
         }
@@ -373,10 +381,11 @@ namespace Freeman
             bool request = weight > 0;
             bool accepted = setPassthrough(request);
             bool available = !request || accepted;
-            // OpenXR composites the camera under the projection layer. Only the
-            // black clear pixels change opacity, leaving opaque UI and notes intact.
+            // Hide the sky throughout calibration, including when the runtime rejects passthrough.
             var clear = new Color(0, 0, 0, accepted ? 1 - weight / 100f : 1);
             if (eyeCamera && eyeCamera.backgroundColor != clear) eyeCamera.backgroundColor = clear;
+            sky?.SetOpacity(sunset && available && !calibrating ? clear.a : 0);
+            if (atHome) grid.SetSkyVisible(sunset);
             if (realityBackgroundAvailable != available) settingsDirty = true;
             realityBackgroundAvailable = available;
             if (!available && !calibrating) notice = "透视不可用，已切换到黑色网格";
@@ -752,7 +761,7 @@ namespace Freeman
             Setting.Height => ("音符高度", $"{NoteHeightOffsetCentimetres:+0;-0;0} 厘米"),
             Setting.Ray => ("点击预测射线", game.showTapPredictionRay ? "开启" : "关闭"),
             Setting.Background => ("背景", !realityBackgroundAvailable ? "透视不可用" :
-                realityWeight == 0 ? "黑色网格" : realityWeight == 100 ? "现实透视" : "混合透视"),
+                realityWeight == 0 ? (sunset ? "霓虹落日" : "黑色网格") : realityWeight == 100 ? "现实透视" : "混合透视"),
             Setting.Brightness => ("亮度叠加", $"{realityWeight}%"),
             Setting.Prediction => ("点击预测时长", $"{TapPredictionSeconds(game.tapPredictionSeconds):0.00} 秒"),
             Setting.Thickness => ("滑击与滑条厚度", $"{flickThicknessCentimetres} 厘米"),
@@ -824,10 +833,21 @@ namespace Freeman
                     break;
                 case Setting.Background:
                 case Setting.Brightness:
-                    int weight = Rows[row] == Setting.Background
-                        ? (realityWeight == 0 ? 100 : 0)
-                        : Mathf.Clamp(realityWeight + delta * WeightStep, 0, 100);
-                    if (weight == realityWeight) break;
+                    int weight;
+                    if (Rows[row] == Setting.Background)
+                    {
+                        // Keep the last virtual scene underneath the passthrough slider.
+                        int current = realityWeight == 100 ? 1 : sunset ? 0 : 2;
+                        int next = (current + delta + 3) % 3;
+                        weight = next == 1 ? 100 : 0;
+                        if (next != 1) sunset = next == 0;
+                        PlayerPrefs.SetInt(SunsetPreference, sunset ? 1 : 0);
+                    }
+                    else
+                    {
+                        weight = Mathf.Clamp(realityWeight + delta * WeightStep, 0, 100);
+                        if (weight == realityWeight) break;
+                    }
                     realityWeight = weight;
                     PlayerPrefs.SetInt(RealityWeightPreference, weight);
                     PlayerPrefs.SetInt(RealityBackgroundPreference, weight > 0 ? 1 : 0);
@@ -1523,6 +1543,7 @@ namespace Freeman
             RemoveLobby();
             if (tracking != null) tracking.trackingOriginUpdated -= OnOriginChanged;
             setPassthrough(false);
+            sky?.Dispose();
             if (eyeCamera) eyeCamera.backgroundColor = originalClear;
             shell.Dispose();
             diagram.Dispose();

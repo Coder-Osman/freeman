@@ -4,6 +4,7 @@ Shader "Freeman/Space Grid"
     {
         _Dimensions ("Width, height and floor flag", Vector) = (6, 3.5, 0, 0)
         _Workshop ("Workshop backdrop", Float) = 0
+        _ShowSky ("Transparent entry walls", Float) = 0
     }
     SubShader
     {
@@ -21,7 +22,7 @@ Shader "Freeman/Space Grid"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _Dimensions;
-                float _Workshop;
+                float _Workshop, _ShowSky;
             CBUFFER_END
 
             struct Attributes
@@ -64,7 +65,8 @@ Shader "Freeman/Space Grid"
                 color = lerp(color, half3(.054,.067,.081), lattice * .82);
                 color = lerp(color, half3(.13,.19,.23), junction);
                 color = lerp(color, half3(.09,.24,.25), seam * .72);
-                half alpha = lerp(1, .04 + .52 * lattice + .4 * junction + .6 * seam, _Workshop);
+                half open = max(_Workshop, _ShowSky * (1 - ground));
+                half alpha = lerp(1, .04 + .52 * lattice + .4 * junction + .6 * seam, open);
                 return half4(color, saturate(alpha) * fade);
             }
             ENDHLSL

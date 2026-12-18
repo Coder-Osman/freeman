@@ -29,6 +29,7 @@ namespace Freeman.Tests
         const string FlickThicknessPreference = "Freeman.Room.FlickThicknessCentimetres";
         const string HoldThicknessPreference = "Freeman.Room.HoldThicknessCentimetres";
         const string FlickAnglePreference = "Freeman.Room.FlickDirectionToleranceDegrees";
+        int? previousSunset;
         int? previousLegacySpeed, previousGekkouTiming, previousUmiyuriTiming, previousPrediction, previousFlickThickness, previousHoldThickness, previousFlickAngle, previousNoteHeight;
         bool hadStepPreference, hadReachPreference, hadNoteRadiusPreference, hadRealityBackgroundPreference;
         int previousStep, previousReach, previousNoteRadius, previousRealityBackground;
@@ -39,6 +40,9 @@ namespace Freeman.Tests
             previousInvitation = PlayerPrefs.HasKey(RhythmTutorial.InvitationPreference)
                 ? PlayerPrefs.GetInt(RhythmTutorial.InvitationPreference) : (int?)null;
             PlayerPrefs.SetInt(RhythmTutorial.InvitationPreference, 1);
+            previousSunset = PlayerPrefs.HasKey(RhythmRoom.SunsetPreference)
+                ? PlayerPrefs.GetInt(RhythmRoom.SunsetPreference) : (int?)null;
+            PlayerPrefs.DeleteKey(RhythmRoom.SunsetPreference);
             previousWeight = PlayerPrefs.HasKey(RealityWeightPreference) ? PlayerPrefs.GetInt(RealityWeightPreference) : (int?)null;
             PlayerPrefs.DeleteKey(RealityWeightPreference);
             previousVibration = PlayerPrefs.HasKey(VibrationPreference) ? PlayerPrefs.GetInt(VibrationPreference) : (int?)null;
@@ -78,6 +82,8 @@ namespace Freeman.Tests
         {
             if (previousInvitation.HasValue) PlayerPrefs.SetInt(RhythmTutorial.InvitationPreference, previousInvitation.Value);
             else PlayerPrefs.DeleteKey(RhythmTutorial.InvitationPreference);
+            if (previousSunset.HasValue) PlayerPrefs.SetInt(RhythmRoom.SunsetPreference, previousSunset.Value);
+            else PlayerPrefs.DeleteKey(RhythmRoom.SunsetPreference);
             if (previousWeight.HasValue) PlayerPrefs.SetInt(RealityWeightPreference, previousWeight.Value);
             else PlayerPrefs.DeleteKey(RealityWeightPreference);
             if (previousVibration.HasValue) PlayerPrefs.SetInt(VibrationPreference, previousVibration.Value);
@@ -549,6 +555,42 @@ namespace Freeman.Tests
             yield return new ExitPlayMode();
         }
 
+        [UnityTest]
+        public IEnumerator SunsetIsAnchoredToTheEntryAndLeavesSceneLightingAlone()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var original = RenderSettings.skybox;
+            var game = CreateRoomGame();
+            var room = (RhythmRoom)typeof(RhythmGame).GetField("room", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(game);
+            var camera = game.head.GetComponent<Camera>();
+            game.head.SetPositionAndRotation(Vector3.up * 1.65f, Quaternion.Euler(0, 31, 0));
+            room.Update(false, false, false, default);
+            var sky = camera.GetComponent<Skybox>().material;
+            Assert.AreSame(original, RenderSettings.skybox);
+            Assert.AreEqual(CameraClearFlags.Skybox, camera.clearFlags);
+            Assert.AreEqual("Freeman/Sunset Sky", sky.shader.name);
+            Assert.False(ShaderUtil.ShaderHasError(sky.shader));
+            Assert.AreSame(Resources.Load<Cubemap>("Freeman/NeonSunset"), sky.GetTexture("_Tex"));
+            var cube = (Cubemap)sky.GetTexture("_Tex");
+            Assert.That(cube.width, Is.GreaterThanOrEqualTo(1024));
+            Assert.Greater(cube.mipmapCount, 1);
+            Assert.False(cube.isReadable);
+            float heading = sky.GetFloat("_Yaw");
+            game.head.position += new Vector3(1, 0, -1);
+            game.head.Rotate(0, 120, 0);
+            room.Update(false, false, false, default);
+            Assert.AreEqual(heading, sky.GetFloat("_Yaw"));
+            room.Update(true, false, false, default);
+            Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
+            Assert.AreEqual(Color.clear, camera.backgroundColor);
+            Assert.Zero(sky.GetFloat("_Opacity"));
+            Assert.True(room.ModeShortcut());
+            Assert.AreEqual(CameraClearFlags.Skybox, camera.clearFlags);
+            Assert.AreEqual(1, sky.GetFloat("_Opacity"));
+            yield return new ExitPlayMode();
+        }
+
         [Test]
         public void CalibrationEyeBufferPreservesPassthroughAlpha()
         {
@@ -903,11 +945,15 @@ namespace Freeman.Tests
                 Tick(confirm: true);
                 Assert.That(requested, Is.EqualTo(preference == 1));
                 Assert.That(game.head.GetComponent<Camera>().backgroundColor.a, Is.EqualTo(1 - preference));
+                Assert.AreEqual(preference == 1 ? CameraClearFlags.SolidColor : CameraClearFlags.Skybox,
+                    game.head.GetComponent<Camera>().clearFlags);
                 Assert.That(panel.rect.height, Is.EqualTo(420));
                 Assert.That(backdrop.color.a, Is.EqualTo(.94f).Within(.001f));
                 Tick(reset: true);
                 Assert.That(requested, Is.True);
                 Assert.That(game.head.GetComponent<Camera>().backgroundColor.a, Is.Zero);
+                Assert.AreEqual(CameraClearFlags.SolidColor, game.head.GetComponent<Camera>().clearFlags);
+                Assert.Zero(game.head.GetComponent<Skybox>().material.GetFloat("_Opacity"));
                 Tick();
                 Assert.That(guide.gameObject.activeSelf, Is.True);
                 Tick(confirm: true);
@@ -1012,13 +1058,25 @@ namespace Freeman.Tests
             Assert.That(Shown(), Does.Contain("> 点击预测射线"));
             Assert.That(Shown(), Does.Contain("背景"));
             Tick(); Tick(stick: Vector2.down); Tick();
-            Assert.That(Shown(), Does.Contain("黑色网格"));
+            Assert.That(Shown(), Does.Contain("霓虹落日"));
+            var skyCamera = game.head.GetComponent<Camera>();
+            var sky = game.head.GetComponent<Skybox>().material;
+            Assert.AreEqual(CameraClearFlags.Skybox, skyCamera.clearFlags);
+            Assert.IsInstanceOf<Cubemap>(sky.GetTexture("_Tex"));
             Tick(stick: Vector2.right); Tick();
             Assert.That(Shown(), Does.Contain("透视"));
+            Assert.AreEqual(CameraClearFlags.SolidColor, skyCamera.clearFlags);
+            Assert.Zero(sky.GetFloat("_Opacity"));
             Assert.That(PlayerPrefs.GetInt(RealityBackgroundPreference), Is.EqualTo(1));
             Tick(stick: Vector2.right); Tick();
             Assert.That(Shown(), Does.Contain("黑色网格"));
             Assert.That(PlayerPrefs.GetInt(RealityBackgroundPreference), Is.EqualTo(0));
+            Assert.AreEqual(CameraClearFlags.SolidColor, skyCamera.clearFlags);
+            Assert.AreEqual(Color.black, skyCamera.backgroundColor);
+            Assert.Zero(PlayerPrefs.GetInt(RhythmRoom.SunsetPreference));
+            Tick(stick: Vector2.right); Tick();
+            Assert.That(Shown(), Does.Contain("霓虹落日"));
+            Assert.AreEqual(1, PlayerPrefs.GetInt(RhythmRoom.SunsetPreference));
             Tick(stick: Vector2.down); Tick();
             Assert.That(Shown(), Does.Contain("> 亮度叠加   0%"));
             var camera = game.head.GetComponent<Camera>();
@@ -1028,6 +1086,8 @@ namespace Freeman.Tests
                 int percent = Mathf.Min(i * 5, 100);
                 Assert.That(PlayerPrefs.GetInt(RealityWeightPreference), Is.EqualTo(percent));
                 Assert.That(camera.backgroundColor.a, Is.EqualTo(1 - percent / 100f).Within(.0001f));
+                Assert.That(sky.GetFloat("_Opacity"), Is.EqualTo(1 - percent / 100f).Within(.0001f));
+                Assert.AreEqual(percent == 100 ? CameraClearFlags.SolidColor : CameraClearFlags.Skybox, camera.clearFlags);
                 Assert.That(board.Find("Passthrough weight").localScale.x, Is.EqualTo(percent / 100f).Within(.0001f));
             }
             for (int i = 0; i < 21; i++) { Tick(stick: Vector2.left); Tick(); }

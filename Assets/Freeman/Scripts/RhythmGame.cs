@@ -70,6 +70,7 @@ namespace Freeman
         double recordingTrackStart;
         RhythmStage stage;
         RhythmRoom room;
+        SunsetSky previewSky;
         float stride;
         InputActionMap actions;
         InputAction start, pause, restart, menuStick, menuClick;
@@ -148,6 +149,8 @@ namespace Freeman
                 {
                     if (!songMetadata || !beatmapJson || !music)
                         throw new InvalidOperationException("Assign a song, chart and audio for desktop preview.");
+                    if (PlayerPrefs.GetInt(RhythmRoom.SunsetPreference, 1) != 0 && head.TryGetComponent<Camera>(out var camera))
+                        previewSky = new SunsetSky(camera);
                     LoadChart(Beatmap.Parse(songMetadata.text, beatmapJson.text), music);
                 }
 #endif
@@ -183,7 +186,7 @@ namespace Freeman
             foreach (var line in hiddenRays) if (line != null) line.enabled = true;
             hiddenRayVisuals.Clear(); hiddenRays.Clear();
         }
-        void OnDestroy() { actions?.Dispose(); room?.Dispose(); ReleaseChart(); }
+        void OnDestroy() { actions?.Dispose(); room?.Dispose(); previewSky?.Dispose(); ReleaseChart(); }
         void OnApplicationPause(bool paused)
         {
             room?.SetApplicationPaused(paused);
