@@ -22,7 +22,10 @@ Shader "Freeman/Rank Impact"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 float4 _Strike, _Tint;
+                float4x4 _RankToPanel;
+                float _RankPanelZ;
             CBUFFER_END
+            #include "RankProjection.hlsl"
             struct Attributes
             {
                 float3 vertex : POSITION;
@@ -39,7 +42,8 @@ Shader "Freeman/Rank Impact"
                 UNITY_SETUP_INSTANCE_ID(input);
                 Varyings o;
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                o.positionCS = TransformObjectToHClip(input.vertex);
+                float3 panel = mul(_RankToPanel, float4(input.vertex, 1)).xyz;
+                o.positionCS = RankClipPosition(input.vertex, panel.z);
                 o.at = input.vertex.xy * 2;
                 return o;
             }

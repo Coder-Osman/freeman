@@ -87,6 +87,104 @@ namespace Freeman.Tests
             }
         }
 
+        // Sampled from the side-view study in design units, before panel placement.
+        // The right vector also checks the in-flight turn, roll and uniform scale.
+        [TestCase("S", 0, .30f, -31.08615f, 14.13623f, 97.52755f, .75268f, -.06474f, .86342f)]
+        [TestCase("SS", 0, .52f, -64.15727f, 14.11936f, 74.27118f, .84506f, -.01524f, .67004f)]
+        [TestCase("SS", 1, .52f, 43.80972f, 12.30254f, 134.40454f, 1.00492f, .14297f, -.04259f)]
+        [TestCase("SSS", 1, .68f, 4.10538f, 18.10427f, 155.59819f, .69215f, -.05281f, .75891f)]
+        [TestCase("SSS", 2, .96f, 87.70128f, 18.10427f, 214.02494f, .71281f, -.12258f, .73122f)]
+        [TestCase("SSS", 2, 1.20f, 77.04691f, 0f, 53.84954f, .81965f, 0f, .57287f)]
+        public void SideViewMatchesPreview(string grade, int i, float time, float x, float y, float z,
+            float rightX, float rightY, float rightZ)
+        {
+            var letter = new GameObject("Letter").transform;
+            try
+            {
+                var view = RankView.Side;
+                view.Apply(letter, RankPose.At(grade, i, time), RankImpact.At(grade, i, time), grade,
+                    (i - (grade.Length - 1) * .5f) * 94);
+                var centre = view.Rotation * letter.localPosition;
+                var right = view.Rotation * letter.TransformVector(Vector3.right);
+                Assert.Less(Vector3.Distance(centre, new Vector3(x, y, -z)), .001f);
+                Assert.Less(Vector3.Distance(right, new Vector3(rightX, rightY, -rightZ)), .0001f);
+            }
+            finally { Object.DestroyImmediate(letter.gameObject); }
+        }
+
+        [UnityTest]
+        public IEnumerator OffCentrePanelMatchesOrthographicStudyDuringFlightAndContact()
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                Assert.Ignore("Rank projection requires a graphics device.");
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            const int width = 768, height = 384;
+            var camera = new GameObject("Study").AddComponent<Camera>();
+            camera.enabled = false;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = Color.black;
+            camera.farClipPlane = 2000;
+            camera.orthographicSize = height / 2;
+            var canvas = new GameObject("Panel", typeof(Canvas)).GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            var assets = new RankAssets();
+            var word = new RankWord(assets, canvas.transform, "Grade", new Vector2(-156, 0), 367, 136);
+            var previous = RenderTexture.active;
+            var target = RenderTexture.GetTemporary(width, height, 24);
+            var pixels = new Texture2D(width, height, TextureFormat.RGB24, false);
+            camera.targetTexture = target;
+            var asyncCompilation = UnityEditor.ShaderUtil.allowAsyncCompilation;
+            UnityEditor.ShaderUtil.allowAsyncCompilation = false;
+            try
+            {
+                Color32[] Capture(float distance, bool orthographic)
+                {
+                    camera.transform.position = Vector3.back * distance;
+                    camera.orthographic = orthographic;
+                    camera.fieldOfView = 2 * Mathf.Atan(camera.orthographicSize / distance) * Mathf.Rad2Deg;
+                    camera.Render();
+                    RenderTexture.active = target;
+                    pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+                    return pixels.GetPixels32();
+                }
+
+                foreach (float t in new[] { .52f, .68f, .96f, 1.24f, 2f })
+                {
+                    assets.SetTime(t);
+                    word.Show("SSS", t);
+                    var reference = Capture(900, true);
+                    foreach (float distance in new[] { 850f, 1500f })
+                    {
+                        var frame = Capture(distance, false);
+                        int lit = 0, changed = 0;
+                        for (int i = 0; i < frame.Length; i++)
+                        {
+                            var a = reference[i];
+                            var b = frame[i];
+                            if (a.r + a.g + a.b > 90) lit++;
+                            if (Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b) > 60) changed++;
+                        }
+                        Assert.Greater(lit, 2000);
+                        Assert.Less(changed, lit * .02f, $"Projection drift at {t}s, distance {distance}");
+                    }
+                }
+            }
+            finally
+            {
+                UnityEditor.ShaderUtil.allowAsyncCompilation = asyncCompilation;
+                RenderTexture.active = previous;
+                camera.targetTexture = null;
+                RenderTexture.ReleaseTemporary(target);
+                Object.Destroy(pixels);
+                Object.Destroy(camera.gameObject);
+                Object.Destroy(canvas.gameObject);
+                assets.Dispose();
+            }
+            yield return null;
+            yield return new ExitPlayMode();
+        }
+
         [UnityTest]
         public IEnumerator AllTenRanksShareOneMaterialAndReplayWithoutStaleLetters()
         {
@@ -105,7 +203,8 @@ namespace Freeman.Tests
                 string grade = Grades[j];
                 word.Show(grade);
                 var tilt = parent.transform.Find("Grade").localRotation;
-                var target = grade == "牛" ? Quaternion.Euler(-8, 14, 0) : Quaternion.Euler(-13, 24, 0);
+                var target = grade == "牛" ? Quaternion.Euler(-.16f * Mathf.Rad2Deg, .31f * Mathf.Rad2Deg, 0)
+                                            : Quaternion.Euler(-.23f * Mathf.Rad2Deg, .61f * Mathf.Rad2Deg, 0);
                 Assert.Less(Quaternion.Angle(tilt, target), .1f, grade);
                 for (int i = 0; i < letters.Length; i++)
                 {
@@ -116,6 +215,9 @@ namespace Freeman.Tests
                     Assert.Positive(mesh.bounds.size.z);
                     Assert.AreSame(assets.Material, letters[i].sharedMaterial);
                     letters[i].GetPropertyBlock(props);
+                    var panel = props.GetMatrix("_RankToPanel");
+                    var right = panel.MultiplyVector(Vector3.right);
+                    Assert.Less(Vector3.Distance(right, target * Vector3.right), .0001f);
                     var style = props.GetVector("_Rank");
                     Assert.AreEqual(j, style.x);
                     Assert.Greater(style.y, chroma);
@@ -141,6 +243,9 @@ namespace Freeman.Tests
             word.Show("SSS", .68f);
             var plane = parent.transform.Find("Grade/Impact 0").GetComponent<MeshRenderer>();
             Assert.IsTrue(plane.enabled);
+            Assert.AreEqual(Vector3.one * 196, plane.transform.localScale);
+            plane.GetPropertyBlock(props);
+            Assert.Greater(props.GetFloat("_RankPanelZ"), 0);
             Assert.Less(plane.sortingOrder, letters[0].sortingOrder);
             Assert.IsTrue(assets.ImpactMaterial.shader.isSupported);
             letters[0].GetPropertyBlock(props);

@@ -465,7 +465,7 @@ namespace Freeman.Tests
                     var board = wall.Find("Scoreboard");
                     Assert.That(board.GetComponent<Canvas>().renderMode, Is.EqualTo(RenderMode.WorldSpace));
                     Assert.That(board.Find("Score").GetComponent<Text>().text, Is.EqualTo(game.Judge.LiveResult.PercentText));
-                    Assert.That(board.Find("Grade/Letter 0").GetComponent<MeshFilter>().sharedMesh.name, Is.EqualTo("牛"));
+                    Assert.That(board.Find("Grade/Letter 0").GetComponent<MeshFilter>().sharedMesh.name, Is.EqualTo("SSS"));
                     Assert.That(board.Find("Combo").GetComponent<Text>().text, Is.EqualTo(game.Judge.Combo.ToString("00")));
                     Assert.That(Vector3.Dot(board.forward, (wall.position - walls.position).normalized), Is.GreaterThan(.999f));
                 }

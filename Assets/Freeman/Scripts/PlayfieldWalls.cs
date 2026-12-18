@@ -164,7 +164,7 @@ namespace Freeman
                 }
                 lastMisses = judge.Misses;
                 lastHundredths = result.Hundredths;
-                foreach (var word in grades) word.Show(result.Grade);
+                foreach (var word in grades) word.Show(result.LiveGrade);
                 Set(primary, result.PercentText);
             }
             if (lastCombo != judge.Combo)

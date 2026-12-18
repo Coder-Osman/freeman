@@ -51,26 +51,39 @@ namespace Freeman
                     return default;
             }
         }
+    }
 
-        public void Apply(Transform obj, RankPose pose, string grade, float x)
+    // The preview uses YXZ, +Z toward the viewer. Reflect Z once for Unity.
+    // Layout (wall, result, icon) never changes the camera or the motion.
+    internal readonly struct RankView
+    {
+        public static readonly RankView Side = new RankView(.23f, .61f);
+        public static readonly RankView Shallow = new RankView(.16f, .31f);
+        public readonly Quaternion Rotation;
+        readonly float offset, rise;
+
+        RankView(float pitch, float yaw)
         {
-            // The grade sits left of the viewer. Compensate parallax so the
-            // next airborne S clears the one already planted on the panel.
+            Rotation = Quaternion.Euler(-pitch * Mathf.Rad2Deg, yaw * Mathf.Rad2Deg, 0);
+            offset = Mathf.Tan(yaw) * Mathf.Cos(pitch);
+            rise = Mathf.Sin(pitch);
+        }
+
+        public void Apply(Transform letter, RankPose pose, RankImpact hit, string grade, float x)
+        {
+            // Keep the drive in the word's own frame. The projection onto
+            // the score panel is shared by the glyph and its contact wave.
             bool gold = grade == "牛";
-            float distance = 106 * Power * Approach;
-            bool secondMirror = grade == "SS" && x > 0;
-            float travel = grade == "SSS" ? .68f : grade == "SS" ? .43f : gold ? .22f : .30f;
-            float offset = distance * (secondMirror ? .79f : travel);
-            float rise = gold ? 20 : grade == "SSS" ? 34 : 31;
-            float size = gold
-                ? 1 + (pose.Scale - 1) * Approach * .22f - .115f * Approach * Power
-                : 1 + (pose.Scale - 1) * Approach - .015f * Approach * Power;
-            // The second mirror turns its broad face toward the viewer in flight.
-            if (secondMirror) size -= .055f * Approach;
-            obj.localPosition = new Vector3(x * (1 + .085f * Approach) + offset, rise * Power * Approach, -distance);
-            var rotation = (pose.Rotation + Vector3.right * (gold ? 24 : -13)) * Approach;
-            obj.localRotation = Quaternion.Euler(rotation);
-            obj.localScale = Vector3.one * size;
+            float approach = hit.Approach;
+            float lift = hit.Power * approach;
+            float distance = 128 * lift;
+            float travel = grade == "SSS" || x > 0 ? .105f : grade == "SS" ? -.24f : gold ? -.19f : -.35f;
+            var position = new Vector3(x * (1 + .085f * approach) + distance * (offset + travel),
+                distance * rise + 21 * lift, -distance);
+            var rotation = (pose.Rotation + Vector3.right * (gold ? 24 : -13)) * approach;
+            float size = 1 + (pose.Scale - 1) * approach * (gold ? .45f : 1) + (grade.Length > 1 ? .13f : .205f) * lift;
+            letter.SetLocalPositionAndRotation(position, Quaternion.Euler(rotation));
+            letter.localScale = Vector3.one * size;
         }
     }
 }
