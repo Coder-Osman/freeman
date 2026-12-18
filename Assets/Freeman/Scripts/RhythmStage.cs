@@ -79,7 +79,7 @@ namespace Freeman
             floor = MakePrimitive("Ground reference grid", PrimitiveType.Plane, game.floorMaterial, Root);
             walls = new PlayfieldWalls(Root, ranks: ranks);
             if (!game.ThirdPerson && game.head.TryGetComponent<Camera>(out var camera))
-                edgeGuide = new NoteEdgeGuide(camera);
+                edgeGuide = new NoteEdgeGuide(camera, NoteEdgeGuide.SavedHalfAngle);
             if (game.Map.Sphere?.Keys.Count > 1 || !game.Map.AudioEnd.HasValue)
                 movementGuide = new MovementGuide(Root, game.Map, game.Stride, game.reach, game.NoteApproachSeconds);
             if (game.AutoPlaying && game.AutomaticHits)

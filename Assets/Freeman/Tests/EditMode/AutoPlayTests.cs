@@ -59,7 +59,7 @@ namespace Freeman.Tests
             var invitation = RhythmTutorial.InvitationPreference;
             int previous = PlayerPrefs.GetInt(invitation, -1);
             PlayerPrefs.SetInt(invitation, 1);
-            try { Tick(true); room.AdvanceBackground(RhythmRoom.CalibrationFadeSeconds); }
+            try { Tick(true); RhythmRoomTests.ConfirmView(room); room.AdvanceBackground(RhythmRoom.CalibrationFadeSeconds); }
             finally
             {
                 if (previous < 0) PlayerPrefs.DeleteKey(invitation);

@@ -8,18 +8,31 @@ namespace Freeman
     // an active note renderer: the cue starts before the note itself appears.
     internal sealed class NoteEdgeGuide
     {
+        internal const string AnglePreference = "Freeman.Room.ViewHalfAngleDegrees";
+        internal const int StepDegrees = 5, SafetyMargin = 10, MaxDegrees = 90;
+        internal static int SavedHalfAngle
+        {
+            get
+            {
+                int angle = PlayerPrefs.GetInt(AnglePreference, 0);
+                return angle > 0 && angle <= MaxDegrees - SafetyMargin ? angle : 0;
+            }
+        }
+
         [System.Flags]
         internal enum Side { None = 0, Left = 1, Right = 2, Both = Left | Right }
 
         internal struct Frame
         {
             readonly double lead;
+            readonly float slope;
             readonly Matrix4x4 view, leftClip, rightClip;
             internal Side Sides { get; private set; }
 
-            internal Frame(double noteLead, Matrix4x4 view, Matrix4x4 leftClip, Matrix4x4 rightClip)
+            internal Frame(double noteLead, Matrix4x4 view, Matrix4x4 leftClip, Matrix4x4 rightClip, float halfAngle = 0)
             {
                 lead = 1.5 * noteLead;
+                slope = Mathf.Tan(halfAngle * Mathf.Deg2Rad);
                 this.view = view;
                 this.leftClip = leftClip;
                 this.rightClip = rightClip;
@@ -41,6 +54,14 @@ namespace Freeman
                     return;
                 }
 
+                // Calibration measures head-relative yaw, independent of IPD, depth and pitch.
+                if (slope > 0)
+                {
+                    if (Mathf.Abs(headSpace.x) > -headSpace.z * slope + .000001f)
+                        Sides |= headSpace.x < 0 ? Side.Left : Side.Right;
+                    return;
+                }
+
                 // A note inside either eye's horizontal frustum needs no turn.
                 // Looking above or below a note alone must not request a turn.
                 var p = new Vector4(target.x, target.y, target.z, 1);
@@ -52,23 +73,26 @@ namespace Freeman
 
         readonly Camera camera;
         readonly Material material;
+        readonly int halfAngle;
         readonly Mesh strips;
         static readonly int SidesId = Shader.PropertyToID("_Sides");
 
-        internal NoteEdgeGuide(Camera camera)
+        static readonly int LeftRayId = Shader.PropertyToID("_LeftRay");
+        static readonly int RightRayId = Shader.PropertyToID("_RightRay");
+
+        internal NoteEdgeGuide(Camera camera, int halfAngle = 0)
         {
             this.camera = camera;
+            this.halfAngle = halfAngle;
             material = new Material(Resources.Load<Shader>("Freeman/NoteEdgeGuide"));
-            // Clip space spans [-1,1]. Z carries the gradient from inner to outer edge.
-            const float stripWidth = .25f; // Fraction of each rendered eye viewport per side.
-            const float inner = 1f - 2f * stripWidth;
+            // X selects the side. Z runs from the inner to the outer edge in the shader.
             strips = new Mesh
             {
                 name = "Offscreen note edge strips",
                 vertices = new[]
                 {
-                    new Vector3(-1,-1,1), new Vector3(-inner,-1,0), new Vector3(-1,1,1), new Vector3(-inner,1,0),
-                    new Vector3(1,-1,1), new Vector3(inner,-1,0), new Vector3(1,1,1), new Vector3(inner,1,0)
+                    new Vector3(-1,-1,1), new Vector3(-.5f,-1,0), new Vector3(-1,1,1), new Vector3(-.5f,1,0),
+                    new Vector3(1,-1,1), new Vector3(.5f,-1,0), new Vector3(1,1,1), new Vector3(.5f,1,0)
                 },
                 triangles = new[] { 0,1,2, 2,1,3, 4,5,6, 6,5,7 }
             };
@@ -79,6 +103,7 @@ namespace Freeman
         {
             Matrix4x4 world = stage.localToWorldMatrix;
             Matrix4x4 view = camera.worldToCameraMatrix * world;
+            if (halfAngle > 0) return new Frame(noteLead, view, default, default, halfAngle);
             if (!camera.stereoEnabled)
             {
                 Matrix4x4 clip = camera.projectionMatrix * view;
@@ -89,11 +114,23 @@ namespace Freeman
             return new Frame(noteLead, view, Clip(Camera.StereoscopicEye.Left), Clip(Camera.StereoscopicEye.Right));
         }
 
-        internal void Draw(Side sides)
+        internal void Draw(Side sides) => Draw(sides, halfAngle, false);
+
+        internal void DrawCalibration(int angle) => Draw(Side.Both, angle, true);
+
+        void Draw(Side sides, int angle, bool calibrating)
         {
             if (sides == Side.None) return;
             material.SetVector(SidesId, new Vector4((sides & Side.Left) != 0 ? 1 : 0,
-                (sides & Side.Right) != 0 ? 1 : 0, 0, 0));
+                (sides & Side.Right) != 0 ? 1 : 0, calibrating ? 1 : 0, calibrating || angle > 0 ? 1 : 0));
+            if (calibrating || angle > 0)
+            {
+                // Project directions at infinity so the same bearing is used in both eyes.
+                Vector3 forward = camera.transform.forward * Mathf.Cos(angle * Mathf.Deg2Rad);
+                Vector3 right = camera.transform.right * Mathf.Sin(angle * Mathf.Deg2Rad);
+                material.SetVector(LeftRayId, forward - right);
+                material.SetVector(RightRayId, forward + right);
+            }
             // Submit for this camera and frame only. Pauses and scene transitions
             // cannot leave a head-locked renderer behind.
             var draw = new RenderParams(material)

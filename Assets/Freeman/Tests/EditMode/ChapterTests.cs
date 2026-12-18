@@ -72,7 +72,7 @@ namespace Freeman.Tests
             var invitation = RhythmTutorial.InvitationPreference;
             int previous = PlayerPrefs.GetInt(invitation, -1);
             PlayerPrefs.SetInt(invitation, 1);
-            try { Confirm(); }
+            try { Confirm(); RhythmRoomTests.ConfirmView(room); }
             finally
             {
                 if (previous < 0) PlayerPrefs.DeleteKey(invitation);

@@ -94,6 +94,82 @@ namespace Freeman.Tests
             Assert.AreEqual((Side)expected, frame.Sides);
         }
 
+        [TestCase(-1, (int)Side.Left)] [TestCase(1, (int)Side.Right)]
+        public void SavedBearingOverridesRenderFrustumAtEveryDepth(int sign, int expected)
+        {
+            var projection = Matrix4x4.Perspective(120, 1, .01f, 100);
+            var frame = new NoteEdgeGuide.Frame(.6, Matrix4x4.identity, projection, projection, 45);
+            frame.Include(NoteState.Pending, .9, new Vector3(sign, 2, -1));
+            frame.Include(NoteState.Pending, .91, new Vector3(sign * 1.5f, 0, -1));
+            Assert.AreEqual(Side.None, frame.Sides);
+            frame.Include(NoteState.Pending, .9, new Vector3(sign * .51f, -1, -.5f));
+            Assert.AreEqual((Side)expected, frame.Sides);
+        }
+
+        [UnityTest]
+        public IEnumerator CalibrationLinesAndArrowsShareAngularProjection()
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                Assert.Ignore("Requires a graphics device.");
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            const int size = 512;
+            var camera = new GameObject("Calibration test camera", typeof(Camera)).GetComponent<Camera>();
+            camera.enabled = false;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = Color.black;
+            var target = new RenderTexture(size, size, 24);
+            var pixels = new Texture2D(size, size, TextureFormat.RGB24, false);
+            var previous = RenderTexture.active;
+            camera.targetTexture = target;
+            camera.aspect = 1;
+            camera.fieldOfView = 90;
+            var guide = new NoteEdgeGuide(camera, 30);
+            void Read()
+            {
+                camera.Render();
+                RenderTexture.active = target;
+                pixels.ReadPixels(new Rect(0, 0, size, size), 0, 0);
+            }
+            bool Red(int x)
+            {
+                var c = pixels.GetPixel(x, 256);
+                return c.r > .9f && c.g < .2f;
+            }
+            try
+            {
+                guide.DrawCalibration(0);
+                Read();
+                Assert.IsTrue(Red(256));
+                yield return null;
+                camera.transform.SetPositionAndRotation(new Vector3(3,2,-4), Quaternion.Euler(20,68,0));
+                guide.DrawCalibration(30);
+                Read();
+                Assert.True(Red(108) && Red(403));
+                Assert.False(Red(256));
+                yield return null;
+                guide.DrawCalibration(50);
+                Read();
+                for (int x = 0; x < size; x++) Assert.False(Red(x));
+                yield return null;
+                guide.Draw(Side.Both);
+                Read();
+                Assert.Greater(pixels.GetPixel(118, 256).g, .95f);
+                Assert.Greater(pixels.GetPixel(393, 256).g, .95f);
+                Assert.Less(pixels.GetPixel(256, 256).g, .01f);
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                camera.targetTexture = null;
+                guide.Dispose();
+                Object.Destroy(pixels);
+                Object.Destroy(target);
+                Object.Destroy(camera.gameObject);
+            }
+            yield return new ExitPlayMode();
+        }
+
         [UnityTest]
         public IEnumerator LightAndOutwardArrowStayInTheOuterQuarterAndClearTogether()
         {

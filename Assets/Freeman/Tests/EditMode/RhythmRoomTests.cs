@@ -338,6 +338,7 @@ namespace Freeman.Tests
             game.head.position += Vector3.right * 7;
             Tick(true);
             Tick(true);
+            ConfirmView(room);
             Tick();
 
             var root = game.transform.Find("Freeman Room (Runtime)");
@@ -995,6 +996,18 @@ namespace Freeman.Tests
                 Assert.IsTrue(requested);
                 Assert.IsNull(owner.transform.Find("Freeman Room (Runtime)/Song posters"));
                 Tick(confirm: true);
+                Assert.That(title.text, Does.Contain("视角调试"));
+                Assert.That(actions.text, Does.Contain("按 A"));
+                Assert.IsNull(owner.transform.Find("Freeman Room (Runtime)/Song posters"));
+                Tick(back: true);
+                Assert.That(title.text, Does.Contain("确认场地"));
+                Assert.IsNull(room.ViewCalibrationDegrees);
+                Tick(confirm: true);
+                room.SetApplicationPaused(true);
+                room.Update(true, false, false, Vector2.right);
+                Assert.AreEqual(0, room.ViewCalibrationDegrees);
+                room.SetApplicationPaused(false);
+                ConfirmView(room);
                 Assert.True(requested, "Leave the real world visible while transitioning back to the lobby.");
                 room.AdvanceBackground(RhythmRoom.CalibrationFadeSeconds / 2);
                 Assert.True(requested);
@@ -1087,6 +1100,7 @@ namespace Freeman.Tests
             Tick(confirm: true);
             Assert.IsNull(owner.transform.Find("Freeman Room (Runtime)/Song posters"));
             Tick(confirm: true); // Accept the completed outline.
+            ConfirmView((RhythmRoom)room);
             ((RhythmRoom)room).AdvanceBackground(RhythmRoom.CalibrationFadeSeconds);
             var hall = owner.transform.Find("Freeman Room (Runtime)/Song posters");
             Assert.That(hall, Is.Not.Null);
@@ -1426,6 +1440,46 @@ namespace Freeman.Tests
             yield return new ExitPlayMode();
         }
 
+        internal static void ConfirmView(RhythmRoom room, bool skipInvitation = false)
+        {
+            const string key = NoteEdgeGuide.AnglePreference;
+            int before = PlayerPrefs.GetInt(key, -1);
+            int invitation = PlayerPrefs.GetInt(RhythmTutorial.InvitationPreference, -1);
+            try
+            {
+                if (skipInvitation) PlayerPrefs.SetInt(RhythmTutorial.InvitationPreference, 1);
+                Assert.AreEqual(0, room.ViewCalibrationDegrees);
+                Assert.False(room.InLobby);
+                room.Update(true, false, false, default);
+                Assert.AreEqual(0, room.ViewCalibrationDegrees, "No confirmation with an empty field of view.");
+                room.Update(false, false, false, Vector2.up);
+                room.Update(false, false, false, default);
+                for (int step = 1; step <= 12; step++)
+                {
+                    room.Update(false, false, false, Vector2.right);
+                    room.Update(false, false, false, Vector2.right);
+                    room.Update(false, false, false, default);
+                    Assert.AreEqual(5 * step, room.ViewCalibrationDegrees);
+                }
+                room.Update(false, false, false, Vector2.left);
+                Assert.AreEqual(55, room.ViewCalibrationDegrees);
+                Assert.AreEqual(before, PlayerPrefs.GetInt(key, -1));
+                room.Update(true, false, false, default);
+                Assert.IsNull(room.ViewCalibrationDegrees);
+                Assert.AreEqual(45, NoteEdgeGuide.SavedHalfAngle);
+            }
+            finally
+            {
+                if (before < 0) PlayerPrefs.DeleteKey(key); else PlayerPrefs.SetInt(key, before);
+                if (skipInvitation)
+                {
+                    if (invitation < 0) PlayerPrefs.DeleteKey(RhythmTutorial.InvitationPreference);
+                    else PlayerPrefs.SetInt(RhythmTutorial.InvitationPreference, invitation);
+                }
+                PlayerPrefs.Save();
+            }
+        }
+
         internal static void SettleBackground(RhythmRoom room)
         {
             room.AdvanceBackground(RhythmRoom.CalibrationFadeSeconds);
@@ -1479,6 +1533,7 @@ namespace Freeman.Tests
             Tick(confirm: true);
             Assert.IsNull(owner.transform.Find("Freeman Room (Runtime)/Song posters"));
             Tick(confirm: true); // Accept the completed outline.
+            ConfirmView((RhythmRoom)room);
             ((RhythmRoom)room).AdvanceBackground(RhythmRoom.CalibrationFadeSeconds);
             var hall = owner.transform.Find("Freeman Room (Runtime)/Song posters");
             Assert.That(hall, Is.Not.Null);
