@@ -67,15 +67,16 @@ Shader "Freeman/Wall Grid"
                 // The display shares its scale with the wall text, even in narrow rooms.
                 float2 q = (p - float2(0, _Wall.w)) / _Unit;
                 float2 px = aa / _Unit;
-                float2 mask = 1 - smoothstep(float2(264,86), float2(360,133), abs(q));
+                float2 mask = 1 - smoothstep(lerp(float2(432,88),float2(264,86),_Lobby),
+                    lerp(float2(520,142),float2(360,133),_Lobby),abs(q));
                 half back = mask.x * mask.y;
-                half divider = (1 - _Lobby) * (1 - smoothstep(1, 1 + aa.x / _Unit, abs(q.x - 52))) *
+                half divider = (1 - _Lobby) * (1 - smoothstep(1, 1 + aa.x / _Unit, min(abs(q.x + 207), abs(q.x - 193)))) *
                                (1 - smoothstep(34, 75, abs(q.y)));
                 half rule = (1 - smoothstep(1.5 - px.y, 1.5 + px.y, abs(q.y + 77))) *
-                            (1 - smoothstep(224, 308, abs(q.x)));
+                            (1 - smoothstep(lerp(370,224,_Lobby), lerp(500,308,_Lobby), abs(q.x)));
                 color = lerp(color, half3(.005,.017,.036), back);
                 color = lerp(color, half3(.22,.54,.63), divider);
-                color = lerp(color, q.x < 52 ? half3(.28,.61,.99) : half3(.16,.95,.72), .78 * rule);
+                color = lerp(color, q.x < lerp(193,52,_Lobby) ? half3(.28,.61,.99) : half3(.16,.95,.72), .78 * rule);
                 opacity = lerp(opacity, .83, back);
                 return half4(color, saturate(opacity) * smoothstep(0, .55, _Wall.y - p.y));
             }

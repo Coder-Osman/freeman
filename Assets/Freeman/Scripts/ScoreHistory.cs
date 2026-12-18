@@ -14,9 +14,12 @@ namespace Freeman
         [Serializable]
         internal sealed class Entry
         {
-            public int player, score, combo;
+            public int player, score, maxScore, combo;
             public long utc;
             public string song, chart;
+
+            // Older performance-v1 records only stored raw points.
+            public ChartScore Result(int chartMaximum) => new ChartScore(score, maxScore == 0 ? chartMaximum : maxScore);
         }
 
         readonly string file;
@@ -44,7 +47,7 @@ namespace Freeman
                     try { e = JsonUtility.FromJson<Entry>(line); }
                     catch (ArgumentException) { ReadError = true; continue; }
                     if (e == null || string.IsNullOrWhiteSpace(e.song) || string.IsNullOrWhiteSpace(e.chart) ||
-                        e.player < 1 || e.player > Players || e.score < 0 || e.combo < 0 ||
+                        e.player < 1 || e.player > Players || e.score < 0 || e.maxScore < 0 || e.combo < 0 ||
                         e.utc <= 0 || e.utc > DateTime.MaxValue.Ticks)
                     { ReadError = true; continue; }
                     entries.Add(e);
@@ -57,11 +60,11 @@ namespace Freeman
             }
         }
 
-        public void Add(string song, string chart, int player, int score, int combo, DateTime utc)
+        public void Add(string song, string chart, int player, ChartScore result, int combo, DateTime utc)
         {
             Load();
-            var entry = new Entry { song = song, chart = chart, player = player, score = score, combo = combo,
-                utc = utc.ToUniversalTime().Ticks };
+            var entry = new Entry { song = song, chart = chart, player = player, score = result.Points,
+                maxScore = result.Maximum, combo = combo, utc = utc.ToUniversalTime().Ticks };
             entries.Add(entry);
             try
             {
@@ -76,12 +79,13 @@ namespace Freeman
             }
         }
 
-        public Entry[] Read(string song, string chart, Order order)
+        public Entry[] Read(string song, string chart, Order order, int chartMaximum)
         {
             Load();
             var runs = entries.Where(e => e.song == song && e.chart == chart);
             if (order == Order.Time) return runs.OrderByDescending(e => e.utc).ToArray();
-            var byScore = runs.OrderByDescending(e => e.score).ThenByDescending(e => e.combo).ThenByDescending(e => e.utc);
+            var byScore = runs.OrderByDescending(e => e.Result(chartMaximum).Ratio)
+                .ThenByDescending(e => e.combo).ThenByDescending(e => e.utc);
             return order == Order.Player
                 ? byScore.GroupBy(e => e.player).OrderBy(g => g.Key).Select(g => g.First()).ToArray()
                 : byScore.ToArray();

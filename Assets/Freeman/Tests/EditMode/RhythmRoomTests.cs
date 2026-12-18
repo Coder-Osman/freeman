@@ -1721,7 +1721,12 @@ namespace Freeman.Tests
             var summary = results.transform.parent;
             string Label(string name) => summary.Find(name).GetComponent<Text>().text;
             Assert.AreEqual("演奏完成", Label("Result heading"));
-            Assert.That(Label("Run summary"), Does.Contain("最高连击").And.Contain("音符总数"));
+            Assert.AreEqual("得分", Label("Score label"));
+            Assert.AreEqual(game.Judge.Result.PercentText, Label("Final score"));
+            Assert.AreEqual("最高连击", Label("Combo label"));
+            Assert.AreEqual(game.Judge.MaxCombo.ToString("00"), Label("Max combo"));
+            Assert.AreEqual("音符总数", Label("Notes label"));
+            Assert.AreEqual(game.Map.Notes.Length.ToString(), Label("Total notes"));
             Assert.AreEqual("音符类型", Label("Type heading"));
             Assert.AreEqual("完美", Label("Perfect heading"));
             Assert.AreEqual("良好", Label("Good heading"));

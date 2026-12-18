@@ -14,7 +14,7 @@ namespace Freeman
         internal void RecordPerformance()
         {
             if (playingSong == null || game.AutoPlaying || game.AutomaticHits || WorkshopActive || game.State != SessionState.Finished) return;
-            scores.Add(playingSong.Id, playingSong.Current.Key, player, game.Judge.Score, game.Judge.MaxCombo, DateTime.UtcNow);
+            scores.Add(playingSong.Id, playingSong.Current.Key, player, game.Judge.Result, game.Judge.MaxCombo, DateTime.UtcNow);
         }
 
         sealed class HistoryCard : SideCard
@@ -22,12 +22,13 @@ namespace Freeman
             const int PageSize = 6;
             const double Duration = .32;
             readonly Text playerLabel, pageLabel, empty;
-            readonly Text[,] rows = new Text[PageSize, 5];
+            readonly Text[,] rows = new Text[PageSize, 6];
+            readonly RankIcon[] grades = new RankIcon[PageSize];
             readonly Text[] tabs = new Text[3];
             readonly Image[] pills = new Image[3];
             ScoreHistory.Entry[] records;
             ScoreHistory.Order order;
-            int page, pages, step;
+            int page, pages, step, chartMaximum;
             double began;
             bool changed;
             public float Flip { get; private set; }
@@ -44,9 +45,9 @@ namespace Freeman
                     pills[i] = Tile("Tab " + i, x, 238, 232, 60, Surface);
                     tabs[i] = Label("Order " + i, names[i], x - 115, 238, 230, 26, Ink, true);
                 }
-                int[] xPos = { -319, -203, -46, 103, 260 };
-                int[] widths = { 75, 136, 163, 119, 190 };
-                string[] columns = { "序号", "玩家", "得分", "连击", "日期" };
+                int[] xPos = { -326, -231, -104, 7, 100, 256 };
+                int[] widths = { 72, 118, 136, 86, 100, 212 };
+                string[] columns = { "序号", "玩家", "得分", "评级", "连击", "日期" };
                 for (int r = -1; r < PageSize; r++)
                 {
                     int y = 165 - (r + 1) * 61;
@@ -55,9 +56,10 @@ namespace Freeman
                     {
                         int width = widths[c];
                         var label = Label(r < 0 ? columns[c] : $"Cell {r} {c}", r < 0 ? columns[c] : "",
-                            xPos[c] - width / 2, y, width, r < 0 ? 21 : c == 4 ? 20 : 24,
+                            xPos[c] - width / 2, y, width, r < 0 ? 21 : c == 5 ? 20 : 24,
                             r < 0 ? Muted : c == 2 ? Mint : Ink, true);
                         if (r >= 0) rows[r,c] = label;
+                        if (r >= 0 && c == 3) grades[r] = new RankIcon(label.rectTransform, 84);
                     }
                 }
                 empty = Label("Empty", "暂无成绩", -352, -55, 704, 25, Muted, true);
@@ -76,7 +78,8 @@ namespace Freeman
             void Load(RhythmRoom room)
             {
                 var song = room.centeredSong;
-                records = room.scores.Read(song.Id, song.Current.Key, order);
+                chartMaximum = ChartScore.MaximumFor(song.Current.Map);
+                records = room.scores.Read(song.Id, song.Current.Key, order, chartMaximum);
                 pages = Math.Max(1, (records.Length + PageSize - 1) / PageSize);
             }
 
@@ -93,14 +96,17 @@ namespace Freeman
                 {
                     int index = page * PageSize + r;
                     bool visible = index < records.Length;
-                    for (int col = 0; col < 5; col++) rows[r,col].enabled = visible;
-                    if (!visible) continue;
+                    for (int col = 0; col < rows.GetLength(1); col++) rows[r,col].enabled = visible;
+                    if (!visible) { grades[r].Show(null); continue; }
                     var item = records[index];
                     rows[r,0].text = (index + 1).ToString("00");
                     rows[r,1].text = $"玩家 {item.player:00}";
-                    rows[r,2].text = item.score.ToString("000000");
-                    rows[r,3].text = item.combo.ToString();
-                    rows[r,4].text = new DateTime(item.utc, DateTimeKind.Utc).ToLocalTime().ToString("yy/MM/dd HH:mm");
+                    var result = item.Result(chartMaximum);
+                    rows[r,2].text = result.PercentText;
+                    rows[r,3].text = result.Grade;
+                    rows[r,3].enabled = !grades[r].Show(result.Grade);
+                    rows[r,4].text = item.combo.ToString();
+                    rows[r,5].text = new DateTime(item.utc, DateTimeKind.Utc).ToLocalTime().ToString("yy/MM/dd HH:mm");
                 }
                 pageLabel.text = room.scores.WriteError ? "有成绩未写入本机" : room.scores.ReadError ? "已跳过无法读取的成绩" :
                     $"难度 {room.centeredSong.Current.Level}       {page + 1} / {pages} 页";

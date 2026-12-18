@@ -36,6 +36,9 @@ namespace Freeman.Tests
             judge.StepAutoplay(map.BeatToSeconds(map.EndBeat) + 2);
             int holds = map.Notes.Count(n => n.Hold.Length > 1);
             Assert.That(events, Is.EqualTo(map.Notes.Length + holds));
+            Assert.That(judge.Score, Is.EqualTo(map.Notes.Length * 1000 + holds * 500));
+            Assert.That(judge.Result.PercentText, Is.EqualTo("100.00%"));
+            Assert.That(judge.Result.Grade, Is.EqualTo("牛"));
             Assert.That(judge.Perfect, Is.EqualTo(map.Notes.Length));
             Assert.That(judge.MaxCombo, Is.EqualTo(map.Notes.Length));
             Assert.That(judge.HoldsCompleted, Is.EqualTo(holds));
@@ -362,7 +365,7 @@ namespace Freeman.Tests
                 Assert.Less(RhythmRoomArea.Horizontal(position - head.position).magnitude, .001f);
                 Render(game.Map.EndBeat + 8);
                 Assert.AreEqual(SessionState.Finished, game.State);
-                Assert.IsEmpty(scores.Read("Gekkou", "freedom", ScoreHistory.Order.Time));
+                Assert.IsEmpty(scores.Read("Gekkou", "freedom", ScoreHistory.Order.Time, game.Judge.MaxScore));
                 game.RecordingFrameSeconds = null;
                 room.Update(false, true, false, default);
                 Assert.IsTrue(room.InLobby);
@@ -444,7 +447,8 @@ namespace Freeman.Tests
                 {
                     var board = wall.Find("Scoreboard");
                     Assert.That(board.GetComponent<Canvas>().renderMode, Is.EqualTo(RenderMode.WorldSpace));
-                    Assert.That(board.Find("Score").GetComponent<Text>().text, Is.EqualTo(game.Judge.Score.ToString("000000")));
+                    Assert.That(board.Find("Score").GetComponent<Text>().text, Is.EqualTo(game.Judge.LiveResult.PercentText));
+                    Assert.That(board.Find("Grade/Letter 0").GetComponent<MeshFilter>().sharedMesh.name, Is.EqualTo("牛"));
                     Assert.That(board.Find("Combo").GetComponent<Text>().text, Is.EqualTo(game.Judge.Combo.ToString("00")));
                     Assert.That(Vector3.Dot(board.forward, (wall.position - walls.position).normalized), Is.GreaterThan(.999f));
                 }
@@ -487,10 +491,30 @@ namespace Freeman.Tests
             Assert.That(game.State, Is.EqualTo(SessionState.Finished));
             Assert.IsFalse(walls.gameObject.activeSelf);
             Assert.That(game.Judge.Perfect, Is.EqualTo(game.Map.Notes.Length));
+            Assert.That(head.Find("Freeman Results/Final score").GetComponent<Text>().text, Is.EqualTo("100.00%"));
+            Assert.That(head.Find("Freeman Results/Final grade/Letter 0").GetComponent<MeshFilter>().sharedMesh.name, Is.EqualTo("牛"));
+            Assert.That(head.Find("Freeman Results/Max combo").GetComponent<Text>().text, Is.EqualTo(game.Judge.MaxCombo.ToString("00")));
             Assert.That(head.Find("Freeman Results/Result actions").GetComponent<Text>().text, Does.Contain("再播一次"));
+            var results = head.Find("Freeman Results");
+            var background = results.Find("Background").GetComponent<Image>().material;
+            Assert.That(background.shader.name, Is.EqualTo("Freeman/Result Panel"));
+            Assert.IsTrue(background.shader.isSupported);
+            Assert.That(results.Find("Run summary").GetComponent<Text>().text, Is.EqualTo("全完美"));
+            // The animated result must finish even when playback time is frozen.
+            var stage = (RhythmStage)typeof(RhythmGame).GetField("stage", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(game);
+            double end = Time.unscaledTimeAsDouble;
+            stage.AnimateResults(end + .73);
+            var impact = results.Find("Final grade/Impact 0").GetComponent<MeshRenderer>();
+            Assert.IsTrue(impact.enabled);
+            Assert.AreEqual(Vector3.one, results.Find("Final grade/Letter 0").localScale);
+            stage.AnimateResults(end + 2);
+            Assert.IsFalse(impact.enabled);
+            Assert.AreEqual(Vector3.one, results.Find("Final grade/Letter 0").localScale);
+            Assert.AreEqual("100.00%", results.Find("Final score").GetComponent<Text>().text);
             game.RecordingFrameSeconds = null;
             Tick(a:true);
             Assert.That(game.Judge.Perfect, Is.Zero);
+            Assert.IsFalse(head.Find("Freeman Results").gameObject.activeSelf);
             Assert.That(game.State, Is.EqualTo(SessionState.Playing));
             game.SendMessage("LateUpdate");
             VerifyBoards();

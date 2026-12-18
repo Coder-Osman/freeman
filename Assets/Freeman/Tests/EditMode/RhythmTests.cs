@@ -92,9 +92,15 @@ namespace Freeman.Tests
         {
             var map=Parse("[{\"t\":0,\"x\":0,\"y\":0,\"hold\":[{\"t\":2,\"x\":1,\"y\":0}]},{\"t\":0,\"x\":0,\"y\":0,\"swing\":90},{\"t\":2,\"x\":0,\"y\":0}]");
             var judge=new RhythmJudge(map,.7f);
+            Assert.AreEqual(3500, judge.MaxScore);
+            Assert.AreEqual("0.00%", judge.Result.PercentText);
+            Assert.AreEqual("100.00%", judge.LiveResult.PercentText);
             var events=new System.Collections.Generic.List<(int,Judgement,double)>();
             judge.Judged+=(index,result)=>events.Add((index,result,judge.JudgementSeconds));
             judge.StepAutoplay(.379); Assert.IsEmpty(events);
+            judge.StepAutoplay(.38);
+            Assert.AreEqual("28.57%", judge.Result.PercentText, "The hold earns its points only on completion.");
+            Assert.AreEqual("100.00%", judge.LiveResult.PercentText, "Active holds keep their potential points.");
             judge.StepAutoplay(2); judge.StepAutoplay(2); judge.StepAutoplay(1);
             CollectionAssert.AreEqual(new[]{(0,Judgement.HoldStart,.38),(1,Judgement.Perfect,.38),
                 (0,Judgement.HoldComplete,.88),(2,Judgement.Perfect,.88)},events);
@@ -103,6 +109,7 @@ namespace Freeman.Tests
             Assert.AreEqual(1,judge.HoldPerfect); Assert.AreEqual(1,judge.FlickPerfect); Assert.AreEqual(1,judge.TapPerfect);
             Assert.AreEqual(0,judge.HoldGood+judge.FlickGood+judge.TapGood);
             var manual=new RhythmJudge(map,.7f); manual.Step(2,Off,Off);
+            Assert.AreEqual("0.00%", manual.LiveResult.PercentText);
             Assert.AreEqual(3,manual.Misses); Assert.Zero(manual.Perfect);
             Assert.AreEqual(1,manual.HoldMiss); Assert.AreEqual(1,manual.FlickMiss); Assert.AreEqual(1,manual.TapMiss);
         }
@@ -119,7 +126,9 @@ namespace Freeman.Tests
                     : TapApproach(target);
                 judge.Step(map.BeatToSeconds(note.Beat) + .10, hand, Off);
             }
+            Assert.AreEqual("88.57%", judge.LiveResult.PercentText, "Only the Good has cost points so far.");
             judge.Step(map.BeatToSeconds(map.EndBeat) + 1, Off, Off);
+            Assert.AreEqual(judge.Result, judge.LiveResult);
             Assert.AreEqual(1, judge.TapGood);
             Assert.AreEqual(1, judge.FlickPerfect);
             Assert.Zero(judge.FlickGood);
@@ -130,6 +139,8 @@ namespace Freeman.Tests
             Assert.AreEqual(1, judge.Perfect);
             Assert.AreEqual(1, judge.Good);
             Assert.AreEqual(1600, judge.Score);
+            Assert.AreEqual("45.71%", judge.Result.PercentText);
+            Assert.AreEqual("D", judge.Result.Grade);
         }
 
         [Test] public void RealStandardRetainsAllNotesHoldsAndCrossHandAssignment()

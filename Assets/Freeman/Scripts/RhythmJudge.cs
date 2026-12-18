@@ -99,6 +99,14 @@ namespace Freeman
         public readonly float HoldJudgementRadius;
         public NoteState[] States { get; }
         public int Score { get; private set; }
+        public int MaxScore { get; }
+        public ChartScore Result => new ChartScore(Score, MaxScore);
+        // Pending notes (including a hold in progress) still have full potential.
+        // A failed hold head and a broken path both count once in HoldMiss.
+        public ChartScore LiveResult => new ChartScore(MaxScore
+            - (TapMiss + FlickMiss) * ChartScore.HitPoints
+            - Good * (ChartScore.HitPoints - ChartScore.GoodPoints)
+            - HoldMiss * ChartScore.HoldPoints, MaxScore);
         public int Combo { get; private set; }
         public int MaxCombo { get; private set; }
         public int Perfect { get; private set; }
@@ -140,6 +148,7 @@ namespace Freeman
             double? approachSeconds = null)
         {
             Map = map; Reach = reach; Stride = stride ?? reach;
+            MaxScore = ChartScore.MaximumFor(map);
             TapPredictionSeconds = Mathf.Max(0, tapPredictionSeconds ?? DefaultTapPredictionSeconds);
             FlickHitRadius = Mathf.Clamp(flickHitRadius ?? DefaultFlickHitRadius, MinFlickHitRadius, MaxFlickHitRadius);
             FlickDirectionToleranceDegrees = Mathf.Clamp(flickDirectionToleranceDegrees ?? DefaultFlickDirectionToleranceDegrees,
@@ -393,7 +402,7 @@ namespace Freeman
             }
             States[index] = NoteState.Hit;
             if (perfect) Perfect++; else Good++;
-            Score += perfect ? 1000 : 600;
+            Score += perfect ? ChartScore.HitPoints : ChartScore.GoodPoints;
             Publish(index, perfect ? Judgement.Perfect : Judgement.Good, seconds);
         }
 
@@ -402,7 +411,7 @@ namespace Freeman
             if (result == Judgement.HoldComplete)
             {
                 States[index] = NoteState.Hit; HoldsCompleted++;
-                Perfect++; HoldPerfect++; Score += 1500;
+                Perfect++; HoldPerfect++; Score += ChartScore.HoldPoints;
             }
             else
             {
