@@ -1094,8 +1094,10 @@ namespace Freeman
                 // Confirm only an angle the player has already seen, with positive usable width.
                 if (confirm && step == 0 && angle > NoteEdgeGuide.SafetyMargin)
                 {
-                    PlayerPrefs.SetInt(NoteEdgeGuide.AnglePreference, angle - NoteEdgeGuide.SafetyMargin);
+                    int halfAngle = angle - NoteEdgeGuide.SafetyMargin;
+                    PlayerPrefs.SetInt(NoteEdgeGuide.AnglePreference, halfAngle);
                     PlayerPrefs.Save();
+                    new NoteEdgeLog().View(eyeCamera, halfAngle, true);
                     ViewCalibrationDegrees = null;
                     confirmedArea = area;
                     EnterLobby();

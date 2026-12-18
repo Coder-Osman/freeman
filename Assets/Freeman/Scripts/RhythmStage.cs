@@ -33,7 +33,7 @@ namespace Freeman
         readonly PlayfieldWalls walls;
         readonly GameObject resultsPanel;
         readonly Material resultBacking;
-        readonly Text resultSong, resultScore, resultCombo, resultMeta, resultNotes, resultHoldStatus;
+        readonly Text resultSong, resultScore, resultCombo, resultMeta, resultNotes;
         readonly RankAssets ranks = new RankAssets();
         readonly RankWord resultGrade;
         ResultGyroscope gyroscope;
@@ -314,8 +314,6 @@ namespace Freeman
             for (int row=0;row<3;row++)
                 for (int col=1;col<4;col++) resultCells[row,col].gameObject.AddComponent<ResultDigits>();
             Bar("Controls rule",0,-263,900,1.4f,rule);
-            resultHoldStatus = Label("Hold path summary","",-221,-307,458,17,silver,left);
-            resultHoldStatus.fontStyle = FontStyle.Normal;
             if (game.UsesRoom && !game.TutorialPlaying)
                 Label("Result back", (game.RoomPreview ? "F5" : "B") + (game.Map.AudioEnd.HasValue ? "    返回工坊" : "    返回选曲"),
                     175,-307,172,17,silver,right);
@@ -595,10 +593,10 @@ namespace Freeman
                 resultCells[1, 1].text = judge.FlickPerfect.ToString();
                 resultCells[1, 2].text = judge.FlickGood == 0 ? "—" : judge.FlickGood.ToString();
                 resultCells[1, 3].text = judge.FlickMiss.ToString();
-                resultCells[2, 1].text = judge.HoldPerfect.ToString();
-                resultCells[2, 2].text = judge.HoldGood == 0 ? "—" : judge.HoldGood.ToString();
-                resultCells[2, 3].text = judge.HoldMiss.ToString();
-                resultHoldStatus.text = $"长按完成   {judge.HoldsCompleted}       中断   {judge.HoldsBroken}";
+                // The Hold row reports started paths only. HoldMiss also includes missed heads.
+                resultCells[2, 1].text = judge.HoldsCompleted.ToString();
+                resultCells[2, 2].text = "—";
+                resultCells[2, 3].text = judge.HoldsBroken.ToString();
                 resultsPanel.SetActive(true);
                 resultsPanel.transform.Find("Final grade").gameObject.SetActive(!result.IsPerfect);
                 if (result.IsPerfect && gyroscope == null)

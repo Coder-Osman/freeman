@@ -9,6 +9,10 @@ namespace Freeman
     internal sealed class NoteEdgeGuide
     {
         internal const string AnglePreference = "Freeman.Room.ViewHalfAngleDegrees";
+        internal const int ViewUnits = 50, OuterUnits = 3, FadeUnits = 7;
+        internal const float OuterFraction = (float)OuterUnits / ViewUnits;
+        internal const float FadeFraction = (float)FadeUnits / ViewUnits;
+        internal const float PeakOpacity = .7f;
         internal const int StepDegrees = 5, SafetyMargin = 10, MaxDegrees = 90;
         internal static int SavedHalfAngle
         {
@@ -75,6 +79,9 @@ namespace Freeman
         readonly Material material;
         readonly int halfAngle;
         readonly Mesh strips;
+        readonly MeshRenderer overlay;
+        readonly NoteEdgeLog log = new NoteEdgeLog();
+        int drawFrame = -1;
         static readonly int SidesId = Shader.PropertyToID("_Sides");
 
         static readonly int LeftRayId = Shader.PropertyToID("_LeftRay");
@@ -85,6 +92,7 @@ namespace Freeman
             this.camera = camera;
             this.halfAngle = halfAngle;
             material = new Material(Resources.Load<Shader>("Freeman/NoteEdgeGuide"));
+            material.SetVector("_Band", new Vector4(OuterFraction, FadeFraction, PeakOpacity, 0));
             // X selects the side. Z runs from the inner to the outer edge in the shader.
             strips = new Mesh
             {
@@ -97,10 +105,34 @@ namespace Freeman
                 triangles = new[] { 0,1,2, 2,1,3, 4,5,6, 6,5,7 }
             };
             strips.UploadMeshData(true);
+
+            // Transparent sorting order precedes the material queue. Draw above
+            // the ice rails, note heads and Hold cursor (orders 1, 2 and 3).
+            var surface = new GameObject(strips.name);
+            surface.transform.SetParent(camera.transform, false);
+            surface.AddComponent<MeshFilter>().sharedMesh = strips;
+            overlay = surface.AddComponent<MeshRenderer>();
+            overlay.enabled = false;
+            overlay.sharedMaterial = material;
+            overlay.sortingOrder = 4;
+            overlay.shadowCastingMode = ShadowCastingMode.Off;
+            overlay.receiveShadows = false;
+            overlay.allowOcclusionWhenDynamic = false;
+            RenderPipelineManager.beginCameraRendering += BeforeCamera;
+        }
+
+        // Keep the one-frame, one-camera lifetime even if gameplay pauses or
+        // calibration ends without submitting another draw.
+        void BeforeCamera(ScriptableRenderContext context, Camera current)
+        {
+            if (!overlay) return;
+            bool visible = current == camera && drawFrame == Time.frameCount;
+            if (overlay.enabled != visible) overlay.enabled = visible;
         }
 
         internal Frame BeginFrame(Transform stage, double noteLead)
         {
+            log.Begin(camera, halfAngle);
             Matrix4x4 world = stage.localToWorldMatrix;
             Matrix4x4 view = camera.worldToCameraMatrix * world;
             if (halfAngle > 0) return new Frame(noteLead, view, default, default, halfAngle);
@@ -114,12 +146,17 @@ namespace Freeman
             return new Frame(noteLead, view, Clip(Camera.StereoscopicEye.Left), Clip(Camera.StereoscopicEye.Right));
         }
 
-        internal void Draw(Side sides) => Draw(sides, halfAngle, false);
+        internal void Draw(Side sides)
+        {
+            log.Light(sides);
+            Draw(sides, halfAngle, false);
+        }
 
         internal void DrawCalibration(int angle) => Draw(Side.Both, angle, true);
 
         void Draw(Side sides, int angle, bool calibrating)
         {
+            drawFrame = sides == Side.None ? -1 : Time.frameCount;
             if (sides == Side.None) return;
             material.SetVector(SidesId, new Vector4((sides & Side.Left) != 0 ? 1 : 0,
                 (sides & Side.Right) != 0 ? 1 : 0, calibrating ? 1 : 0, calibrating || angle > 0 ? 1 : 0));
@@ -131,20 +168,18 @@ namespace Freeman
                 material.SetVector(LeftRayId, forward - right);
                 material.SetVector(RightRayId, forward + right);
             }
-            // Submit for this camera and frame only. Pauses and scene transitions
-            // cannot leave a head-locked renderer behind.
-            var draw = new RenderParams(material)
-            {
-                camera = camera,
-                worldBounds = new Bounds(camera.transform.position, Vector3.one * 4),
-                shadowCastingMode = ShadowCastingMode.Off,
-                receiveShadows = false
-            };
-            Graphics.RenderMesh(draw, strips, 0, Matrix4x4.identity);
         }
 
         internal void Dispose()
         {
+            RenderPipelineManager.beginCameraRendering -= BeforeCamera;
+            log.Light(Side.None);
+            log.Flush();
+            if (overlay)
+            {
+                overlay.enabled = false;
+                Object.Destroy(overlay.gameObject);
+            }
             Object.Destroy(material);
             Object.Destroy(strips);
         }

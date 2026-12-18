@@ -77,13 +77,20 @@ namespace Freeman.Tests
             return poster;
         }
 
-        internal static void Press(RhythmRoom room, Transform head, Transform poster, string control)
+        static void Step(RhythmRoom room, Vector2 stick)
         {
-            var target = poster.Find("Auto Play/" + control);
-            Assert.IsTrue(target.gameObject.activeInHierarchy, control);
-            head.LookAt(target);
-            Assert.IsFalse(room.Update(true, false, false, default), control);
-            Assert.IsTrue(room.InLobby, control);
+            Assert.False(room.Update(false, false, false, stick));
+            Assert.False(room.Update(false, false, false, default));
+            Assert.True(room.InLobby);
+        }
+
+        internal static void Toggle(RhythmRoom room, AutoPlayOptions.Switch control = AutoPlayOptions.Switch.Master)
+        {
+            Step(room, Vector2.right);
+            for (int i = 0; i < (int)control; i++) Step(room, Vector2.down);
+            Assert.False(room.Update(true, false, false, default), control.ToString());
+            for (int i = 0; i < (int)control; i++) Step(room, Vector2.up);
+            Step(room, Vector2.left);
         }
 
         [UnityTest]
@@ -114,22 +121,23 @@ namespace Freeman.Tests
             void Active(string row) => Assert.Greater(menu.Find(row).GetComponent<Image>().color.g, .9f, row);
             void Move(Vector2 stick)
             {
-                Assert.False(room.Update(false, false, false, stick));
-                room.Update(false, false, false, default);
+                Step(room, stick);
                 Assert.True(difficulty.enabled, "Auto Play must not consume a difficulty step");
-                Assert.True(room.InLobby);
             }
 
-            // The old switch location belongs to the poster again.
-            head.LookAt(poster.TransformPoint(new Vector3(145, -327, 0)));
-            room.Update(false, false, false, default);
-            Assert.True(poster.Find("Focus frame").gameObject.activeInHierarchy);
-            head.LookAt(master);
-            Move(Vector2.down);
+            var frame = poster.Find("Focus frame").gameObject;
+            var actions = poster.Find("Poster actions").GetComponent<Text>();
+            Assert.True(frame.activeInHierarchy);
+            Move(Vector2.right);
             Active("Master");
+            Assert.False(frame.activeInHierarchy);
+            Assert.That(actions.text, Does.Contain("开启"));
+            Move(Vector2.down);
+            Move(Vector2.right);
+            Assert.False(On("Master"), "Entering Auto Play only changes focus.");
             Assert.False(options.gameObject.activeInHierarchy);
-            Move(Vector2.right);
-            Move(Vector2.right);
+            Assert.False(room.Update(true, false, false, default));
+            Assert.That(actions.text, Does.Contain("关闭"));
             Assert.True(On("Master"));
             Assert.True(options.gameObject.activeInHierarchy);
             room.Update(false, false, false, Vector2.down);
@@ -164,23 +172,15 @@ namespace Freeman.Tests
             Assert.False(On("Options/Third person"));
             Move(Vector2.up);
             Active("Master");
-            Move(Vector2.left);
-            Move(Vector2.left);
+            Assert.False(room.Update(true, false, false, default));
             Assert.False(On("Master"));
             Assert.False(options.gameObject.activeInHierarchy);
-            Move(Vector2.right);
+            Assert.False(room.Update(true, false, false, default));
             Assert.True(On("Options/Turn"));
             Assert.False(On("Options/Hit"));
-            head.LookAt(options.Find("Hit"));
-            room.Update(false, false, false, default);
-            Active("Master");
-            room.Update(true, false, false, default);
-            Assert.True(On("Master") && On("Options/Hit"));
-            Active("Options/Hit");
             Move(Vector2.left);
-            Assert.False(On("Options/Hit"));
-            head.LookAt(poster);
-            room.Update(false, false, false, default);
+            Assert.True(frame.activeInHierarchy);
+            Assert.True(On("Master"), "Returning to difficulty must preserve Auto Play.");
             Assert.False(options.gameObject.activeInHierarchy);
             room.Update(false, false, false, Vector2.down);
             Assert.IsFalse(difficulty.enabled);
@@ -188,6 +188,70 @@ namespace Freeman.Tests
             Assert.True(room.Update(true, false, false, default));
             Assert.True(game.AutoPlaying && game.AutomaticTurn);
             Assert.False(game.AutomaticHits || game.ThirdPerson);
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator AutoPlaySelectionIgnoresHeadMotionAndClearsWhenLeavingTheSong()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var game = RhythmRoomTests.CreateRoomGame();
+            var room = ChapterTests.Calibrate(game, 12, 0);
+            ChapterTests.Enter(game, room);
+            var head = game.head;
+            var root = game.transform.Find("Freeman Room (Runtime)");
+            var poster = root.Find("Song posters/UMIYURI KAITEITAN poster");
+            var mark = root.Find("UMIYURI KAITEITAN position beacon").position + Vector3.up * 1.638f;
+            head.SetPositionAndRotation(mark, poster.rotation);
+            room.Update(false, false, false, default);
+            Step(room, Vector2.down);
+            var difficulty = poster.Find("Difficulty options/Difficulty 13/Selected").GetComponent<Image>();
+            var master = poster.Find("Auto Play/Master");
+            var options = poster.Find("Auto Play/Options");
+            var turn = options.Find("Turn");
+            bool On(Transform row) => row.Find("Switch/Knob").localPosition.x > 0;
+            Assert.True(difficulty.enabled);
+            head.LookAt(master);
+            Assert.False(room.Update(true, false, false, default));
+            Assert.False(On(master), "Looking at the switch must not select it.");
+            head.rotation = Quaternion.LookRotation(-poster.forward);
+            Assert.False(room.Update(true, false, false, Vector2.right));
+            Assert.False(On(master), "Confirm cannot leak through a focus change.");
+            room.Update(false, false, false, default);
+            Assert.False(room.Update(true, false, false, default));
+            Assert.True(On(master));
+            Step(room, Vector2.down);
+            typeof(RhythmRoom).GetField("openedAt", BindingFlags.NonPublic | BindingFlags.Instance)
+                .SetValue(room, Time.unscaledTimeAsDouble - 1);
+            foreach (var target in new[] { options.Find("Hit"), root.Find("Selection hall/Performance settings"),
+                root.Find("Selection hall/Score history"), poster })
+            {
+                head.LookAt(target);
+                room.Update(false, false, false, default);
+                Assert.True(options.gameObject.activeInHierarchy);
+                Assert.Greater(turn.GetComponent<Image>().color.g, .9f);
+            }
+            Assert.False(room.Update(true, false, false, default));
+            Assert.False(On(turn));
+            Assert.True(On(options.Find("Hit")));
+            Assert.False(room.Update(false, true, false, default));
+            Assert.False(options.gameObject.activeInHierarchy);
+            Assert.True(poster.Find("Focus frame").gameObject.activeSelf);
+            Step(room, Vector2.right);
+            Assert.False(room.Update(true, false, false, Vector2.left));
+            Assert.True(room.InLobby);
+            room.Update(false, false, false, default);
+            Step(room, Vector2.right);
+            Assert.True(options.gameObject.activeInHierarchy);
+            head.position = mark + poster.right * .65f;
+            room.Update(false, false, false, default);
+            Assert.False(master.gameObject.activeInHierarchy);
+            head.SetPositionAndRotation(mark, poster.rotation);
+            room.Update(false, false, false, default);
+            Assert.True(poster.Find("Focus frame").gameObject.activeInHierarchy);
+            Assert.False(options.gameObject.activeInHierarchy);
+            Assert.True(difficulty.enabled && On(master) && !On(turn));
             yield return new ExitPlayMode();
         }
 
@@ -202,8 +266,8 @@ namespace Freeman.Tests
             var head = game.head;
             head.SetPositionAndRotation(new Vector3(-3, 1.65f, 2), Quaternion.Euler(8, -20, 0));
             var poster = OpenPoster(game, room);
-            Press(room, head, poster, "Master");
-            Press(room, head, poster, "Options/Turn");
+            Toggle(room);
+            Toggle(room, AutoPlayOptions.Switch.Turn);
             head.LookAt(poster);
             Assert.IsTrue(room.Update(true, false, false, default));
             Assert.IsTrue(!game.AutomaticTurn && game.AutoPlaying && game.AutomaticHits);
@@ -243,7 +307,7 @@ namespace Freeman.Tests
             var controls = poster.Find("Auto Play");
             var drawer = controls.Find("Options");
             bool On(string name) => controls.Find(name + "/Switch/Knob").localPosition.x > 0;
-            void Toggle(string control) => Press(room, head, poster, control);
+            void PressA() => Assert.False(room.Update(true, false, false, default));
             void Check(bool turn, bool hit, bool third)
             {
                 Assert.IsTrue(drawer.gameObject.activeInHierarchy);
@@ -252,37 +316,40 @@ namespace Freeman.Tests
                 Assert.AreEqual(third, On("Options/Third person"));
             }
             Assert.IsFalse(On("Master"));
-            Toggle("Master");
+            Step(room, Vector2.right);
+            PressA();
             Check(true, true, false);
-            Toggle("Master");
+            PressA();
             Assert.IsFalse(drawer.gameObject.activeSelf);
-            Toggle("Master");
+            PressA();
             var master = (RectTransform)controls.Find("Master");
             var panel = (RectTransform)drawer;
             var edge = master.TransformPoint(Vector3.right * master.rect.xMax);
-            var gap = panel.InverseTransformPoint(edge);
-            Assert.Less(gap.x, panel.rect.xMin);
-            gap.x = (gap.x + panel.rect.xMin) * .5f;
-            head.LookAt(panel.TransformPoint(gap));
-            Assert.IsFalse(room.Update(true, false, false, default), "The gap must not start the song.");
-            Check(true, true, false);
-            Toggle("Options/Third person");
+            Assert.Less(panel.InverseTransformPoint(edge).x, panel.rect.xMin);
+            Step(room, Vector2.down);
+            Step(room, Vector2.down);
+            Step(room, Vector2.down);
+            PressA();
             Check(false, false, true);
-            Toggle("Options/Hit");
+            Step(room, Vector2.up);
+            PressA();
             Check(false, true, false);
-            Toggle("Options/Third person");
-            Toggle("Options/Turn");
+            Step(room, Vector2.down);
+            PressA();
+            Step(room, Vector2.up);
+            Step(room, Vector2.up);
+            PressA();
             Check(true, false, false);
-            Toggle("Options/Third person");
+            Step(room, Vector2.down);
+            Step(room, Vector2.down);
+            PressA();
             Check(false, false, true);
-            head.LookAt(poster);
-            room.Update(false, false, false, default);
+            room.Update(false, true, false, default);
             Assert.IsFalse(drawer.gameObject.activeSelf);
             Assert.IsTrue(On("Master"));
-            head.LookAt(controls.Find("Master"));
-            room.Update(false, false, false, default);
+            Step(room, Vector2.right);
             Check(false, false, true);
-            head.LookAt(poster);
+            Step(room, Vector2.left);
             Assert.IsTrue(room.Update(true, false, false, default));
             Assert.IsTrue(game.ThirdPerson && game.AutomaticHits);
             var field = game.transform.Find("Freeman Playfield (Runtime)");
@@ -333,15 +400,15 @@ namespace Freeman.Tests
             var head = game.head;
             head.position = Vector3.up * 1.65f;
             var poster = OpenPoster(game, room);
-            Press(room, head, poster, "Master");
-            Press(room, head, poster, "Options/Hit");
+            Toggle(room);
+            Toggle(room, AutoPlayOptions.Switch.Hit);
             foreach (bool turn in new[] { true, false })
             {
                 if (!turn)
                 {
-                    head.LookAt(poster.Find("Auto Play/Master"));
+                    head.LookAt(poster);
                     room.Update(false, false, false, default);
-                    Press(room, head, poster, "Options/Turn");
+                    Toggle(room, AutoPlayOptions.Switch.Turn);
                 }
                 head.LookAt(poster);
                 Assert.True(room.Update(true, false, false, default));
@@ -388,8 +455,8 @@ namespace Freeman.Tests
                 Assert.IsTrue(room.InLobby);
                 yield return null;
             }
-            Press(room, head, poster, "Master");
             head.LookAt(poster);
+            Toggle(room);
             Assert.IsTrue(room.Update(true, false, false, default));
             Assert.IsFalse(game.AutoPlaying || game.AutomaticHits || game.ThirdPerson);
             yield return new ExitPlayMode();
@@ -457,11 +524,11 @@ namespace Freeman.Tests
             Tick(); Tick(stick:Vector2.up); Tick();
             var poster = OpenPoster(game, room);
             initial = head.position;
-            Press(room, head, poster, "Master");
+            Toggle(room);
             Assert.IsFalse(room.OpenWorkshop());
             Assert.IsFalse(guide.gameObject.activeSelf);
             var menu = poster.Find("Auto Play");
-            foreach (var label in menu.GetComponentsInChildren<Text>())
+            foreach (var label in menu.GetComponentsInChildren<Text>(true))
                 Assert.That(label.preferredWidth, Is.LessThanOrEqualTo(label.rectTransform.rect.width), label.name);
             head.LookAt(poster);
             Assert.IsTrue(Tick(a:true));
