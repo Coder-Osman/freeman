@@ -618,8 +618,8 @@ namespace Freeman
                 if (!applicationPaused) LeaveTutorial();
                 return true;
             }
-            if (atHome || applicationPaused || WorkshopActive || game.State != SessionState.Ready) return false;
-            BackOneLevel();
+            if (!Calibrating || applicationPaused) return false;
+            ReturnHome();
             return true;
         }
 

@@ -71,8 +71,7 @@ namespace Freeman
         public void SetLobbyChapter(string chapter)
         {
             Set(primary, chapter ?? "选择章节");
-            Set(secondary, chapter == null ? "B  设置      X  重新标定      Y  主菜单"
-                : "B  设置      X  重新标定      Y  章节选择");
+            Set(secondary, "B  设置      X  重新标定");
         }
 
         public void Place(Rect area, float floorY, float eyeY, float radius)

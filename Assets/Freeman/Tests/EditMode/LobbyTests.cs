@@ -272,7 +272,7 @@ namespace Freeman.Tests
                         head.position += new Vector3(0,0,12);
                         Tick(true); Tick(true);
                     }
-                    Assert.True(room.InLobby, "A confirmed room is reused after walking out or pressing Y");
+                    Assert.True(room.InLobby, "A confirmed room is reused after walking out");
                     Tick();
                     var root = game.transform.Find("Freeman Room (Runtime)");
                     var hall = root.Find("Selection hall");
@@ -433,7 +433,9 @@ namespace Freeman.Tests
                             Assert.That(hall.Find("Lobby ray").GetComponent<LineRenderer>().enabled, Is.False);
                             Assert.That(hall.Find("Lobby cursor").gameObject.activeSelf, Is.False);
                         }
-                        Assert.That(room.ModeShortcut(), Is.True, "Y still exits from the lobby");
+                        Assert.That(room.ModeShortcut(), Is.False);
+                        Assert.True(room.InLobby);
+                        Stand(.59f);
                     }
                     Assert.That(room.MenuVisible, Is.True);
                     Assert.That(room.InLobby, Is.False);

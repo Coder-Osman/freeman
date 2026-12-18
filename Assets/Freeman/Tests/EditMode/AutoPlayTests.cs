@@ -504,9 +504,11 @@ namespace Freeman.Tests
             Assert.IsTrue(room.InLobby);
             Assert.IsTrue(poster.gameObject.activeInHierarchy);
             Assert.IsFalse(guide.gameObject.activeSelf);
-            Assert.IsTrue(room.ModeShortcut());
+            Assert.IsFalse(room.ModeShortcut());
+            ChapterTests.WalkOut(game, room);
             Assert.IsTrue(room.InLobby);
-            Assert.IsTrue(room.ModeShortcut());
+            Assert.IsFalse(room.ModeShortcut());
+            ChapterTests.WalkOut(game, room);
             Assert.IsTrue(home.gameObject.activeInHierarchy);
             Assert.That(game.State, Is.EqualTo(SessionState.Ready));
             yield return new ExitPlayMode();

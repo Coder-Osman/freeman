@@ -30,6 +30,19 @@ namespace Freeman.Tests
             game.head.LookAt(poster);
         }
 
+        // Drive the same two positions as a player approaching and crossing the sill.
+        internal static void WalkOut(RhythmGame game, RhythmRoom room)
+        {
+            var door = Root(game).Find("Selection hall/Return to menu");
+            Assert.IsTrue(door.gameObject.activeInHierarchy);
+            var eye = door.position + Vector3.up * (game.head.position.y - door.position.y);
+            foreach (float depth in new[] { 1.6f, .55f })
+            {
+                game.head.position = eye - door.forward * depth;
+                room.Update(false, false, false, default);
+            }
+        }
+
         internal static void Enter(RhythmGame game, RhythmRoom room, string chapter = "正式谱")
         {
             StandIn(game, chapter);
@@ -92,6 +105,9 @@ namespace Freeman.Tests
             Assert.AreEqual("3 首", official.Find("Count").GetComponent<Text>().text);
             Assert.AreEqual("2 首", test.Find("Count").GetComponent<Text>().text);
             Assert.AreEqual("返回主菜单", destination.text);
+            Assert.False(room.ModeShortcut());
+            Assert.IsTrue(room.InLobby);
+            Assert.False(hall.GetComponentsInChildren<Text>().Any(t => t.text.Contains("Y  ")));
             foreach (string chapter in new[] { "正式谱", "测试谱" })
             {
                 var mark = hall.Find(chapter + " position beacon");
@@ -127,6 +143,7 @@ namespace Freeman.Tests
             Assert.False(list.gameObject.activeInHierarchy);
             Assert.AreEqual(doorPosition, door.position);
             Assert.AreEqual("返回章节选择", destination.text);
+            Assert.False(hall.GetComponentsInChildren<Text>().Any(t => t.text.Contains("Y  ")));
             Assert.IsFalse(official.gameObject.activeInHierarchy);
             Assert.IsFalse(test.gameObject.activeInHierarchy);
             Assert.IsFalse(hall.Find("测试谱 position beacon").gameObject.activeInHierarchy);
@@ -150,7 +167,8 @@ namespace Freeman.Tests
                 Assert.Less(Vector3.Dot(foot - member.position, member.forward), 0, member.name);
             Assert.IsFalse(root.Find("MOUSOU position beacon").gameObject.activeSelf);
             Assert.IsTrue(root.Find("MEINICHI position beacon").gameObject.activeSelf);
-            Assert.IsTrue(room.ModeShortcut());
+            Assert.IsFalse(room.ModeShortcut());
+            WalkOut(game, room);
             Assert.AreEqual("返回主菜单", destination.text);
             Assert.IsFalse(posters.gameObject.activeSelf);
             Enter(game, room, "测试谱");
@@ -161,13 +179,15 @@ namespace Freeman.Tests
             head.LookAt(posters.Find("MOUSOU poster"));
             Tick();
             Assert.True(posters.Find("MOUSOU poster/Focus frame").gameObject.activeInHierarchy);
-            Assert.IsTrue(room.ModeShortcut());
+            Assert.IsFalse(room.ModeShortcut());
+            WalkOut(game, room);
             Assert.IsNull(audio.clip);
             Assert.False(hall.Find("Performance settings").gameObject.activeInHierarchy);
             Assert.False(hall.Find("Score history").gameObject.activeInHierarchy);
             Assert.False(root.Find("MOUSOU position beacon").gameObject.activeSelf);
             Assert.True(official.gameObject.activeInHierarchy);
-            Assert.IsTrue(room.ModeShortcut());
+            Assert.IsFalse(room.ModeShortcut());
+            WalkOut(game, room);
             Assert.True(room.MenuVisible);
             yield return new ExitPlayMode();
         }
@@ -310,14 +330,16 @@ namespace Freeman.Tests
             room.Update(true, false, false, default);
             Advance(room, .25);
             Assert.AreNotEqual(landing, poster.position);
-            Assert.True(room.ModeShortcut());
+            Assert.False(room.ModeShortcut());
+            WalkOut(game, room);
             room.Update(false, false, false, default);
             Assert.False(poster.gameObject.activeInHierarchy);
             game.head.Rotate(0, 150, 0);
             room.Update(false, false, false, default);
             Enter(game, room);
             Assert.That(Vector3.Distance(poster.position, landing), Is.LessThan(.0001f));
-            Assert.True(room.ModeShortcut());
+            Assert.False(room.ModeShortcut());
+            WalkOut(game, room);
             room.Update(false, false, true, default);
             Assert.False(room.InLobby);
             Assert.False(root.Find("Selection hall").gameObject.activeSelf);

@@ -385,7 +385,8 @@ namespace Freeman.Tests
                     Assert.AreEqual(originalSize, cover.sizeDelta, key);
                     Assert.AreEqual(originalCenter, cover.anchoredPosition, key);
                 }
-                Assert.True(room.ModeShortcut());
+                Assert.False(room.ModeShortcut());
+                ChapterTests.WalkOut(game, room);
             }
             yield return new ExitPlayMode();
         }
