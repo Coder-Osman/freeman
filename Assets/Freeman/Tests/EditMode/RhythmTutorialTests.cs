@@ -41,6 +41,19 @@ namespace Freeman.Tests
             Assert.IsNull(RhythmTutorial.At(352));
         }
 
+        [TestCase(88)]
+        [TestCase(92)]
+        public void TutorialDemonstratesAPairOfTapsOnTheSameBeat(int beat)
+        {
+            var map = new RhythmTutorial().Map;
+            var pair = map.Notes.Where(n => n.Beat == beat).ToArray();
+            Assert.AreEqual(2, pair.Length);
+            Assert.IsTrue(pair.All(n => !n.Swing.HasValue && n.Hold.Length == 0));
+            Assert.AreNotEqual(pair[0].RightHand, pair[1].RightHand);
+            var lesson = RhythmTutorial.Lessons.Single(l => l.Kind == RhythmTutorial.Skill.Tap);
+            Assert.IsTrue(pair.All(lesson.Includes));
+        }
+
         [TestCase(.4f)]
         [TestCase(.7f)]
         [TestCase(1.2f)]
