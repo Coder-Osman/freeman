@@ -350,9 +350,33 @@ namespace Freeman.Tests
                     Assert.That(Vector3.Distance(previous, marker.position), Is.GreaterThanOrEqualTo(2 * RhythmRoomArea.StartRadius), key);
                 centers.Add(marker.position);
 
+                var cover = (RectTransform)poster.Find("Cover");
+                var originalSize = cover.sizeDelta;
+                var originalCenter = cover.anchoredPosition;
                 game.head.SetPositionAndRotation(marker.position + Vector3.up * 1.638f, poster.rotation);
                 Tick();
                 Assert.IsTrue(poster.Find("Focus frame").gameObject.activeInHierarchy, key);
+
+                var options = (RectTransform)poster.Find("Difficulty options");
+                var artist = (RectTransform)poster.Find("Artist");
+                var title = (RectTransform)poster.Find("Song");
+                Assert.IsTrue(options.gameObject.activeInHierarchy, key);
+                Assert.Greater(cover.anchoredPosition.y + cover.rect.yMin, title.anchoredPosition.y + title.rect.yMax, key);
+                Assert.Less(options.anchoredPosition.y + options.rect.yMax, artist.anchoredPosition.y + artist.rect.yMin, key);
+                Assert.Greater(options.anchoredPosition.y + options.rect.yMin, ((RectTransform)poster).rect.yMin, key);
+                float previousBottom = float.PositiveInfinity;
+                foreach (RectTransform badge in options)
+                {
+                    Assert.AreEqual(0, badge.anchoredPosition.x, key);
+                    Assert.Less(badge.anchoredPosition.y + badge.rect.yMax, previousBottom, key);
+                    previousBottom = badge.anchoredPosition.y + badge.rect.yMin;
+                }
+
+                game.head.position = new Vector3(20, 1.65f, 20);
+                Tick();
+                Assert.IsFalse(options.gameObject.activeSelf, key);
+                Assert.AreEqual(originalSize, cover.sizeDelta, key);
+                Assert.AreEqual(originalCenter, cover.anchoredPosition, key);
             }
             yield return new ExitPlayMode();
         }
@@ -1248,6 +1272,9 @@ namespace Freeman.Tests
             Assert.That(difficultyOptions.gameObject.activeSelf, Is.True);
             var constraint = difficultyOptions.Find("Difficulty 6");
             var freedom = difficultyOptions.Find("Difficulty 13");
+            Assert.Greater(constraint.position.y, freedom.position.y);
+            Tick(stick: Vector2.right); Tick();
+            Assert.IsTrue(constraint.Find("Selected").GetComponent<Image>().enabled);
             Assert.That(constraint.GetComponent<Outline>().enabled, Is.True);
             Assert.That(freedom.GetComponent<Outline>().enabled, Is.False);
             var fixedPoster = poster.position;
@@ -1261,6 +1288,9 @@ namespace Freeman.Tests
             Assert.That(board.Find("Timing").GetComponent<Text>().text, Does.Contain("原谱 667 毫秒").And.Contain("通道 8.00 秒"));
             Assert.That(constraint.GetComponent<Outline>().enabled, Is.False);
             Assert.That(freedom.GetComponent<Outline>().enabled, Is.True);
+            Assert.IsTrue(freedom.Find("Selected").GetComponent<Image>().enabled);
+            Tick(); Tick(stick: Vector2.down); Tick();
+            Assert.IsTrue(freedom.GetComponent<Outline>().enabled);
             Assert.That(Shown(), Does.Contain("流速   提前 2000 毫秒"));
             Assert.That(focusFrame.transform.Find("Top").GetComponent<Image>().color, Is.EqualTo(freedom.GetComponent<Image>().color));
             Assert.That(poster.Find("Poster actions").GetComponent<Text>().text, Is.EqualTo("A  开始"));
