@@ -114,10 +114,11 @@ namespace Freeman.Tests
             var clip = Matrix4x4.Perspective(90, 1, .01f, 100) * view;
             string fields = NoteEdgeLog.Ranges(clip, 40);
             StringAssert.Contains("visibleDeg=[-40.00,40.00]", fields);
-            StringAssert.Contains("leftDeg=[-40.00,-26.72]", fields);
-            StringAssert.Contains("leftSolidDeg=[-40.00,-36.44]", fields);
-            StringAssert.Contains("rightFadeDeg=[26.72,36.44]", fields);
-            StringAssert.Contains("rightSolidDeg=[36.44,40.00]", fields);
+            StringAssert.Contains("leftDeg=[-40.00,-29.22]", fields);
+            StringAssert.Contains("leftSolidDeg=[-40.00,-37.06]", fields);
+            StringAssert.Contains("rightFadeDeg=[29.22,37.06]", fields);
+            StringAssert.Contains("rightSolidDeg=[37.06,40.00]", fields);
+            StringAssert.Contains("leftDotDeg=-37.06 rightDotDeg=37.06", fields);
             var shifted = Matrix4x4.Frustum(-1.2f, .8f, -1, 1, 1, 100) * view;
             StringAssert.Contains("visibleDeg=[-40.00,38.66]", NoteEdgeLog.Ranges(shifted, 40));
             StringAssert.Contains("visibleDeg=[-50.19,38.66]", NoteEdgeLog.Ranges(shifted, 0));
@@ -142,10 +143,10 @@ namespace Freeman.Tests
                 var rows = File.ReadAllLines(file);
                 Assert.AreEqual(4, rows.Length);
                 StringAssert.Contains("disappearedDeg=50", rows[0]);
-                StringAssert.Contains("playerDeg=[-40.00,40.00] fovDeg=80.00 band=3/50+7/50 peakAlpha=0.70", rows[0]);
+                StringAssert.Contains("playerDeg=[-40.00,40.00] fovDeg=80.00 band=1/20+7/60 peakAlpha=0.70 dotDiameterDeg=5.00 dotAlpha=0.60", rows[0]);
                 StringAssert.Contains("event=play", rows[2]);
                 StringAssert.Contains("eye=Mono", rows[3]);
-                StringAssert.Contains("rightDeg=[26.72,40.00]", rows[3]);
+                StringAssert.Contains("rightDeg=[29.22,40.00]", rows[3]);
                 foreach (var side in new[] { Side.None, Side.Left, Side.Left, Side.Both, Side.Right, Side.None })
                     log.Light(side);
                 log.Flush();
@@ -163,32 +164,52 @@ namespace Freeman.Tests
             }
         }
 
-        // A transparent render target exposes the actual opacity. The outer 6%
-        // stays at 70%, including in the dark stroke around the white triangle.
+        // Inspect premultiplied output away from the dot, then check the
+        // horizontal and vertical angular radii independently on the center lines.
         static void CheckLightProfile(Texture2D pixels, Side sides, float left, float right)
         {
+            Color ink = new Color(11f / 255, 79f / 255, 58f / 255);
+            if (QualitySettings.activeColorSpace == ColorSpace.Linear) ink = ink.linear;
+            Color expectedDot = ink * .6f;
             float span = right - left;
-            float tip = .025f * span;
-            float triangle = .022f * Mathf.Min(span, pixels.height);
-            float stroke = Mathf.Clamp(.1f * triangle, 1.5f, 3.5f) + .5f;
-            foreach (int y in new[] { 1, pixels.height / 2, pixels.height - 2 })
+            foreach (int y in new[] { 1, pixels.height / 4, pixels.height - 2 })
             {
                 for (int x = 0; x < pixels.width; x++)
                 {
-                    float fromLeft = x + .5f - left, fromRight = right - (x + .5f);
-                    float inset = Mathf.Min((sides & Side.Left) != 0 ? fromLeft : float.PositiveInfinity,
-                        (sides & Side.Right) != 0 ? fromRight : float.PositiveInfinity);
-                    float expected = .7f * Mathf.Clamp01((.20f - inset / span) / .14f);
+                    float inset = Mathf.Min((sides & Side.Left) != 0 ? x + .5f - left : float.PositiveInfinity,
+                        (sides & Side.Right) != 0 ? right - x - .5f : float.PositiveInfinity);
+                    float expected = .7f * Mathf.Clamp01((10 - 60 * inset / span) / 7);
                     Color c = pixels.GetPixel(x, y);
-                    if (Mathf.Abs(c.a - expected) > .01f)
-                        Assert.Fail($"{sides} at ({x}, {y}): expected opacity {expected}, got {c.a}.");
-                    // Only the outline can differ from premultiplied white.
-                    if (y == pixels.height / 2 && inset >= tip - 1.5f * stroke && inset <= tip + triangle + stroke)
-                        continue;
-                    if (Mathf.Abs(c.r - expected) > .01f || Mathf.Abs(c.g - expected) > .01f ||
-                        Mathf.Abs(c.b - expected) > .01f)
+                    if (Mathf.Abs(c.a - expected) > .01f || Mathf.Abs(c.r - expected) > .01f ||
+                        Mathf.Abs(c.g - expected) > .01f || Mathf.Abs(c.b - expected) > .01f)
                         Assert.Fail($"{sides} at ({x}, {y}): expected white at {expected}, got {c}.");
                 }
+            }
+
+            // These cameras have a square 90 degree frustum, even on non-square targets.
+            float width = pixels.width, height = pixels.height;
+            Vector3 Ray(float x, float y) => new Vector3(2 * x / width - 1, 2 * y / height - 1, 1);
+            foreach (Side side in new[] { Side.Left, Side.Right })
+            {
+                float center = side == Side.Left ? left + span / 20 : right - span / 20;
+                var axis = Ray(center, height / 2);
+                void Check(int x, int y)
+                {
+                    var c = pixels.GetPixel(x, y);
+                    float angle = Vector3.Angle(axis, Ray(x + .5f, y + .5f));
+                    if (Mathf.Abs(angle - 2.5f) < .4f) return; // Anti-aliased rim.
+                    if ((sides & side) != 0 && angle < 2.5f)
+                    {
+                        if (Mathf.Abs(c.r - expectedDot.r) > .01f || Mathf.Abs(c.g - expectedDot.g) > .01f ||
+                            Mathf.Abs(c.b - expectedDot.b) > .01f || Mathf.Abs(c.a - expectedDot.a) > .01f)
+                            Assert.Fail($"Expected ink {expectedDot} at {x},{y} ({angle} degrees), got {c}");
+                    }
+                    else if (Mathf.Abs(c.g - c.r) > .01f)
+                        Assert.Fail($"Unexpected green at {x},{y} ({angle} degrees), got {c}");
+                }
+                for (int x = 0; x < width; x++)
+                    if ((x < width / 2) == (side == Side.Left)) Check(x, pixels.height / 2);
+                for (int y = 0; y < height; y++) Check((int)center, y);
             }
         }
 
@@ -244,8 +265,8 @@ namespace Freeman.Tests
                 Read();
                 float extent = size * .5f * Mathf.Tan(30 * Mathf.Deg2Rad);
                 CheckLightProfile(pixels, Side.Both, size * .5f - extent, size * .5f + extent);
-                Assert.AreEqual(.7f, pixels.GetPixel(118, 256).g, .01f);
-                Assert.AreEqual(.7f, pixels.GetPixel(393, 256).g, .01f);
+                Assert.AreEqual(.6f, pixels.GetPixel(123, 256).a, .01f);
+                Assert.AreEqual(.6f, pixels.GetPixel(388, 256).a, .01f);
                 Assert.Less(pixels.GetPixel(256, 256).g, .01f);
 
                 // A real transparent note should retain 30% of its original
@@ -278,7 +299,7 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
-        public IEnumerator OuterSixPercentStaysAtSeventyOpacityAndNextFourteenPercentFadesLinearly()
+        public IEnumerator DotAndBandClearImmediately()
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 Assert.Ignore("The gradient test requires a graphics device.");
@@ -316,27 +337,6 @@ namespace Freeman.Tests
                     RenderTexture.active = target;
                     pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0);
                     CheckLightProfile(pixels, side, 0, width);
-                    // In this 900 x 360 view the triangle starts 22.5 px in
-                    // from the edge and widens toward its base at 30.42 px.
-                    foreach (var edge in new[] { Side.Left, Side.Right })
-                    {
-                        float Light(int inset, int dy)
-                        {
-                            int x = edge == Side.Left ? inset : width - 1 - inset;
-                            return pixels.GetPixel(x, height / 2 + dy).r;
-                        }
-                        if ((side & edge) == 0) continue;
-                        Assert.AreEqual(.7f, Light(18, 0), .01f);
-                        Assert.Less(Light(21, 0), .3f, "Point outline");
-                        Assert.AreEqual(.7f, Light(25, 0), .01f, "White triangle");
-                        Assert.Less(Light(31, 0), .3f, "Base outline");
-                        Assert.AreEqual(.7f, Light(34, 0), .01f);
-                        foreach (int dy in new[] { -5, 4 })
-                        {
-                            Assert.Less(Light(25, dy), .3f, "Sloping outline");
-                            Assert.AreEqual(.7f, Light(29, dy), .01f);
-                        }
-                    }
                     yield return null;
                 }
             }

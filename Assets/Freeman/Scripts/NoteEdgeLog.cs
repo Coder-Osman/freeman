@@ -45,7 +45,8 @@ namespace Freeman
             float d = Degrees(right - total), e = Degrees(right - outer), f = Degrees(right);
             return FormattableString.Invariant($"renderDeg=[{Degrees(-1):F2},{Degrees(1):F2}] visibleDeg=[{a:F2},{f:F2}]") +
                 FormattableString.Invariant($" leftDeg=[{a:F2},{c:F2}] leftSolidDeg=[{a:F2},{b:F2}] leftFadeDeg=[{b:F2},{c:F2}]") +
-                FormattableString.Invariant($" rightDeg=[{d:F2},{f:F2}] rightSolidDeg=[{e:F2},{f:F2}] rightFadeDeg=[{d:F2},{e:F2}]");
+                FormattableString.Invariant($" rightDeg=[{d:F2},{f:F2}] rightSolidDeg=[{e:F2},{f:F2}] rightFadeDeg=[{d:F2},{e:F2}]") +
+                FormattableString.Invariant($" leftDotDeg={b:F2} rightDotDeg={e:F2}");
         }
 
         internal void View(Camera camera, int halfAngle, bool calibration)
@@ -61,8 +62,8 @@ namespace Freeman
             float max = halfAngle > 0 ? halfAngle : Mathf.Max(Bearing(left, 1), Bearing(right, 1));
             string source = halfAngle > 0 ? "calibrated" : "projection";
             string action = calibration ? $"calibration disappearedDeg={halfAngle + NoteEdgeGuide.SafetyMargin}" : "play";
-            string band = $"{NoteEdgeGuide.OuterUnits}/{NoteEdgeGuide.ViewUnits}+{NoteEdgeGuide.FadeUnits}/{NoteEdgeGuide.ViewUnits}";
-            Write(FormattableString.Invariant($"event={action} source={source} playerDeg=[{min:F2},{max:F2}] fovDeg={max - min:F2} band={band} peakAlpha={NoteEdgeGuide.PeakOpacity:F2}"));
+            Write(FormattableString.Invariant($"event={action} source={source} playerDeg=[{min:F2},{max:F2}] fovDeg={max - min:F2}") +
+                FormattableString.Invariant($" band=1/20+7/60 peakAlpha={NoteEdgeGuide.PeakOpacity:F2} dotDiameterDeg={NoteEdgeGuide.DotDiameterDegrees:F2} dotAlpha={NoteEdgeGuide.DotOpacity:F2}"));
             if (camera) Write($"eye={(stereo ? "Left" : "Mono")} {Ranges(left, halfAngle)}");
             if (stereo) Write("eye=Right " + Ranges(right, halfAngle));
             Flush();

@@ -17,9 +17,10 @@ Shader "Freeman/Note Edge Guide"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
-                float4 _Sides; // Left, right, red calibration lines, use measured bearings.
+                float4 _Sides; // Left and right levels, red calibration lines, use measured bearings.
                 float4 _LeftRay, _RightRay;
-                float4 _Band; // Outer and fade fractions of the view, peak opacity.
+                float4 _Band; // Outer and fade fractions of the view, peak opacity, tan(dot radius).
+                float4 _Dot; // Premultiplied ink, replacing the white under the dot.
             CBUFFER_END
 
             struct Attributes
@@ -32,7 +33,8 @@ Shader "Freeman/Note Edge Guide"
             {
                 float4 positionCS : SV_POSITION;
                 half intensity : TEXCOORD0;
-                float3 arrow : TEXCOORD1;
+                float4 cone : TEXCOORD1;
+                half level : TEXCOORD2;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -49,11 +51,10 @@ Shader "Freeman/Note Edge Guide"
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
                 bool left = input.position.x < 0;
                 float side = left ? -1 : 1;
-                float enabled = left ? _Sides.x : _Sides.y;
+                output.level = left ? _Sides.x : _Sides.y;
                 float2 edges = float2(-1, 1);
                 if (_Sides.w > 0)
                     edges = float2(ProjectBearing(_LeftRay.xyz, -1), ProjectBearing(_RightRay.xyz, 1));
-                float2 size = _ScaledScreenParams.xy;
                 float t = input.position.z;
                 if (_Sides.z > 0)
                 {
@@ -61,7 +62,7 @@ Shader "Freeman/Note Edge Guide"
                     float x = (left ? edges.x : edges.y) + side * (2 * t - 1) * .009;
                     output.positionCS = float4(x, input.position.y * .24, .5, 1);
                     output.intensity = 2 * t - 1;
-                    output.arrow = 0;
+                    output.cone = 0;
                     return output;
                 }
 
@@ -71,14 +72,26 @@ Shader "Freeman/Note Edge Guide"
                 float edge = left ? edges.x : edges.y;
                 float span = max(edges.y - edges.x, .001);
                 float fadeWidth = span * _Band.y;
-                float inner = edge - side * (span * _Band.x + fadeWidth);
-                float x = lerp(inner, side, t);
-                output.positionCS = float4(float2(x, input.position.y) * enabled, .5, 1);
-                // Clamp after interpolation to keep the outer band at peak opacity.
+                float center = edge - side * span * _Band.x;
+                float inner = center - side * fadeWidth;
+
+                // Reconstruct this eye's rays at unit depth, including lens shift.
+                // The dot is a cone about the ray through the band junction at mid-height.
+                float2 scale = float2(UNITY_MATRIX_P._m00, UNITY_MATRIX_P._m11);
+                float2 shift = float2(UNITY_MATRIX_P._m02, UNITY_MATRIX_P._m12);
+                float2 axisXY = (float2(center, 0) + shift) / scale;
+                float3 axis = normalize(float3(axisXY, -1));
+                // A narrow calibration can make the dot wider than the gradient.
+                // Bound the projected cone so the quad does not crop it.
+                float reach = abs(scale.x) * _Band.w * (1 + dot(axisXY, axisXY))
+                            / max(.001, 1 - length(axisXY) * _Band.w);
+                float limit = center - side * max(fadeWidth, reach);
+                float x = lerp(clamp(limit, -1, 1), side, t);
+                float2 xy = float2(x, input.position.y);
+                output.positionCS = float4(xy * (output.level > 0 ? 1 : 0), .5, 1);
                 output.intensity = (x - inner) * side / fadeWidth;
-                float inset = (edge - x) * side * .5 - .025 * span * .5;
-                output.arrow = float3(inset * size.x, input.position.y * .5 * size.y,
-                                      .022 * min(size.x * span * .5, size.y));
+                float3 ray = float3((xy + shift) / scale, -1);
+                output.cone = float4(cross(ray, axis), dot(ray, axis) * _Band.w);
                 return output;
             }
 
@@ -90,14 +103,14 @@ Shader "Freeman/Note Edge Guide"
                     half core = 1 - smoothstep(.60h, .86h, abs(input.intensity));
                     return half4(lerp(.08h, 1.0h, core), .01h, .015h, 1);
                 }
-                half alpha = saturate(input.intensity) * _Band.z;
-                // Signed pixel distance to the triangle. Outline the outside only,
-                // keeping the same opacity for the triangle and its outline.
-                float d = min((input.arrow.x - abs(input.arrow.y)) * .707107, input.arrow.z - input.arrow.x);
-                float width = clamp(input.arrow.z * .1, 1.5, 3.5);
-                half outline = saturate(d + width + .5) - saturate(d + .5);
-                half white = alpha * (1.0h - .97h * outline);
-                return half4(white, white, white, alpha);
+                // The perpendicular component reaches the cone at tan(angular radius)
+                // times the axial distance. Smooth only the outer pixel of the dot.
+                float radius = max(0, input.cone.w);
+                float d = dot(input.cone.xyz, input.cone.xyz) - radius * radius;
+                half coverage = saturate(.5 - d / max(fwidth(d), 1e-6));
+                half white = saturate(input.intensity) * _Band.z;
+                // Fade the composed, premultiplied result once for each side.
+                return lerp(white.xxxx, _Dot, coverage) * input.level;
             }
             ENDHLSL
         }
