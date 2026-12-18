@@ -74,6 +74,14 @@ namespace Freeman
             return Mathf.Lerp(InnerOpacity, OuterOpacity, Mathf.SmoothStep(0, 1, normalized));
         }
 
+        public float RingRadius { get; private set; } = Radius;
+
+        public void SetRingRadius(float radius)
+        {
+            RingRadius = radius;
+            root.transform.localScale = new Vector3(radius / Radius, 1, radius / Radius);
+        }
+
         public void SetFloorPosition(Vector3 position) => root.transform.position = position;
 
         public void CenterShaftAt(float worldY)
@@ -104,7 +112,7 @@ namespace Freeman
             SetVisible(true);
             riseTime = showShaft ? Mathf.Min(RiseSeconds, riseTime + deltaTime) : 0;
             flow = showShaft ? (flow + deltaTime * .5f) % 1 : 0;
-            float opacity = OpacityAtDistance(playerDistance);
+            float opacity = OpacityAtDistance(playerDistance + (Radius - RingRadius));
             ScaleShaft();
             shaftRenderer.GetPropertyBlock(shaftProperties);
             shaftProperties.SetColor(BaseColor, new Color(accent.r, accent.g, accent.b, opacity));

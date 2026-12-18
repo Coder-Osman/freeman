@@ -1109,6 +1109,17 @@ namespace Freeman
                 }
                 if (!crowded) break;
             }
+
+            // Very tight rooms may leave two legal starts less than a metre apart.
+            // Keep the chart anchors valid and leave a visible gap between the rings.
+            foreach (var song in songs)
+            {
+                float radius = RhythmRoomArea.StartRadius;
+                foreach (var neighbour in songs)
+                    if (neighbour != song)
+                        radius = Mathf.Min(radius, Vector2.Distance(song.Anchor, neighbour.Anchor) * .5f - .025f);
+                song.Beacon.SetRingRadius(Mathf.Max(RhythmRoomArea.CenterEntryRadius, radius));
+            }
         }
 
         bool Start(Song song)
@@ -1233,7 +1244,7 @@ namespace Freeman
             Vector2 player = area.ToRoom(game.head.position);
             // Entry needs both position and gaze. Once selected, looking at a side
             // panel or stepping back inside the outer ring must not restart audio.
-            if (centeredSong != null && !area.CanPreview(game.head.position, centeredSong.Anchor))
+            if (centeredSong != null && !area.CanPreview(game.head.position, centeredSong.Anchor, centeredSong.Beacon.RingRadius))
                 centeredSong = null;
             if (centeredSong == null && !globalSettings)
             {

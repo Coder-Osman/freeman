@@ -117,10 +117,10 @@ namespace Freeman
 
         public static Vector2 Horizontal(Vector3 point) => new Vector2(point.x, point.z);
 
-        public bool CanPreview(Vector3 head, Vector2 anchor)
+        public bool CanPreview(Vector3 head, Vector2 anchor, float radius = StartRadius)
         {
             var point = ToRoom(head);
-            return ContainsLocal(point) && (point - anchor).sqrMagnitude <= StartRadius * StartRadius;
+            return ContainsLocal(point) && (point - anchor).sqrMagnitude <= radius * radius;
         }
 
         public bool CanStart(Vector3 head, Vector3 forward, Vector2 anchor, RectTransform poster)

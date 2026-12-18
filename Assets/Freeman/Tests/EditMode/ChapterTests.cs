@@ -197,6 +197,35 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
+        public IEnumerator TightRoomKeepsSeparateRingsWhenLegalStartsAreLessThanAMetreApart()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var game = RhythmRoomTests.CreateRoomGame();
+            var settings = typeof(RhythmGame).GetField("room", Private).GetValue(game);
+            typeof(RhythmRoom).GetField("stepValue", Private).SetValue(settings, 8);
+            typeof(RhythmRoom).GetField("reachStep", Private).SetValue(settings, 14);
+            var room = Calibrate(game, 2, 16, 2.25f);
+            Enter(game, room);
+            var root = Root(game);
+            var left = root.Find("GEKKOU position beacon");
+            var right = root.Find("MEINICHI position beacon");
+            float separation = Vector3.Distance(left.position, right.position);
+            Assert.Less(separation, 1);
+            float Radius(Transform beacon) => RhythmRoomArea.StartRadius * beacon.lossyScale.x;
+            Assert.Less(Radius(left) + Radius(right), separation);
+            Assert.Greater(Radius(left), RhythmRoomArea.CenterEntryRadius);
+            var poster = root.Find("Song posters/GEKKOU poster");
+            game.head.SetPositionAndRotation(left.position + Vector3.up * 1.638f, poster.rotation);
+            room.Update(false, false, false, default);
+            Assert.True(poster.Find("Focus frame").gameObject.activeInHierarchy);
+            game.head.position += poster.right * (Radius(left) + .02f);
+            room.Update(false, false, false, default);
+            Assert.IsFalse(poster.Find("Focus frame").gameObject.activeInHierarchy);
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
         public IEnumerator AbortingLaunchRequiresConfirmationAgainAndDoesNotMoveTheLandingSites()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);

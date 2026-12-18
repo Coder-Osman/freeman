@@ -202,7 +202,7 @@ namespace Freeman
                     float clearance = float.PositiveInfinity;
                     foreach (var song in songs)
                     {
-                        clearance = Mathf.Min(clearance, Clearance(song.Anchor) - RhythmRoomArea.StartRadius);
+                        clearance = Mathf.Min(clearance, Clearance(song.Anchor) - song.Beacon.RingRadius);
                         clearance = Mathf.Min(clearance, Clearance(area.ToRoom(song.Landing)) - RhythmRoomArea.PosterHalfWidth);
                     }
                     foreach (var chapter in chapters)
