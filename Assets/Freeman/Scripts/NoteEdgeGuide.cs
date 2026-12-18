@@ -33,11 +33,11 @@ namespace Freeman
 
                 // A perspective divide mirrors points behind the viewer. Use
                 // signed head-space X there, with both turns valid at exactly 180°.
-                Vector3 eye = view.MultiplyPoint3x4(target);
-                if (eye.z >= 0)
+                Vector3 headSpace = view.MultiplyPoint3x4(target);
+                if (headSpace.z >= 0)
                 {
-                    if (eye.z == 0 && Mathf.Abs(eye.x) < .00001f) return;
-                    Sides |= Mathf.Abs(eye.x) < .00001f ? Side.Both : eye.x < 0 ? Side.Left : Side.Right;
+                    if (headSpace.z == 0 && Mathf.Abs(headSpace.x) < .00001f) return;
+                    Sides |= Mathf.Abs(headSpace.x) < .00001f ? Side.Both : headSpace.x < 0 ? Side.Left : Side.Right;
                     return;
                 }
 
@@ -60,7 +60,8 @@ namespace Freeman
             this.camera = camera;
             material = new Material(Resources.Load<Shader>("Freeman/NoteEdgeGuide"));
             // Clip space spans [-1,1]. Z carries the gradient from inner to outer edge.
-            const float inner = 1f - 2f / 9f;
+            const float stripWidth = .25f; // Fraction of each rendered eye viewport per side.
+            const float inner = 1f - 2f * stripWidth;
             strips = new Mesh
             {
                 name = "Offscreen note edge strips",

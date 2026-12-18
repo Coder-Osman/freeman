@@ -78,8 +78,24 @@ namespace Freeman.Tests
             Assert.AreEqual(Side.Both, frame.Sides);
         }
 
+        [TestCase(-1, (int)Side.Left)]
+        [TestCase(1, (int)Side.Right)]
+        public void CueStartsOnlyBeyondTheHeadsetOuterEdge(int direction, int expected)
+        {
+            // At 1 m depth the center camera sees 1 m to each side. With 64 mm
+            // between the two cameras the headset still renders out to 1.032 m.
+            var projection = Matrix4x4.Frustum(-1, 1, -1, 1, 1, 100);
+            var left = projection * Matrix4x4.Translate(Vector3.right * .032f);
+            var right = projection * Matrix4x4.Translate(Vector3.left * .032f);
+            var frame = new NoteEdgeGuide.Frame(.6, Matrix4x4.identity, left, right);
+            frame.Include(NoteState.Pending, .3, new Vector3(direction * 1.031f, 0, -1));
+            Assert.AreEqual(Side.None, frame.Sides);
+            frame.Include(NoteState.Pending, .3, new Vector3(direction * 1.033f, 0, -1));
+            Assert.AreEqual((Side)expected, frame.Sides);
+        }
+
         [UnityTest]
-        public IEnumerator LightAndOutwardArrowStayInTheOuterNinthAndClearTogether()
+        public IEnumerator LightAndOutwardArrowStayInTheOuterQuarterAndClearTogether()
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 Assert.Ignore("The gradient test requires a graphics device.");
@@ -137,9 +153,10 @@ namespace Freeman.Tests
                         Assert.IsFalse(IsWhite(29, 9));
                         Assert.IsFalse(IsWhite(29, -10));
                     }
+                    const int bandWidth = width / 4;
                     foreach (int y in new[] { 10, height / 2, height - 10 })
                     {
-                        for (int x = 100; x < width - 100; x++)
+                        for (int x = bandWidth; x < width - bandWidth; x++)
                             if (pixels.GetPixel(x, y).maxColorComponent > .01f)
                                 Assert.Fail($"Light leaked into the center at {x}, {y} ({side}).");
                         foreach (var edge in new[] { Side.Left, Side.Right })
@@ -150,9 +167,10 @@ namespace Freeman.Tests
                             if ((side & edge) == 0) continue;
                             Assert.AreEqual(outer.r, outer.g, .01f);
                             Assert.AreEqual(outer.r, outer.b, .01f);
-                            float middle = pixels.GetPixel(X(50), y).r;
-                            Assert.That(middle, Is.GreaterThan(pixels.GetPixel(X(85), y).r).And.LessThan(outer.r));
-                            Assert.Greater(pixels.GetPixel(X(85), y).r, 0);
+                            float middle = pixels.GetPixel(X(bandWidth / 2), y).r;
+                            float inner = pixels.GetPixel(X(bandWidth * 85 / 100), y).r;
+                            Assert.That(middle, Is.GreaterThan(inner).And.LessThan(outer.r));
+                            Assert.Greater(inner, 0);
                         }
                     }
                     yield return null;
