@@ -214,7 +214,7 @@ namespace Freeman
                 var pose = i == 0 ? first : RankPose.At(grade, i, elapsed);
                 renderers[i].enabled = pose.Opacity > .001f;
                 var hit = settled ? default : RankImpact.At(grade, i, elapsed);
-                hit.Apply(letters[i].transform, pose, grade, x, depth);
+                hit.Apply(letters[i].transform, pose, grade, x);
                 ShowImpact(i, hit, x, depth);
                 block.Clear();
                 block.SetFloat(Casting, first.Casting);

@@ -231,7 +231,7 @@ namespace Freeman.Tests
             stage.AnimateResults(end + .73);
             var impact = results.Find("Final grade/Impact 0").GetComponent<MeshRenderer>();
             Assert.IsTrue(impact.enabled);
-            Assert.Less(results.Find("Final grade/Letter 0").localScale.z, .7f);
+            Assert.AreEqual(Vector3.one, results.Find("Final grade/Letter 0").localScale);
             stage.AnimateResults(end + 2);
             Assert.IsFalse(impact.enabled);
             Assert.AreEqual(Vector3.one, results.Find("Final grade/Letter 0").localScale);

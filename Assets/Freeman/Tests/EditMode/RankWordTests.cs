@@ -45,7 +45,7 @@ namespace Freeman.Tests
         [TestCase("SSS", 1, .655f)]
         [TestCase("SSS", 2, .76f)]
         [TestCase("牛", 0, .70f)]
-        public void LandingStaysOnPlaneAndRelaxesOnlyOnce(string grade, int i, float contact)
+        public void LandingLocksTheGlyphWhileLightFades(string grade, int i, float contact)
         {
             var pull = RankImpact.At(grade, i, contact - .18f);
             Assert.Greater(pull.Approach, RankImpact.At(grade, i, contact - .36f).Approach);
@@ -53,28 +53,16 @@ namespace Freeman.Tests
             var falling = RankImpact.At(grade, i, contact - .1f);
             Assert.Greater(falling.Approach, .65f);
             Assert.Zero(falling.Flash);
-            Assert.Zero(falling.Press);
             var land = RankImpact.At(grade, i, contact);
             Assert.AreEqual(0, land.Age, .00001f);
             Assert.AreEqual(0, land.Approach, .00001f);
             Assert.Greater(land.Shadow, falling.Shadow);
-            var squash = RankImpact.At(grade, i, contact + .032f);
-            Assert.Greater(squash.Press, .7f);
-            Assert.Greater(squash.Flash, .6f);
-            Assert.AreEqual(squash.Press, RankImpact.At(grade, i, contact + .054f).Press);
-            Assert.Zero(squash.Approach);
-            float previous = squash.Press;
-            for (int ms = 55; ms <= 450; ms += 5)
+            Assert.Greater(RankImpact.At(grade, i, contact + .032f).Flash, .6f);
+            for (int ms = 1; ms <= 450; ms += 5)
             {
                 var frame = RankImpact.At(grade, i, contact + ms * .001f);
                 Assert.Zero(frame.Approach);
-                Assert.That(frame.Press, Is.InRange(0f, previous));
-                if (ms >= 120)
-                {
-                    Assert.Zero(frame.Press);
-                    Assert.Zero(frame.Flash);
-                }
-                previous = frame.Press;
+                if (ms >= 120) Assert.Zero(frame.Flash);
             }
             var end = RankImpact.At(grade, i, contact + .45f);
             Assert.Zero(end.Approach);
@@ -122,18 +110,16 @@ namespace Freeman.Tests
                 word.Show(grade, 1.63f);
                 Assert.IsTrue(letters[0].enabled);
             }
-            // The centre of the back face must not lift or slide while the
-            // front face recovers, even during the staggered SSS landing.
+            // The first letter must stay rigid even as the next two strike.
             word.Show("SSS");
             var first = letters[0].transform;
-            float depth = first.GetComponent<MeshFilter>().sharedMesh.bounds.extents.z;
-            var rest = first.localPosition + Vector3.forward * depth;
-            foreach (float dt in new[] { 0f, .032f, .071f, .11f, .153f, .251f, .35f })
+            var rest = first.localPosition;
+            foreach (float dt in new[] { 0f, .016f, .032f, .071f, .11f, .153f, .251f, .35f })
             {
                 word.Show("SSS", .55f + dt);
-                var back = first.localPosition + first.localRotation * Vector3.forward * (depth * first.localScale.z);
-                Assert.Less(Vector3.Distance(rest, back), .0001f);
+                Assert.AreEqual(rest, first.localPosition);
                 Assert.AreEqual(Quaternion.identity, first.localRotation);
+                Assert.AreEqual(Vector3.one, first.localScale);
             }
             word.Show("SSS", .59f);
             var plane = parent.transform.Find("Grade/Impact 0").GetComponent<MeshRenderer>();
