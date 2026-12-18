@@ -188,13 +188,13 @@ gradle --no-daemon --console=plain assembleRelease --no-parallel --max-workers=2
 
 D 到 AAA 在结算时直接显示。S 单次砸落，下落用时 155 毫秒。SS、SSS 从左到右依次落下，每枚下落用时 240 毫秒，触面 40 毫秒后下一枚开始下落。字形触面即停。SSS 每次触面都会激起冲击波，带动整张结算面板轻微回弹。演奏中的计分墙只更新评级和材质。
 
-只有拿到全部点数，结算时才会出现金蓝陀螺仪。支点从近处匀速下降，约 1.207 秒时降到离地 76.44 个面板单位的位置，即抛物线顶点高度的一半。支点在这里[转向上升](Docs/Scoring/gyro-lift.png)，在 1.383 秒到达离地 152.88 个面板单位的[顶点](Docs/Scoring/gyro-apex.png)，再沿同一条抛物线加速下落，0.25 秒后触地。之后支点在水平面绕行收稳，飞轮持续自转和进动。竖直高度沿面板局部 Y 轴变化，前后纵深沿 Z 轴变化，运动参数见 `GyroMotion.cs`。
+只有拿到全部点数，结算时才会出现金蓝陀螺仪。支点从近处匀速下降，约 1.030 秒时在离地 76.44 个面板单位的位置[转向上升](Docs/Scoring/gyro-lift.png)。上升段按时间拉长一倍，约 0.354 秒后到达[顶点](Docs/Scoring/gyro-apex.png)，离地 152.88 个面板单位。支点再用 0.25 秒砸下，在 1.633 秒触地。之后支点在水平面绕行收稳，飞轮持续自转和进动。竖直高度沿面板局部 Y 轴变化，前后纵深沿 Z 轴变化，运动参数见 `GyroMotion.cs`。
 
-触地时冲击波从支点向外扩散。整张面板向下侧倾后反向回弹，外框、分隔线、成绩和按钮始终对齐。镜头保持稳定。回弹与冲击波共用 `ResultDigits.cs` 中的 0.65 倍速，约 0.92 秒后面板回到原位。
+触地时整张面板下沉并侧倾，随后反向回弹。满分冲击波从支点向外扩散，经过曲绘、标题、分隔线和判定表时将它们逐个推开。每行分成四块，分数、连击、音符数和判定数字逐位晃动。外框与重播按钮在触地后约 0.92 秒回正，悬挂的数字继续摆动，最迟在触地后 2 秒内复位。镜头保持稳定。波前传播和外框回弹由 `ResultDigits.cs` 控制，元素的分离、摆动和归位见 `ResultBreakup.cs`。
 
 调整评级视角和入场轨迹时，统一修改 `RankImpact.cs` 里的 `RankView` 和 `RankImpact`。`RankProjection.hlsl` 在面板内校正透视，让字母和触地光波从不同距离观看时保持对齐。更新字形或角度后，使用 `Tools/Freeman/RankIconBake.cs` 重新生成本机记录图标。
 
-[Unity 计分墙](Docs/Scoring/wall.png) · [SSS 第三次落下](Docs/Scoring/impact.png) · [满分触地](Docs/Scoring/gyro-impact.png) · [整页回弹](Docs/Scoring/gyro-rebound.png) · [满分结算](Docs/Scoring/results.png)
+[Unity 计分墙](Docs/Scoring/wall.png) · [SSS 第三次落下](Docs/Scoring/impact.png) · [满分触地](Docs/Scoring/gyro-impact.png) · [整页回弹](Docs/Scoring/gyro-rebound.png) · [数字摆动](Docs/Scoring/gyro-swing.png) · [满分结算](Docs/Scoring/results.png)
 
 局内计分墙和录制画面在 99.00% 至 100.00% 时显示 SSS。下表列出最终评级，每档包含下限。满分结算显示陀螺仪，本机排行榜和保存的评级仍使用「牛」。
 

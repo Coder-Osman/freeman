@@ -15,6 +15,7 @@ namespace Freeman
         readonly Material blue, gold, pulse, radiance;
         readonly List<Mesh> meshes = new List<Mesh>();
         readonly Vector2 strike;
+        readonly ResultBreakup[] pieces;
 
         static Transform Node(Transform parent,string name)
         {
@@ -131,6 +132,7 @@ namespace Freeman
             reflection=contact.GetComponent<Renderer>();
             reflection.sortingOrder=11;
             strike=Vector3.LerpUnclamped(eye,GyroMotion.Rest,-eye.z/(GyroMotion.Rest.z-eye.z));
+            pieces=ResultBreakup.Attach(panel,strike);
         }
 
         public void Show(float t)
@@ -160,6 +162,7 @@ namespace Freeman
             blue.SetVector("_Light",light);
             gold.SetVector("_Light",light);
             radiance.SetFloat("_Energy",opacity*(1+.35f*flash));
+            foreach (var piece in pieces) piece.Sample(age);
             float waveAge=age*ResultWave.PlaybackSpeed;
             bool active=waveAge>=0 && waveAge<ResultWave.Travel;
             wave.gameObject.SetActive(active);
@@ -168,6 +171,7 @@ namespace Freeman
 
         public void Hide()
         {
+            foreach (var piece in pieces) piece.Sample(-1);
             pivot.gameObject.SetActive(false);
             wave.gameObject.SetActive(false);
             contact.gameObject.SetActive(false);

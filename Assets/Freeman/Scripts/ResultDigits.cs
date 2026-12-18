@@ -4,7 +4,7 @@ using static UnityEngine.Mathf;
 
 namespace Freeman
 {
-    // Static typesetting only. The panel and its contents move together.
+    // Typeset once per mesh build, before ResultBreakup moves the finished quads.
     [DisallowMultipleComponent]
     internal sealed class ResultDigits : BaseMeshEffect
     {
@@ -78,6 +78,10 @@ namespace Freeman
             for (int i=0;i<3;i++) total+=Power(i)*Impulse(elapsed-Contact(i));
             return total*.54f;
         }
+
+        // Invert the rendered ring radius so each piece moves when the front reaches it.
+        public static float Arrival(float distance) =>
+            (1-Sqrt(1-Clamp01(distance/Range)))*Travel/PlaybackSpeed;
 
         public static Vector4 Pulse(Vector2 source, float age)
         {

@@ -463,19 +463,19 @@ namespace Freeman.Tests
         }
 
         [Test]
-        public void GyroscopeReversesAtHalfHeightAndFollowsOneParabolaToContact()
+        public void GyroscopeRisesFromHalfHeightWithTwiceTheTimeAndKeepsItsFastFall()
         {
             static float Height(float seconds) =>
                 GyroMotion.Tip(seconds*GyroMotion.TravelSpeed).y-GyroMotion.Rest.y;
             const float fall=.25f, apex=GyroMotion.Contact-fall;
-            float lift=apex-fall*Mathf.Sqrt(.5f);
+            float lift=apex-2*fall*Mathf.Sqrt(.5f);
             float peak=Height(apex);
             Assert.AreEqual(152.88f,peak,.001f);
             Assert.Greater(peak,Height(0));
             Assert.Less(Height(lift),Height(0));
             Assert.AreEqual(.5f*peak,Height(lift),.001f);
             Assert.AreEqual(.5f*(Height(0)+Height(lift)),Height(.5f*lift),.001f);
-            Assert.AreEqual(.75f*peak,Height(apex-.5f*fall),.001f);
+            Assert.AreEqual(.75f*peak,Height(apex-fall),.001f);
             Assert.AreEqual(.75f*peak,Height(apex+.5f*fall),.001f);
             Assert.AreEqual(0,Height(GyroMotion.Contact),.001f);
             Assert.AreEqual(0,Height(GyroMotion.Contact+.1f),.001f);
@@ -610,12 +610,15 @@ namespace Freeman.Tests
             var gyro=results.Find("Perfect gyroscope");
             var impact=results.Find("Landing wave");
             stage.AnimateResults(end);
-            static Vector3[] ScoreVertices(Transform panel)
+            static Vector3[] Vertices(Transform panel, string name="Final score")
             {
                 Canvas.ForceUpdateCanvases();
-                return panel.Find("Final score").GetComponent<CanvasRenderer>().GetMesh().vertices;
+                return panel.Find(name).GetComponent<CanvasRenderer>().GetMesh().vertices;
             }
-            var restingScore = ScoreVertices(results);
+            var restingScore = Vertices(results);
+            var restingRow = Vertices(results,"TAP row");
+            var restingRule = Vertices(results,"Stats rule");
+            var restingCover = Vertices(results,"Song jacket");
             Assert.GreaterOrEqual(restingScore.Length, 28);
             var wheel=gyro.Find("Upright frame/X cradle/Z carriage/Spindle/Flywheel");
             var spokes=wheel.Cast<Transform>().Where(t=>t.name=="Swept spoke").Select(t=>
@@ -641,7 +644,7 @@ namespace Freeman.Tests
             {
                 stage.AnimateResults(end+GyroMotion.Contact*(i/98f));
                 float height=gyro.localPosition.y, step=height-prevY;
-                if (i<=72)
+                if (i<=61)
                 {
                     Assert.Less(step,0);
                     if (i>1) Assert.AreEqual(prevStep,step,.001f);
@@ -650,8 +653,8 @@ namespace Freeman.Tests
                 {
                     if (i<=83) Assert.Greater(step,0);
                     else Assert.Less(step,0);
-                    // Frame 73 straddles the upward impulse. The following arc has constant gravity.
-                    if (i>=75) Assert.Less(step,prevStep);
+                    // Frame 62 straddles the impulse. On both sides of the apex velocity decreases.
+                    if (i>=64) Assert.Less(step,prevStep);
                 }
                 Assert.GreaterOrEqual(height,GyroMotion.Rest.y-.001f);
                 prevY=height;
@@ -659,7 +662,7 @@ namespace Freeman.Tests
                 Assert.AreEqual(centre,results.localPosition);
                 if (i<98) Assert.IsFalse(impact.gameObject.activeSelf);
             }
-            // The complete canvas rolls and rebounds as one rigid object.
+            // The frame recoils immediately. Individual pieces wait for the ring.
             double contact=end+GyroMotion.Contact;
             stage.AnimateResults(contact+.055);
             Assert.IsTrue(impact.gameObject.activeSelf);
@@ -673,20 +676,38 @@ namespace Freeman.Tests
             Assert.AreEqual(Vector3.Distance(ruleHome,scoreHome),Vector3.Distance(rule.position,score.position),.0001f);
             Assert.AreEqual(cameraPosition,head.position);
             Assert.AreEqual(cameraRotation,head.rotation);
-            CollectionAssert.AreEqual(restingScore,ScoreVertices(results));
+            CollectionAssert.AreEqual(restingScore,Vertices(results));
             var firstHit=results.localPosition;
             stage.AnimateResults(contact+.17);
             Assert.Greater(results.localPosition.y,centre.y);
-            stage.AnimateResults(contact+.055);
-            Assert.AreEqual(firstHit,results.localPosition);
+            var arrival=Vertices(results);
+            Assert.Greater(Vector3.Distance(arrival[0],restingScore[0]),5);
+            Assert.AreEqual(restingScore.Last(),arrival.Last(),"Wave has not reached the percent sign");
+            stage.AnimateResults(contact+.43);
+            var separated=Vertices(results);
+            Assert.Greater(Vector3.Distance(separated.Last(),restingScore.Last()),5);
+            Assert.Greater(Vector3.Distance(separated[0]-restingScore[0],separated[4]-restingScore[4]),5);
+            Assert.Greater(Vertices(results,"TAP row").Length,restingRow.Length);
+            Assert.Greater(Vertices(results,"Stats rule").Length,restingRule.Length);
+            CollectionAssert.AreNotEqual(restingCover,Vertices(results,"Song jacket"));
             stage.AnimateResults(contact+1);
             Assert.AreEqual(centre,results.localPosition);
             Assert.AreEqual(rest,results.localRotation);
-            CollectionAssert.AreEqual(restingScore,ScoreVertices(results));
+            CollectionAssert.AreNotEqual(restingScore,Vertices(results),"Digits continue to swing after the frame settles");
+            stage.AnimateResults(contact+.43);
+            CollectionAssert.AreEqual(separated,Vertices(results),"Seeking must reproduce the same poses");
+            stage.AnimateResults(contact+.055);
+            Assert.AreEqual(firstHit,results.localPosition);
+            CollectionAssert.AreEqual(restingScore,Vertices(results));
+            stage.AnimateResults(contact+2);
+            CollectionAssert.AreEqual(restingScore,Vertices(results));
+            CollectionAssert.AreEqual(restingRow,Vertices(results,"TAP row"));
+            CollectionAssert.AreEqual(restingRule,Vertices(results,"Stats rule"));
+            CollectionAssert.AreEqual(restingCover,Vertices(results,"Song jacket"));
             Assert.AreEqual(GyroMotion.Rest.y,gyro.localPosition.y,.001f);
             Assert.IsFalse(impact.gameObject.activeSelf);
             Assert.AreEqual("100.00%", results.Find("Final score").GetComponent<Text>().text);
-            stage.AnimateResults(contact+.055);
+            stage.AnimateResults(contact+.43);
             game.RecordingFrameSeconds = null;
             Tick(a:true);
             Assert.AreEqual(centre,results.localPosition);

@@ -14,8 +14,9 @@ namespace Freeman
         const float EntryHeight = .655f, ApexHeight = .84f;
         const float FallDuration = .375f; // 0.25 s at the current travel speed.
         const float ApexTime = ApproachSeconds - FallDuration;
-        // At half height the rising branch is 1/sqrt(2) of a fall before the apex.
-        static readonly float LiftTime = ApexTime - FallDuration*Sqrt(.5f);
+        // Stretch only the rising half of the parabola. Both sides meet at zero velocity.
+        const float RiseStretch = 2f;
+        static readonly float LiftTime = ApexTime - FallDuration*RiseStretch*Sqrt(.5f);
         const float Sweep = 3.65f, Width = .54f, Depth = .33f, Turns = 1.12f;
         const float Drag = .38f, Braking = 1.38f, FrameTurns = 1.68f, Lean = 5.6f;
         const float Tau = 2*PI, NearScale = 2.55f, Diameter = 182, Distance = 922;
@@ -58,8 +59,8 @@ namespace Freeman
         {
             if (t>=ApproachSeconds) return 0;
             if (t<LiftTime) return Lerp(EntryHeight,ApexHeight*.5f,t/LiftTime);
-            // Reverse direction at the join, then follow a single arc through the apex.
             float phase=(t-ApexTime)/FallDuration;
+            if (phase<0) phase/=RiseStretch;
             return ApexHeight*(1-phase*phase);
         }
 
