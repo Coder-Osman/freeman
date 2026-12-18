@@ -8,6 +8,62 @@ namespace Freeman
     {
         enum Chapter { Official, Test }
 
+        sealed class TrackListCard : SideCard
+        {
+            public TrackListCard(RectTransform canvas, Font font, string title, Song[] songs, Color tint)
+                : base(canvas, font, title, "")
+            {
+                var count = Label("Song count", $"{songs.Length} 首", 170, 322, 176, 26, tint);
+                count.alignment = TextAnchor.MiddleRight;
+                float pitch = 620f / songs.Length;
+                for (int i = 0; i < songs.Length; i++)
+                {
+                    var song = songs[i];
+                    float y = 276 - (i + .5f) * pitch;
+                    float size = Mathf.Min(pitch - 50, 220);
+                    Tile("Row " + i, 0, y, 738, pitch - 16, Surface);
+                    var image = new GameObject("Cover " + i, typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+                    image.rectTransform.SetParent(root, false);
+                    image.rectTransform.anchoredPosition = new Vector2(-346 + size / 2, y);
+                    image.texture = song.Cover;
+                    image.raycastTarget = false;
+                    float scale = size / Mathf.Max(song.Cover.width, song.Cover.height);
+                    image.rectTransform.sizeDelta = new Vector2(song.Cover.width, song.Cover.height) * scale;
+
+                    float x = -320 + size, width = 344 - x;
+                    var name = Label("Song " + i, song.Title, x, y + 52, width, 32, Ink);
+                    name.fontStyle = FontStyle.Bold;
+                    Fit(name, 20);
+                    Fit(Label("Artist " + i, song.Artist, x, y + 2, width - 130, 24, Muted), 18);
+                    var tempo = Label("Tempo " + i, $"{song.Charts[0].Map.Bpm:0.##} BPM", 207, y + 2, 137, 23, tint);
+                    tempo.alignment = TextAnchor.MiddleRight;
+
+                    float badge = Mathf.Min(222, (width + 10) / song.Charts.Length - 10);
+                    foreach (var difficulty in song.PosterDifficulties)
+                    {
+                        if (!difficulty.Supported) continue;
+                        string level = song.Charts[difficulty.ChartIndex].Level;
+                        string text = difficulty.Name == level ? level : $"{difficulty.Name} {level}";
+                        float left = x + difficulty.ChartIndex * (badge + 10);
+                        Color color = difficulty.Rank < 0 ? new Color(.18f, .23f, .31f) : DifficultyRankColor(difficulty.Rank);
+                        Tile("Difficulty", left + badge / 2, y - 50, badge, 40, color);
+                        Fit(Label("Level " + i, text, left + 5, y - 50, badge - 10, 22,
+                            difficulty.Rank == 4 ? Dark : Ink, true), 16);
+                    }
+                }
+            }
+
+            static void Fit(Text label, int minSize)
+            {
+                label.supportRichText = false;
+                label.horizontalOverflow = HorizontalWrapMode.Wrap;
+                label.verticalOverflow = VerticalWrapMode.Truncate;
+                label.resizeTextForBestFit = true;
+                label.resizeTextMinSize = minSize;
+                label.resizeTextMaxSize = label.fontSize;
+            }
+        }
+
         sealed class ChapterCard : RoomCard
         {
             public const float HalfWidth = .30f;
@@ -16,6 +72,7 @@ namespace Freeman
             public readonly Song[] Songs;
             public readonly Vector2 Anchor;
             public readonly RhythmPositionBeacon Beacon;
+            public readonly TrackListCard TrackList;
             readonly GameObject enter, rule;
             public RectTransform Rect => root;
             readonly Image edge;
@@ -61,6 +118,8 @@ namespace Freeman
                 Label("Title", title, -270, -214, 540, 84, Ink, true).fontStyle = FontStyle.Bold;
                 rule = Tile("Rule", 0, -294, 112, 7, tint).gameObject;
                 enter = Label("Action", "A  进入章节", -240, -294, 480, 28, tint, true).gameObject;
+                TrackList = new TrackListCard(Canvas(title + " track list", room.lobby.transform, 800, 760),
+                    font, title, Songs, tint);
             }
 
             public void Present(Vector2 player, Vector3 head, bool visible, bool focused)
@@ -134,6 +193,7 @@ namespace Freeman
 
         void CloseChapterPreview()
         {
+            centeredChapter?.TrackList.Hide();
             centeredChapter = null;
         }
 
@@ -149,6 +209,7 @@ namespace Freeman
                 {
                     if (!CanSelectPoster(player, chapter.Anchor, chapter.Rect)) continue;
                     centeredChapter = chapter;
+                    openedAt = now;
                     break;
                 }
             }
@@ -157,7 +218,13 @@ namespace Freeman
             bool focused = false;
             if (target != null)
             {
-                focused = area.CanStart(head.position, head.forward, target.Anchor, target.Rect);
+                var look = new Ray(head.position, head.forward);
+                var list = target.TrackList;
+                float progress = Mathf.Clamp01((float)(now - openedAt) / SlideTime);
+                list.Place(target.Rect, -1, progress, target.Rect.position.y);
+                bool reading = progress >= 1 && Project(list.Rect, look, out _, out _);
+                list.Focus(reading);
+                focused = !reading && area.CanStart(head.position, head.forward, target.Anchor, target.Rect);
             }
             foreach (var chapter in chapters)
                 chapter.Present(player, head.position, target == null || chapter == target, focused && chapter == target);

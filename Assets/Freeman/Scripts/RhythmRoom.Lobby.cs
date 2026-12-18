@@ -255,7 +255,8 @@ namespace Freeman
                 foreach (var song in songs)
                     if (Project(song.Poster, hand.Ray, out _, out front) && front < d) return false;
                 foreach (var chapter in chapters)
-                    if (Project(chapter.Rect, hand.Ray, out _, out front) && front < d) return false;
+                    if (Project(chapter.Rect, hand.Ray, out _, out front) && front < d ||
+                        Project(chapter.TrackList.Rect, hand.Ray, out _, out front) && front < d) return false;
                 ShowRay(hand.Ray, d);
                 return true;
             }
@@ -278,6 +279,7 @@ namespace Freeman
             foreach (var chapter in chapters)
             {
                 chapter.Beacon.Dispose();
+                chapter.TrackList.Dispose();
                 chapter.Dispose();
             }
             chapters = null;

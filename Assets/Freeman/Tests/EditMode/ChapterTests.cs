@@ -34,6 +34,7 @@ namespace Freeman.Tests
         {
             StandIn(game, chapter);
             room.Update(false, false, false, default);
+            Assert.IsTrue(Root(game).Find("Selection hall/" + chapter + " track list").gameObject.activeInHierarchy);
             Assert.IsFalse(Root(game).Find("Song posters").gameObject.activeInHierarchy);
             room.Update(true, false, false, default);
             Assert.IsTrue(Root(game).Find("Song posters").gameObject.activeInHierarchy);
@@ -107,17 +108,21 @@ namespace Freeman.Tests
             Tick();
             Assert.IsFalse(posters.gameObject.activeSelf, "Do not select through global settings");
             Tick(b: true);
+            var list = hall.Find("正式谱 track list");
             head.position += official.right * .32f;
             head.LookAt(official);
             Tick(a: true);
+            Assert.False(list.gameObject.activeInHierarchy, "The outer ring cannot start a new selection");
             Assert.False(posters.gameObject.activeSelf);
             StandIn(game, "正式谱");
             Tick();
+            Assert.True(list.gameObject.activeInHierarchy);
             Assert.False(posters.gameObject.activeSelf, "Looking only opens the preview");
             head.position += official.right * .32f;
             head.LookAt(official);
             var foot = new Vector3(head.position.x, .035f, head.position.z);
             Tick(a: true);
+            Assert.False(list.gameObject.activeInHierarchy);
             Assert.AreEqual(doorPosition, door.position);
             Assert.AreEqual("返回章节选择", destination.text);
             Assert.IsFalse(official.gameObject.activeInHierarchy);
@@ -162,6 +167,70 @@ namespace Freeman.Tests
             Assert.True(official.gameObject.activeInHierarchy);
             Assert.IsTrue(room.ModeShortcut());
             Assert.True(room.MenuVisible);
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator ChapterPreviewUsesOnlyTheLeftBoardAndKeepsFocusUntilLeavingTheRing()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var game = RhythmRoomTests.CreateRoomGame();
+            var room = Calibrate(game, 7, -27);
+            var head = game.head;
+            var root = Root(game);
+            var hall = root.Find("Selection hall");
+            var posters = root.Find("Song posters");
+            void Tick(bool a = false, bool b = false) => room.Update(a, b, false, default);
+            foreach (string chapter in new[] { "正式谱", "测试谱" })
+            {
+                var card = hall.Find(chapter + " poster");
+                var other = hall.Find((chapter == "正式谱" ? "测试谱" : "正式谱") + " poster");
+                var list = hall.Find(chapter + " track list");
+                StandIn(game, chapter);
+                Vector3 at = head.position;
+                Tick();
+                Assert.IsFalse(other.gameObject.activeSelf);
+                Assert.IsTrue(card.Find("Action").gameObject.activeInHierarchy);
+                Assert.That(list.GetComponent<CanvasGroup>().alpha, Is.EqualTo(0));
+                typeof(RhythmRoom).GetField("openedAt", Private).SetValue(room, Time.unscaledTimeAsDouble - 1);
+                Tick();
+                Assert.That(list.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1));
+                Assert.Greater(Vector3.Dot(list.forward, -card.right), .999f);
+                Assert.That(Vector3.Dot(list.position - at, card.right), Is.EqualTo(-.73f).Within(.001f));
+                Assert.That(list.position.y, Is.EqualTo(card.position.y).Within(.001f));
+                Assert.False(hall.Find("Score history").gameObject.activeInHierarchy);
+                Assert.False(hall.Find("Performance settings").gameObject.activeInHierarchy);
+                var songs = chapter == "正式谱"
+                    ? new[] { "GEKKOU", "UMIYURI KAITEITAN", "MEINICHI" }
+                    : new[] { "WARNING WARNING WARNING", "MOUSOU" };
+                Assert.AreEqual(songs.Length, list.GetComponentsInChildren<RawImage>().Length);
+                for (int i = 0; i < songs.Length; i++)
+                {
+                    var song = posters.Find(songs[i] + " poster");
+                    foreach (var label in new[] { "Song", "Artist", "Tempo" })
+                        Assert.AreEqual(song.Find(label).GetComponent<Text>().text, list.Find(label + " " + i).GetComponent<Text>().text);
+                    Assert.AreSame(song.Find("Cover").GetComponent<RawImage>().texture,
+                        list.Find("Cover " + i).GetComponent<RawImage>().texture);
+                }
+                CollectionAssert.AreEquivalent(chapter == "正式谱"
+                    ? new[] { "FREEDOM 13+", "CONSTRAINT 6", "FREEDOM 13", "DEBUG" }
+                    : new[] { "VER4", "FREEDOM" },
+                    list.GetComponentsInChildren<Text>().Where(t => t.name.StartsWith("Level ")).Select(t => t.text));
+                head.position = at + card.right * .45f;
+                head.LookAt(list);
+                Tick(a: true);
+                Tick(b: true);
+                Assert.True(list.gameObject.activeInHierarchy);
+                Assert.False(card.Find("Action").gameObject.activeInHierarchy);
+                Assert.False(hall.Find("Performance settings").gameObject.activeInHierarchy);
+                Assert.False(posters.gameObject.activeInHierarchy);
+                Assert.IsNull(root.GetComponent<AudioSource>().clip);
+                head.position = at + card.right * .51f;
+                Tick();
+                Assert.False(list.gameObject.activeInHierarchy);
+                Assert.True(other.gameObject.activeSelf);
+            }
             yield return new ExitPlayMode();
         }
 
