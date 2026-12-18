@@ -45,6 +45,8 @@ Vibe Lab 在仓库根目录运行 Gradle。使用 JDK 17、Gradle 8.11.1、Andro
 gradle --no-daemon --console=plain assembleRelease --no-parallel --max-workers=2 --no-configuration-cache -x lintVitalRelease
 ```
 
+本地需要一并运行 Release lint 时，可用 `gradle assembleRelease`。如果 lint 报 `For input string: "37.0"`，请将 `ANDROID_HOME` 指向包含 Platform 36 和 Build Tools 36.0.0、未安装 `android-37.0` 的独立 SDK 目录。无需改动 Unity 自带的 SDK。
+
 产物为 `launcher/build/outputs/apk/release/launcher-release-unsigned.apk`。应用包名为 `com.freeman.rhythmgame`，版本为 `0.1.0`，仅支持 ARM64。签名由发布环节处理，平台可通过 Gradle 初始化脚本指定版本号。
 
 `launcher` 和 `unityLibrary` 保存从 [Unity 源码 39d1d12](https://github.com/scp020/freeman/tree/39d1d124902e45c066c5c880b6ee6b2c82ff01c7) 导出的发布快照，包含已编译的 IL2CPP 动态库和游戏数据。Gradle 只打包这份快照。修改 Unity 脚本、场景、谱面或插件后，请重新导出 Android 工程、编译 Release 版 IL2CPP 并同步更新快照，再提交到 Vibe Lab。保留根目录 Gradle 配置，避免带入本机 SDK 路径、密钥和构建缓存。
