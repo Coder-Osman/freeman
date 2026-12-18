@@ -389,6 +389,109 @@ namespace Freeman.Tests
             Assert.AreEqual(!swap, judge.LastContactWasRight(1));
         }
 
+        [TestCase(false)] [TestCase(true)]
+        public void MixedHitOneHandTakesOnlyOneTapAlongsideFlick(bool right)
+        {
+            var map = Parse("[{\"t\":0,\"x\":5,\"y\":0},{\"t\":0,\"x\":0,\"y\":0}," +
+                "{\"t\":0,\"x\":0,\"y\":0,\"swing\":0},{\"t\":0,\"x\":0,\"y\":0,\"swing\":180}]");
+            var judge = new RhythmJudge(map, .7f);
+            var p = Vector3.forward * .7f;
+            var up = new HandSample(true, p, p - Vector3.up * .02f, .02f);
+            judge.Step(.38, right ? Off : up, right ? up : Off);
+
+            CollectionAssert.AreEqual(new[] { NoteState.Pending, NoteState.Hit, NoteState.Hit, NoteState.Pending }, judge.States);
+            Assert.AreEqual(right, judge.LastContactWasRight(1));
+            Assert.AreEqual(right, judge.LastContactWasRight(2));
+            Assert.AreEqual(1, judge.TapPerfect);
+            Assert.AreEqual(1, judge.FlickPerfect);
+            Assert.AreEqual(2, judge.Combo);
+            Assert.AreEqual(2000, judge.Score);
+        }
+
+        [Test] public void MixedHitBothHandsCanShareAChordWithoutDuplicatingFlick()
+        {
+            var map = Parse("[{\"t\":0,\"x\":0,\"y\":0},{\"t\":0,\"x\":10,\"y\":0},{\"t\":0,\"x\":0,\"y\":0,\"swing\":0}]");
+            var judge = new RhythmJudge(map, .7f);
+            var p = Vector3.forward * .7f;
+            HandSample Up(Vector3 point) => new HandSample(true, point, point - Vector3.up * .02f, .02f);
+            var left = Up(p - Vector3.right * .1f);
+            var right = Up(p);
+            judge.Step(.38, left, right);
+            Assert.AreEqual(3000, judge.Score);
+            judge.Step(.39, left, right);
+
+            Assert.AreEqual(2, judge.TapPerfect);
+            Assert.AreEqual(1, judge.FlickPerfect);
+            Assert.AreEqual(3000, judge.Score);
+            Assert.IsFalse(judge.LastContactWasRight(0));
+            Assert.IsTrue(judge.LastContactWasRight(1));
+            Assert.IsTrue(judge.LastContactWasRight(2));
+        }
+
+        [TestCase(false)] [TestCase(true)]
+        public void MixedHitEveryEligibleFlickScoresOnceAlongsideClosestTap(bool bothHands)
+        {
+            // An exact spatial match on the earlier Tap must lose to the on-beat Tap.
+            var map = Parse("[{\"t\":-0.2,\"x\":0,\"y\":0},{\"t\":0,\"x\":7,\"y\":0}," +
+                "{\"t\":0,\"x\":-20,\"y\":0,\"swing\":0},{\"t\":0,\"x\":20,\"y\":0,\"swing\":0}," +
+                "{\"t\":0,\"x\":50,\"y\":0,\"swing\":0},{\"t\":0.2,\"x\":0,\"y\":0,\"swing\":0}]");
+            var judge = new RhythmJudge(map, .7f);
+            var p = Vector3.forward * .7f;
+            var up = new HandSample(true, p, p - Vector3.up * .02f, .02f);
+            judge.Step(.38, up, bothHands ? up : Off);
+            Assert.AreEqual(2, judge.FlickPerfect);
+            Assert.AreEqual(bothHands ? 2 : 1, judge.TapPerfect);
+            Assert.AreEqual(NoteState.Hit, judge.States[1], "Prefer the on-beat Tap over the spatially nearer past one");
+            Assert.AreEqual(bothHands ? NoteState.Hit : NoteState.Pending, judge.States[0]);
+            Assert.AreEqual(NoteState.Pending, judge.States[4], "Out of range");
+            Assert.AreEqual(NoteState.Pending, judge.States[5], "Early sample waits for a better one");
+            judge.Step(.49, Off, Off);
+            Assert.AreEqual(3, judge.FlickPerfect);
+            Assert.AreEqual(1, judge.FlickMiss);
+            Assert.AreEqual(bothHands ? 5000 : 4000, judge.Score);
+        }
+
+        [Test] public void MixedHitMovingHoldHeadDoesNotReplaceTapOrFlick()
+        {
+            var map = Parse("[{\"t\":0,\"x\":0,\"y\":0,\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]}," +
+                "{\"t\":0,\"x\":0,\"y\":0},{\"t\":0,\"x\":0,\"y\":0,\"swing\":0}]");
+            var judge = new RhythmJudge(map, .7f);
+            var p = Vector3.forward * .7f;
+            judge.Step(.38, new HandSample(true, p, p - Vector3.up * .02f, .02f), Off);
+            CollectionAssert.AreEqual(new[] { NoteState.Holding, NoteState.Hit, NoteState.Hit }, judge.States);
+            Assert.AreEqual(3, judge.Path(0).Flicks.Consumed);
+            Assert.AreEqual(3, judge.Combo);
+            Assert.AreEqual(2000, judge.Score);
+        }
+
+        [Test] public void MixedHitGekkouDownstrokeKeepsLateTapAndFollowingFlick()
+        {
+            string folder = Path.Combine(Application.dataPath, "Freeman/Resources/FreemanSongs/Gekkou");
+            var map = Beatmap.Parse(File.ReadAllText(Path.Combine(folder, "index.json")),
+                File.ReadAllText(Path.Combine(folder, "freedom.json")));
+            var judge = new RhythmJudge(map, .7f);
+            int tap = Array.FindIndex(map.Notes, note => note.Beat == 392.5);
+            int flick = Array.FindIndex(map.Notes, note => note.Beat == 393);
+            var center = map.WorldPosition(map.Notes[tap], 392.5, .7f);
+            var previous = center;
+            var velocity = new HandVelocityAverage();
+            var results = new System.Collections.Generic.List<(int, Judgement)>();
+            judge.Judged += (index, result) =>
+            {
+                if (index == tap || index == flick) results.Add((index, result));
+            };
+            // Start a 1.5 m/s downstroke 70 ms after the Tap, replayed at 90 Hz.
+            for (int frame = -28; frame < 38; frame++)
+            {
+                double time = map.BeatToSeconds(392.5) + .07 + frame / 90d;
+                var point = center + Vector3.down * (1.5f * Mathf.Clamp(frame, 0, 8) / 90f);
+                var speed = velocity.Add(time, point, frame != -28);
+                judge.Step(time, new HandSample(true, point, previous, 1f / 90, speed), Off);
+                previous = point;
+            }
+            CollectionAssert.AreEqual(new[] { (tap, Judgement.Good), (flick, Judgement.Perfect) }, results);
+        }
+
         [Test] public void StationaryUnpressedHandDoesNotAutoPlay()
         { var j = new RhythmJudge(Single(), .7f); j.Step(.38, At(Vector3.forward * .7f, false), Off); Assert.AreEqual(0, j.Score); }
 

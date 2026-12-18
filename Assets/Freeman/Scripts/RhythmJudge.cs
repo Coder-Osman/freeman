@@ -181,21 +181,7 @@ namespace Freeman
                     candidates[i] = candidate;
                 }
             }
-            var leftHit = FindHit(seconds, left);
-            var rightHit = FindHit(seconds, right);
-            if (leftHit.HasValue && rightHit.HasValue && leftHit.Value.Index == rightHit.Value.Index)
-            {
-                int shared = leftHit.Value.Index;
-                var otherLeft = FindHit(seconds, left, shared);
-                var otherRight = FindHit(seconds, right, shared);
-                double leftError = otherLeft?.Error ?? double.PositiveInfinity;
-                double rightError = otherRight?.Error ?? double.PositiveInfinity;
-                bool giveSharedToRight = leftError != rightError ? leftError < rightError :
-                    rightHit.Value.Distance + (otherLeft?.Distance ?? 0) < leftHit.Value.Distance + (otherRight?.Distance ?? 0);
-                if (giveSharedToRight) leftHit = otherLeft; else rightHit = otherRight;
-            }
-            if (leftHit.HasValue) RememberHit(leftHit.Value.Index, leftHit.Value.Error, seconds, false, left);
-            if (rightHit.HasValue) RememberHit(rightHit.Value.Index, rightHit.Value.Error, seconds, true, right);
+            SelectHeads(seconds, left, right);
 
             for (int index = 0; index < States.Length; index++)
             {
@@ -242,49 +228,100 @@ namespace Freeman
             };
         }
 
-        (int Index, double Error, float Distance)? FindHit(double seconds, HandSample hand, int exclude = -1)
+        // Two choices per hand suffice: if both prefer the same head, only
+        // the hand giving it up needs a fallback. Keep ties in chart order.
+        struct HandChoices
         {
-            if (!hand.Tracked) return null;
-            (int Index, double Error, float Distance)? best = null;
-            var velocity = hand.Velocity;
+            public (int Index, double Error, float Distance)? Best, Other;
+
+            public void Offer(int index, double error, float distance)
+            {
+                bool BetterThan((int Index, double Error, float Distance)? other) =>
+                    !other.HasValue || error < other.Value.Error ||
+                    (error == other.Value.Error && distance < other.Value.Distance);
+
+                if (BetterThan(Best))
+                {
+                    Other = Best;
+                    Best = (index, error, distance);
+                }
+                else if (BetterThan(Other))
+                    Other = (index, error, distance);
+            }
+        }
+
+        void SelectHeads(double seconds, HandSample left, HandSample right)
+        {
+            if (!left.Tracked && !right.Tracked) return;
+            HandChoices leftTaps = default, rightTaps = default, leftHolds = default, rightHolds = default;
             for (int i = 0; i < States.Length; i++)
             {
+                if (States[i] != NoteState.Pending) continue;
                 var note = Map.Notes[i];
-                if (States[i] != NoteState.Pending || i == exclude) continue;
                 double error = Math.Abs(seconds - Map.BeatToSeconds(note.Beat));
-                if (error > HitWindow + TimingEpsilon || (best.HasValue && error > best.Value.Error) ||
-                    (candidates[i] is HeadCandidate candidate && error >= candidate.Error - TimingEpsilon)) continue;
+                if (error > HitWindow + TimingEpsilon ||
+                    (candidates[i] is HeadCandidate prior && error >= prior.Error - TimingEpsilon)) continue;
+
                 var target = Map.WorldPosition(note, note.Beat, Reach, Stride);
-                bool isTap = !note.Swing.HasValue && note.Hold.Length <= 1;
-                float distance;
-                if (isTap)
+                if (paths[i] == null && !note.Swing.HasValue)
                 {
-                    if (!TryTap(hand, target, TapPredictionSeconds, out distance)) continue;
+                    if (TryTap(left, target, TapPredictionSeconds, out float dl)) leftTaps.Offer(i, error, dl);
+                    if (TryTap(right, target, TapPredictionSeconds, out float dr)) rightTaps.Offer(i, error, dr);
+                    continue;
                 }
-                else
+
+                bool leftMatches = TryFlickOrHold(i, left, target, out float leftDistance);
+                bool rightMatches = TryFlickOrHold(i, right, target, out float rightDistance);
+                if (paths[i] != null)
                 {
-                    distance = DistanceToSegment(target, hand.Previous, hand.Position);
-                    if (note.Swing.HasValue)
-                    {
-                        if (distance > FlickHitRadius) continue;
-                        float minimumDirectionDot = Mathf.Cos(FlickDirectionToleranceDegrees * Mathf.Deg2Rad);
-                        if (velocity.magnitude < .3f ||
-                            Vector3.Dot(velocity.normalized, Map.WorldSwingDirection(note)) < minimumDirectionDot) continue;
-                    }
-                    else if (paths[i].Flicks != null)
-                    {
-                        if (distance > FlickHitRadius) continue;
-                    }
-                    else
-                    {
-                        if (distance > HitRadius) continue;
-                        if (!hand.Pressed && velocity.magnitude < MinimumTapPredictionSpeed) continue;
-                    }
+                    if (leftMatches) leftHolds.Offer(i, error, leftDistance);
+                    if (rightMatches) rightHolds.Offer(i, error, rightDistance);
                 }
-                if (!best.HasValue || error < best.Value.Error || distance < best.Value.Distance)
-                    best = (i, error, distance);
+                else if (leftMatches || rightMatches)
+                {
+                    // Each standalone Flick is independent of the Tap choice.
+                    // If both hands qualify, remember this note only once.
+                    bool useRight = rightMatches && (!leftMatches || rightDistance < leftDistance);
+                    RememberHit(i, error, seconds, useRight, useRight ? right : left);
+                }
             }
-            return best;
+            AssignHands(seconds, left, right, leftTaps, rightTaps);
+            AssignHands(seconds, left, right, leftHolds, rightHolds);
+        }
+
+        void AssignHands(double seconds, HandSample left, HandSample right,
+            in HandChoices leftChoices, in HandChoices rightChoices)
+        {
+            var leftHit = leftChoices.Best;
+            var rightHit = rightChoices.Best;
+            if (leftHit.HasValue && rightHit.HasValue && leftHit.Value.Index == rightHit.Value.Index)
+            {
+                var otherLeft = leftChoices.Other;
+                var otherRight = rightChoices.Other;
+                double leftError = otherLeft?.Error ?? double.PositiveInfinity;
+                double rightError = otherRight?.Error ?? double.PositiveInfinity;
+                bool giveSharedToRight = leftError != rightError ? leftError < rightError :
+                    rightHit.Value.Distance + (otherLeft?.Distance ?? 0) < leftHit.Value.Distance + (otherRight?.Distance ?? 0);
+                if (giveSharedToRight) leftHit = otherLeft; else rightHit = otherRight;
+            }
+            if (leftHit.HasValue) RememberHit(leftHit.Value.Index, leftHit.Value.Error, seconds, false, left);
+            if (rightHit.HasValue) RememberHit(rightHit.Value.Index, rightHit.Value.Error, seconds, true, right);
+        }
+
+        bool TryFlickOrHold(int index, HandSample hand, Vector3 target, out float distance)
+        {
+            distance = float.PositiveInfinity;
+            if (!hand.Tracked) return false;
+            distance = DistanceToSegment(target, hand.Previous, hand.Position);
+            var note = Map.Notes[index];
+            if (note.Swing.HasValue)
+            {
+                if (distance > FlickHitRadius || hand.Velocity.magnitude < .3f) return false;
+                float minimumDirectionDot = Mathf.Cos(FlickDirectionToleranceDegrees * Mathf.Deg2Rad);
+                return Vector3.Dot(hand.Velocity.normalized, Map.WorldSwingDirection(note)) >= minimumDirectionDot;
+            }
+            if (paths[index].Flicks != null) return distance <= FlickHitRadius;
+            return distance <= HitRadius && (hand.Pressed || hand.Velocity.magnitude >= MinimumTapPredictionSpeed);
         }
 
         HoldContact BeginContact(int index, double seconds, bool rightHand)
