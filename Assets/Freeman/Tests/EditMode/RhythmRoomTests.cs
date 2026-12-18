@@ -156,7 +156,7 @@ namespace Freeman.Tests
             Assert.AreEqual("月光", game.Map.Title);
             Assert.AreEqual(.4f, game.Judge.Stride, .00001f);
             Assert.AreEqual(.7f, game.Judge.Reach, .00001f);
-            Assert.AreEqual(.25f, game.Judge.FlickHitRadius);
+            Assert.AreEqual(.30f, game.Judge.FlickHitRadius);
             Assert.AreEqual(.556, game.Map.ApproachSeconds, .00001);
             Assert.AreEqual(.6, game.NoteApproachSeconds, .00001);
             Assert.AreEqual(2.4, MovementCorridor.LeadSeconds(game.NoteApproachSeconds), .00001);
@@ -164,11 +164,11 @@ namespace Freeman.Tests
         }
 
         [Test]
-        public void FlickUsesTwentyFiveCentimetresByDefaultAndKeepsAnExplicitPreference()
+        public void FlickUsesThirtyCentimetresByDefaultAndKeepsAnExplicitPreference()
         {
+            Assert.That(RhythmRoom.FlickHitRadius, Is.EqualTo(.30f));
+            PlayerPrefs.SetInt(FlickThicknessPreference, 25);
             Assert.That(RhythmRoom.FlickHitRadius, Is.EqualTo(.25f));
-            PlayerPrefs.SetInt(FlickThicknessPreference, 40);
-            Assert.That(RhythmRoom.FlickHitRadius, Is.EqualTo(.4f));
         }
 
         [Test]
@@ -1120,11 +1120,11 @@ namespace Freeman.Tests
             for (int index = 0; index < 26; index++) { Tick(stick: Vector2.left); Tick(); }
             Assert.That(PlayerPrefs.GetInt(PredictionPreference), Is.Zero);
             Tick(stick: Vector2.down); Tick();
-            Assert.That(Shown(), Does.Contain("> 滑击与滑条厚度   25 厘米"));
+            Assert.That(Shown(), Does.Contain("> 滑击与滑条厚度   30 厘米"));
             Tick(stick: Vector2.right); Tick();
-            Assert.That(Shown(), Does.Contain("> 滑击与滑条厚度   26 厘米"));
-            Assert.That(PlayerPrefs.GetInt(FlickThicknessPreference), Is.EqualTo(26));
-            Assert.That(RhythmRoom.FlickHitRadius, Is.EqualTo(.26f).Within(.00001f));
+            Assert.That(Shown(), Does.Contain("> 滑击与滑条厚度   31 厘米"));
+            Assert.That(PlayerPrefs.GetInt(FlickThicknessPreference), Is.EqualTo(31));
+            Assert.That(RhythmRoom.FlickHitRadius, Is.EqualTo(.31f).Within(.00001f));
             Tick(stick: Vector2.down); Tick();
             Assert.That(Shown(), Does.Contain("> 原地长按厚度   18 厘米"));
             Tick(stick: Vector2.right); Tick();

@@ -1010,7 +1010,7 @@ namespace Freeman.Tests
             Assert.AreEqual(1, chain.RibbonStart);
         }
 
-        [TestCase(.12f)] [TestCase(.25f)] [TestCase(.5f)]
+        [TestCase(.12f)] [TestCase(.25f)] [TestCase(.30f)] [TestCase(.5f)]
         public void HoldFlickSpacingAndContactUseTheConfiguredFlickRadius(float radius)
         {
             var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
@@ -1302,8 +1302,8 @@ namespace Freeman.Tests
             j.Step(.40,new HandSample(true,p,p-Vector3.up*.05f,.02f),Off);Assert.AreEqual(1000,j.Score);
         }
 
-        [TestCase(.249f, 1000)] [TestCase(.25f, 1000)] [TestCase(.251f, 0)]
-        public void DefaultFlickIncludesTheTwentyFiveCentimetreBoundary(float distance, int score)
+        [TestCase(.299f, 1000)] [TestCase(.30f, 1000)] [TestCase(.301f, 0)]
+        public void DefaultFlickIncludesTheThirtyCentimetreBoundary(float distance, int score)
         {
             var judge = new RhythmJudge(Single(",\"swing\":0"), .7f);
             Vector3 point = Vector3.forward * .7f + Vector3.right * distance;
@@ -1311,14 +1311,14 @@ namespace Freeman.Tests
             Assert.That(judge.Score, Is.EqualTo(score));
         }
 
-        [TestCase(.29f, 1000)] [TestCase(.31f, 0)]
+        [TestCase(.24f, 1000)] [TestCase(.26f, 0)]
         public void FlickThicknessControlsDistanceFromGesture(float lateralOffset, int expectedScore)
         {
             var target = Vector3.forward * .7f;
             var direction = Vector3.up;
             var offset = Vector3.right * lateralOffset;
             var hand = new HandSample(true, target + offset, target + offset - direction * .05f, .02f, true);
-            var judge = new RhythmJudge(Single(",\"swing\":0"), .7f, null, null, .3f);
+            var judge = new RhythmJudge(Single(",\"swing\":0"), .7f, flickHitRadius: .25f);
 
             judge.Step(.38, hand, Off);
 
