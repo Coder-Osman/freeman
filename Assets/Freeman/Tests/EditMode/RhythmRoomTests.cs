@@ -413,7 +413,7 @@ namespace Freeman.Tests
 
         [TestCase("Gekkou", "freedom", 579, -8)]
         [TestCase("Meinichi", "debug", 1117, -8)]
-        [TestCase("UmiyuriKaiteitan", "constraint", 305, -8)]
+        [TestCase("UmiyuriKaiteitan", "constraint", 312, -8)]
         [TestCase("UmiyuriKaiteitan", "freedom", 570, -8)]
         [TestCase("WarningWarningWarning", "ver4", 613, 0)]
         [TestCase("Mousou", "freedom", 620, 0)]
