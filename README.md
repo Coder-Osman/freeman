@@ -180,7 +180,7 @@ D 到 AAA 在结算时直接显示。S 单次砸落，下落用时 155 毫秒。
 
 调整评级视角和入场轨迹时，统一修改 `RankImpact.cs` 里的 `RankView` 和 `RankImpact`。`RankProjection.hlsl` 在面板内校正透视，让字母和触地光波从不同距离观看时保持对齐。更新字形或角度后，使用 `Tools/Freeman/RankIconBake.cs` 重新生成本机记录图标。
 
-[Unity 计分墙](Docs/Scoring/wall.png) · [SSS 第三次落下](Docs/Scoring/impact.png) · [满分触地](Docs/Scoring/gyro-impact.png) · [满分结算](Docs/Scoring/results.png)
+[Unity 计分墙](Docs/Scoring/wall.png) · [SSS 第三次落下](Docs/Scoring/impact.png) · [满分触地](Docs/Scoring/gyro-impact.png) · [整页回弹](Docs/Scoring/gyro-rebound.png) · [满分结算](Docs/Scoring/results.png)
 
 局内计分墙和录制画面在 99.00% 至 100.00% 时显示 SSS。下表列出最终评级，每档包含下限。满分结算显示陀螺仪，本机排行榜和保存的评级仍使用「牛」。
 
