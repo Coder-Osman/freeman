@@ -668,7 +668,7 @@ namespace Freeman.Tests
             var background = results.Find("Background").GetComponent<Image>().material;
             Assert.That(background.shader.name, Is.EqualTo("Freeman/Result Panel"));
             Assert.IsTrue(background.shader.isSupported);
-            Assert.That(results.Find("Run summary").GetComponent<Text>().text, Is.EqualTo("ALL PERFECT"));
+            Assert.That(results.Find("Run summary").GetComponent<Text>().text, Is.EqualTo("全完美"));
             // The animated result must finish even when playback time is frozen.
             var stage = (RhythmStage)typeof(RhythmGame).GetField("stage", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(game);
             double end = Time.unscaledTimeAsDouble;

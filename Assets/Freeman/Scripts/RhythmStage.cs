@@ -241,12 +241,9 @@ namespace Freeman
                 return label;
             }
 
-            var kicker = Label("Chart complete", "CHART COMPLETE", -292, 311, 316, 31, mint, left);
-            kicker.fontStyle = FontStyle.BoldAndItalic;
             Label("Result heading", game.TutorialPlaying ? "新手教程完成" :
-                game.Map.AudioEnd.HasValue ? "试玩完成" : "演奏结算", -77, 310, 140, 17,
-                new Color32(222,237,255,255), left);
-            Bar("Headline hairline", 130, 310, 374, 1.3f, rule);
+                game.Map.AudioEnd.HasValue ? "试玩完成" : "演奏结算", -340, 311, 220, 31, mint, left);
+            Bar("Headline hairline", 46, 310, 542, 1.3f, rule);
             Label("Play mode", game.AutoPlaying ? "自动演奏" : game.TutorialPlaying ? "新手教程" : "自由演奏",
                 405, 311, 90, 16, silver, right);
             int[] bars = { 8, 17, 12, 6 };
@@ -282,19 +279,20 @@ namespace Freeman
             resultMeta = Label("Run summary", "", 312, 240, 276, 22, gold, right);
 
             resultGrade = new RankWord(ranks, resultsRect, "Final grade", new Vector2(-241, 83), 346, 146);
-            Label("Score label", "S C O R E", 113, 195, 206, 18, silver, left);
+            Label("Score label", "得分", 113, 195, 206, 18, silver, left);
             resultScore = Label("Final score", "", 227, 105, 442, 110, new Color32(244,250,255,255), left);
-            Label("Combo label", "MAX  COMBO", 102, 26, 184, 17, mint, left);
-            Label("Notes label", "NOTES", 310, 26, 184, 17, silver, left);
+            Label("Combo label", "最高连击", 102, 26, 184, 17, mint, left);
+            Label("Notes label", "音符总数", 310, 26, 184, 17, silver, left);
             resultCombo = Label("Max combo", "", 101, -11, 184, 44, mint, left);
             resultNotes = Label("Total notes", "", 309, -11, 184, 44, Color.white, left);
 
             Bar("Stats rule", 0,-62,900,1.4f,rule);
             Label("Type heading","判定",-310,-94,220,17,silver,left);
-            Label("Perfect heading","PERFECT",-112,-94,210,18,mint);
-            Label("Good heading","GOOD",112,-94,210,18,gold);
-            Label("Miss heading","MISS",337,-94,205,18,rose);
+            Label("Perfect heading","完美",-112,-94,210,18,mint);
+            Label("Good heading","良好",112,-94,210,18,gold);
+            Label("Miss heading","漏击",337,-94,205,18,rose);
             string[] rowLabels = { "TAP", "FLICK", "HOLD" };
+            string[] noteNames = { "点击", "滑击", "长按" };
             Color[] rowColors = { new Color32(116,219,255,255), new Color32(255,144,190,255), new Color32(211,226,238,255) };
             Color[] fills = { new Color32(18,41,65,221), new Color32(31,30,50,221), new Color32(20,32,51,221) };
             for (int row = 0; row < rowLabels.Length; row++)
@@ -303,7 +301,7 @@ namespace Freeman
                 string name = rowLabels[row];
                 Bar(name + " row",0,y,900,40,fills[row]);
                 Bar(name + " accent",-448,y,4,40,rowColors[row]);
-                resultCells[row,0] = Label(name + " label",name,-310,y,220,18,rowColors[row],left);
+                resultCells[row,0] = Label(name + " label",noteNames[row],-310,y,220,18,rowColors[row],left);
                 resultCells[row,1] = Label(name + " perfect","",-112,y,210,24,mint);
                 resultCells[row,2] = Label(name + " good","",112,y,210,24,gold);
                 resultCells[row,3] = Label(name + " miss","",337,y,205,24,rose);
@@ -585,7 +583,7 @@ namespace Freeman
                 bool fullCombo = judge.MaxCombo > 0 && judge.MaxCombo == game.Map.Notes.Length && judge.Misses == 0;
                 resultMeta.color = result.IsPerfect ? new Color(1, .81f, .31f)
                     : fullCombo ? new Color(.46f, .95f, .81f) : new Color(1, .65f, .67f);
-                resultMeta.text = result.IsPerfect ? "ALL PERFECT" : fullCombo ? "FULL COMBO"
+                resultMeta.text = result.IsPerfect ? "全完美" : fullCombo ? "全连击"
                     : result.Hundredths < 0 ? "" : "−" + ChartScore.FormatPercent(10000 - result.Hundredths);
                 resultCells[0, 1].text = judge.TapPerfect.ToString();
                 resultCells[0, 2].text = judge.TapGood.ToString();
