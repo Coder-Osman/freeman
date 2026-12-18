@@ -217,7 +217,24 @@ namespace Freeman
             return distanceSquared <= radiusSquared;
         }
 
-        (int Index, float At) Next(in Stroke stroke, float after, double start, double end, double lead)
+        // Freeze each hand's reference before either hand unlocks more points.
+        // A stroke that starts before the next point appears uses that first point.
+        Vector3 FrameAxis(in Stroke stroke, double visibleUntil)
+        {
+            if (!stroke.Active) return default;
+            int nearest = firstLive;
+            float distance = (centers[nearest] - stroke.Origin).sqrMagnitude;
+            for (int i = firstLive + 1; i <= LastEligible && times[i] <= visibleUntil; i++)
+            {
+                float candidate = (centers[i] - stroke.Origin).sqrMagnitude;
+                if (candidate >= distance) continue;
+                nearest = i;
+                distance = candidate;
+            }
+            return strikeAxes[nearest];
+        }
+
+        (int Index, float At) Next(in Stroke stroke, Vector3 frameAxis, float after, double start, double end, double lead)
         {
             int best = -1;
             float earliest = float.PositiveInfinity, nearest = float.PositiveInfinity;
@@ -225,6 +242,8 @@ namespace Freeman
             {
                 for (int i = firstLive; i <= LastEligible && times[i] <= end + lead; i++)
                 {
+                    // Include 90 degrees, allowing for round-off in the unit tangents.
+                    if (Vector3.Dot(frameAxis, strikeAxes[i]) < -1e-6f) continue;
                     if (!Contact(stroke, i, out float t, out float distance)) continue;
                     if (t <= after || t > earliest || times[i] > start + (end - start) * t + lead) continue;
                     if (t == earliest && distance >= nearest) continue;
@@ -254,12 +273,14 @@ namespace Freeman
             bool continuous = end > start && end - start < .1;
             var a = new Stroke(previousLeft, left, continuous);
             var b = new Stroke(previousRight, right, continuous);
+            Vector3 leftAxis = FrameAxis(a, start + lead);
+            Vector3 rightAxis = FrameAxis(b, start + lead);
             bool? scoringHand = null;
             float after = 0;
             while (!Cleared && after < 1)
             {
-                var l = Next(a, after, start, end, lead);
-                var r = Next(b, after, start, end, lead);
+                var l = Next(a, leftAxis, after, start, end, lead);
+                var r = Next(b, rightAxis, after, start, end, lead);
                 if (l.Index < 0 && r.Index < 0) break;
                 after = Mathf.Min(l.At, r.At);
                 // Resolve simultaneous contacts against the same eligibility

@@ -849,6 +849,67 @@ namespace Freeman.Tests
             }
         }
 
+        [TestCase(0f, true)]
+        [TestCase(89.99f, true)]
+        [TestCase(90f, true)]
+        [TestCase(90.01f, false)]
+        [TestCase(120f, false)]
+        public void HoldTurnLimitIncludesRightAnglesAndResetsNextFrame(float degrees, bool passes)
+        {
+            float angle = degrees * Mathf.Deg2Rad;
+            var corner = Vector3.right * .09f;
+            var outgoing = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+            var end = corner + outgoing * .06f;
+            var chain = new HoldFlicks(new[] { Vector3.zero, corner, end }, new[] { 0d, .4, 1d }, .15, .24f);
+            chain.TryStrike(0);
+            chain.Touch(At(Vector3.zero), At(end), Off, Off, 0, .02, 1);
+
+            Assert.IsTrue(chain.Struck(1) && chain.Struck(2));
+            Assert.AreEqual(passes, chain.Struck(3));
+            Assert.AreEqual(passes, chain.Cleared);
+            Assert.IsTrue(chain.Complete, "Credit from #2 still includes #3 and #4");
+            if (passes) return;
+            Assert.Less(chain.RibbonStart, 1);
+            chain.Touch(At(end), At(corner), Off, Off, .02, .04, 1);
+            chain.Touch(At(corner), At(end), Off, Off, .04, .06, 1);
+            Assert.IsTrue(chain.Cleared);
+        }
+
+        [TestCase(.006f, false, true)]
+        [TestCase(.020f, false, false)]
+        [TestCase(.006f, true, true)]
+        [TestCase(.020f, true, false)]
+        public void HoldTurnLimitUsesNearestEligibleFlickAtStrokeStart(float offset, bool right, bool outgoing)
+        {
+            var bend = Vector3.right * .09f;
+            var end = bend + new Vector3(-.5f, .8660254f, 0) * .06f;
+            var chain = new HoldFlicks(new[] { Vector3.zero, bend, end }, new[] { 0d, .4, 1d }, .15, .24f);
+            chain.TryStrike(0);
+            // Both strokes cross the incoming #2 before the outgoing #3.
+            // Only the second starts closer to #2, even though both end nearer #3.
+            var start = chain.Center(3) - Vector3.up * offset - Vector3.forward * .08f;
+            var from = At(start);
+            var to = At(start + Vector3.up * .02f + Vector3.forward * .16f);
+            chain.Touch(right ? Off : from, right ? Off : to, right ? from : Off, right ? to : Off, 0, .02, 1);
+            Assert.AreEqual(!outgoing, chain.Struck(2));
+            Assert.AreEqual(outgoing, chain.Struck(3));
+            Assert.AreEqual(outgoing, chain.Cleared);
+        }
+
+        [Test] public void HoldTurnLimitCannotDriftThroughTwoSixtyDegreeBends()
+        {
+            var middle = new Vector3(.5f, .8660254f, 0);
+            var a = Vector3.right * .07f;
+            var b = a + middle * .04f;
+            var end = b + new Vector3(-.5f, .8660254f, 0) * .04f;
+            var chain = new HoldFlicks(new[] { Vector3.zero, a, b, end },
+                new[] { 0d, .2, .6, 1d }, .15, .24f);
+            chain.TryStrike(0);
+            chain.Touch(At(Vector3.zero), At(middle * .16f), Off, Off, 0, .02, 1);
+            Assert.IsTrue(chain.Struck(1) && chain.Struck(2));
+            Assert.IsFalse(chain.Struck(3) || chain.Struck(4));
+        }
+
         [TestCase(false)] [TestCase(true)]
         public void SimultaneousContactCannotUseCreditGrantedAtThatInstant(bool swap)
         {
