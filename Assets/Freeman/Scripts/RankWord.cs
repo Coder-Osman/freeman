@@ -18,12 +18,13 @@ namespace Freeman
         }
 
         readonly Dictionary<string, Glyph> glyphs = new Dictionary<string, Glyph>();
-        internal readonly Material Material;
+        internal readonly Material Material, ImpactMaterial;
         static readonly int Phase = Shader.PropertyToID("_Phase");
 
         public RankAssets()
         {
             Material = new Material(Resources.Load<Shader>("Freeman/RankLetter"));
+            ImpactMaterial = new Material(Resources.Load<Shader>("Freeman/RankImpact"));
             using var data = new BinaryReader(new MemoryStream(Resources.Load<TextAsset>("Freeman/RankLetters").bytes));
             while (data.BaseStream.Position < data.BaseStream.Length)
             {
@@ -51,11 +52,12 @@ namespace Freeman
         {
             foreach (var glyph in glyphs.Values) Object.Destroy(glyph.Mesh);
             Object.Destroy(Material);
+            Object.Destroy(ImpactMaterial);
         }
     }
 
     // The six lower grades always use the final pose. The four higher ones
-    // turn in place as a moving front lights the bevel and colours the face.
+    // rotate into position as a moving front lights the bevel and colours the face.
     internal readonly struct RankPose
     {
         public readonly Vector3 Rotation;
@@ -135,9 +137,13 @@ namespace Freeman
         readonly RankAssets assets;
         readonly MeshFilter[] letters = new MeshFilter[3];
         readonly MeshRenderer[] renderers = new MeshRenderer[3];
+        readonly MeshRenderer[] impacts = new MeshRenderer[3];
         readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
         static readonly int Rank = Shader.PropertyToID("_Rank");
         static readonly int Casting = Shader.PropertyToID("_Casting");
+        static readonly int Flash = Shader.PropertyToID("_ImpactFlash");
+        static readonly int Tint = Shader.PropertyToID("_Tint");
+        static readonly int Strike = Shader.PropertyToID("_Strike");
         readonly Transform root;
         readonly float width, height;
         string grade;
@@ -161,7 +167,7 @@ namespace Freeman
                 letters[i] = obj.GetComponent<MeshFilter>();
                 var r = renderers[i] = obj.GetComponent<MeshRenderer>();
                 r.sharedMaterial = assets.Material;
-                r.sortingOrder = parent.GetComponent<Canvas>().sortingOrder + 1;
+                r.sortingOrder = parent.GetComponent<Canvas>().sortingOrder + 2;
                 r.shadowCastingMode = ShadowCastingMode.Off;
                 r.receiveShadows = false;
                 r.enabled = false;
@@ -177,6 +183,7 @@ namespace Freeman
                 bool valid = assets.TryGet(value, out glyph);
                 for (int i = 0; i < letters.Length; i++)
                 {
+                    if (impacts[i]) impacts[i].enabled = false;
                     renderers[i].enabled = valid && i < value.Length;
                     letters[i].sharedMesh = renderers[i].enabled ? glyph.Mesh : null;
                 }
@@ -188,19 +195,45 @@ namespace Freeman
             var first = RankPose.At(grade, 0, elapsed);
             if (settled && first.Casting == 1) return;
             settled = first.Casting == 1;
-            block.SetFloat(Casting, first.Casting);
+            float depth = glyph.Mesh.bounds.extents.z;
             for (int i = 0; i < grade.Length; i++)
             {
                 float x = (i - (grade.Length - 1) * .5f) * glyph.Stride;
                 var pose = i == 0 ? first : RankPose.At(grade, i, elapsed);
                 renderers[i].enabled = pose.Opacity > .001f;
-                var obj = letters[i].transform;
-                obj.localPosition = Vector3.right * x;
-                obj.localRotation = Quaternion.Euler(pose.Rotation);
-                obj.localScale = Vector3.one * pose.Scale;
+                var hit = settled ? default : RankImpact.At(grade, i, elapsed);
+                hit.Apply(letters[i].transform, pose, grade, x, depth);
+                ShowImpact(i, hit, x, depth);
+                block.Clear();
+                block.SetFloat(Casting, first.Casting);
+                block.SetFloat(Flash, hit.Flash);
                 block.SetVector(Rank, new Vector4(glyph.Kind, glyph.Chroma, x, pose.Opacity));
                 renderers[i].SetPropertyBlock(block);
             }
+        }
+
+        void ShowImpact(int i, RankImpact hit, float x, float depth)
+        {
+            if (!hit.Active || !renderers[i].enabled)
+            {
+                if (impacts[i]) impacts[i].enabled = false;
+                return;
+            }
+            // Only animated results need these planes. Reuse them on replay.
+            if (!impacts[i])
+            {
+                var plane = RhythmStage.MakePrimitive("Impact " + i, PrimitiveType.Quad, assets.ImpactMaterial, root);
+                plane.localScale = Vector3.one * 196;
+                impacts[i] = plane.GetComponent<MeshRenderer>();
+                impacts[i].sortingOrder = renderers[i].sortingOrder - 1;
+            }
+            var effect = impacts[i];
+            effect.enabled = true;
+            effect.transform.localPosition = new Vector3(x, 0, depth + 1);
+            block.Clear();
+            block.SetVector(Tint, hit.Tint);
+            block.SetVector(Strike, new Vector4(hit.Age, hit.Power, hit.Shadow, 0));
+            effect.SetPropertyBlock(block);
         }
     }
 }

@@ -23,6 +23,8 @@ namespace Freeman.Tests
                 {
                     var start = RankPose.At(grade, i, 0);
                     var end = RankPose.At(grade, i, 1.63f);
+                    if (!enters) Assert.IsFalse(RankImpact.At(grade, i, .23f).Active);
+                    Assert.IsFalse(RankImpact.At(grade, i, 1.63f).Active);
                     if (enters) Assert.Zero(start.Opacity);
                     else Assert.AreEqual(end, start, grade);
                     Assert.AreEqual(Vector3.zero, end.Rotation);
@@ -34,6 +36,36 @@ namespace Freeman.Tests
             Assert.Less(RankPose.At("SS", 1, .1f).Rotation.y, 0);
             Assert.Greater(RankPose.At("SS", 0, .1f).Rotation.y, 0);
             Assert.Less(RankPose.At("SSS", 0, .47f).Rotation.y, RankPose.At("SSS", 2, .47f).Rotation.y);
+        }
+
+        [TestCase("S", 0, .48f)]
+        [TestCase("SS", 0, .56f)]
+        [TestCase("SS", 1, .56f)]
+        [TestCase("SSS", 0, .55f)]
+        [TestCase("SSS", 1, .655f)]
+        [TestCase("SSS", 2, .76f)]
+        [TestCase("牛", 0, .70f)]
+        public void FastLandingHasOneSmallReboundAndNoLingeringFlash(string grade, int i, float contact)
+        {
+            var falling = RankImpact.At(grade, i, contact - .1f);
+            Assert.Greater(falling.Lift, .65f);
+            Assert.Zero(falling.Flash);
+            Assert.Zero(falling.Press);
+            var land = RankImpact.At(grade, i, contact);
+            Assert.AreEqual(0, land.Age, .00001f);
+            Assert.AreEqual(0, land.Lift, .00001f);
+            Assert.Greater(land.Shadow, falling.Shadow);
+            var squash = RankImpact.At(grade, i, contact + .032f);
+            Assert.Greater(squash.Press, .7f);
+            Assert.Greater(squash.Flash, .6f);
+            var rebound = RankImpact.At(grade, i, contact + .169f);
+            Assert.AreEqual(.105f, rebound.Lift, .00001f);
+            Assert.Zero(rebound.Flash);
+            Assert.Zero(rebound.Press);
+            var end = RankImpact.At(grade, i, contact + .45f);
+            Assert.Zero(end.Lift);
+            Assert.Zero(end.Shadow);
+            Assert.IsFalse(end.Active);
         }
 
         [UnityTest]
@@ -73,6 +105,26 @@ namespace Freeman.Tests
                 word.Show(grade, 1.63f);
                 Assert.IsTrue(letters[0].enabled);
             }
+            word.Show("SSS", .59f);
+            var plane = parent.transform.Find("Grade/Impact 0").GetComponent<MeshRenderer>();
+            Assert.IsTrue(plane.enabled);
+            Assert.Less(plane.sortingOrder, letters[0].sortingOrder);
+            Assert.IsTrue(assets.ImpactMaterial.shader.isSupported);
+            letters[0].GetPropertyBlock(props);
+            Assert.Positive(props.GetFloat("_ImpactFlash"));
+            letters[1].GetPropertyBlock(props);
+            Assert.Zero(props.GetFloat("_ImpactFlash"));
+            Assert.Less(letters[2].transform.localPosition.z, 0);
+            word.Show("D");
+            Assert.IsFalse(plane.enabled);
+            Assert.AreEqual(Vector3.one, letters[0].transform.localScale);
+            letters[0].GetPropertyBlock(props);
+            Assert.Zero(props.GetFloat("_ImpactFlash"));
+            word.Show("牛", .73f);
+            Assert.IsTrue(plane.enabled);
+            word.Show("牛");
+            Assert.IsFalse(plane.enabled);
+            Assert.AreEqual(Vector3.zero, letters[0].transform.localPosition);
             word.Show("—");
             foreach (var letter in letters) Assert.IsFalse(letter.enabled);
             assets.Dispose();

@@ -5,6 +5,7 @@ Shader "Freeman/Rank Letter"
         _Rank ("Material, saturation, word offset, reveal", Vector) = (0,.105,0,1)
         _Phase ("Light phase", Float) = 0
         _Casting ("Finish reveal", Float) = 1
+        _ImpactFlash ("Impact flash", Float) = 0
     }
     SubShader
     {
@@ -23,7 +24,7 @@ Shader "Freeman/Rank Letter"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 float4 _Rank;
-                float _Phase, _Casting;
+                float _Phase, _Casting, _ImpactFlash;
             CBUFFER_END
             struct Attributes
             {
@@ -208,6 +209,7 @@ Shader "Freeman/Rank Letter"
               float3 face=albedo*(.93+.09*n.z)+.042*gloss;
               float3 rgb = lerp(surface,face,frontal);
               if(_Casting<1.) rgb=CastFinish(rgb,p,frontal,_Casting);
+              rgb=lerp(rgb,float3(1.,1.,1.),_ImpactFlash*(.75-.41*frontal));
               rgb=saturate(rgb);
               #if !defined(UNITY_COLORSPACE_GAMMA)
                   rgb = SRGBToLinear(rgb);
