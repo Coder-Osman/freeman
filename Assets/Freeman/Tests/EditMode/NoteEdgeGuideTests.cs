@@ -155,6 +155,7 @@ namespace Freeman.Tests
             camera.aspect = 1;
             camera.fieldOfView = 90;
             var guide = new NoteEdgeGuide(camera, 30);
+            var skin = IceNoteSkin.Create(true);
             void Read()
             {
                 camera.Render();
@@ -189,12 +190,29 @@ namespace Freeman.Tests
                 Assert.AreEqual(.7f, pixels.GetPixel(118, 256).g, .01f);
                 Assert.AreEqual(.7f, pixels.GetPixel(393, 256).g, .01f);
                 Assert.Less(pixels.GetPixel(256, 256).g, .01f);
+
+                // A real transparent note should retain 30% of its original
+                // contribution under the outer band and return to normal when it clears.
+                var ice = skin.Part("Edge overlap", camera.transform, false, false);
+                ice.transform.localPosition = new Vector3(-.535f, .25f, 1);
+                ice.transform.localScale = Vector3.one * .065f;
+                Read();
+                Color blended = pixels.GetPixel(119, 320);
+                yield return null;
+                Read();
+                Color original = pixels.GetPixel(119, 320);
+                Assert.Greater(original.a, .1f);
+                Assert.Less(original.r, .95f);
+                Assert.AreEqual(.7f + .3f * original.r, blended.r, .015f);
+                Assert.AreEqual(.7f + .3f * original.a, blended.a, .015f);
+                Assert.Less(pixels.GetPixel(120, 100).a, .01f);
             }
             finally
             {
                 RenderTexture.active = previous;
                 camera.targetTexture = null;
                 guide.Dispose();
+                skin.Dispose();
                 Object.Destroy(pixels);
                 Object.Destroy(target);
                 Object.Destroy(camera.gameObject);
