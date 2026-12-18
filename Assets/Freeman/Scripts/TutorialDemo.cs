@@ -11,7 +11,7 @@ namespace Freeman
     {
         readonly RhythmGame game;
         readonly Beatmap map;
-        readonly Transform stage, root;
+        readonly Transform stage, root, captions;
         readonly TutorialFigure figure;
         readonly ChartHandPath[] paths;
         readonly AudioSource sound;
@@ -50,7 +50,7 @@ namespace Freeman
             }
         }
 
-        internal TutorialDemo(RhythmGame game, Transform stage, Material tap, Material flick, Material neutral)
+        internal TutorialDemo(RhythmGame game, Transform stage, Material tap, Material flick, Material neutral, Transform captions)
         {
             this.game = game;
             this.stage = stage;
@@ -62,6 +62,9 @@ namespace Freeman
             root = new GameObject("Tutorial demonstration").transform;
             root.SetParent(stage, false);
             root.gameObject.SetActive(false);
+            this.captions = captions;
+            captions.SetParent(root, false);
+            captions.localScale = Vector3.one * (.002f * size);
             sound = root.gameObject.AddComponent<AudioSource>();
             sound.playOnAwake = false;
             sound.spatialBlend = 0;
@@ -98,6 +101,12 @@ namespace Freeman
             center.y = stage.position.y;
             var tilt = lesson.Kind == Skill.Move ? Quaternion.Euler(0, -55, 0) : Quaternion.identity;
             root.SetPositionAndRotation(center, forward * tilt);
+
+            // Keep the text beside the whole demonstration, independent of the
+            // walking pose and the instructor's turn in the movement lesson.
+            var facing = forward * Quaternion.Euler(0, 35, 0);
+            var offset = (facing * Vector3.forward - forward * Vector3.forward) * (2 * size);
+            captions.SetPositionAndRotation(center + offset + Vector3.up * (.29f * size), facing);
         }
 
         internal static bool Crossed(double previous, double now, double hit, double bpm) =>

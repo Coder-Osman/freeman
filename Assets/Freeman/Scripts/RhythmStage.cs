@@ -136,13 +136,10 @@ namespace Freeman
             var songFont = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
             if (game.TutorialPlaying)
             {
-                demo = new TutorialDemo(game, Root, tap, flick, holdMaterial);
                 var banner = new GameObject("Tutorial captions", typeof(RectTransform), typeof(Canvas), typeof(Image), typeof(CanvasGroup));
                 var strip = banner.GetComponent<RectTransform>();
-                strip.SetParent(owner.head, false);
-                strip.localPosition = new Vector3(0, .32f, 1.65f);
-                strip.localScale = Vector3.one * .00165f;
-                strip.sizeDelta = new Vector2(800, 68);
+                demo = new TutorialDemo(game, Root, tap, flick, holdMaterial, strip);
+                strip.sizeDelta = new Vector2(338, 160);
                 banner.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
                 var tint = banner.GetComponent<Image>();
                 // The strip is about half opaque after the caption group fades in.
@@ -151,7 +148,7 @@ namespace Freeman
                 captionGroup = banner.GetComponent<CanvasGroup>();
                 captionGroup.alpha = 0;
                 caption = MakeText("Caption", strip, Vector2.zero, 29, Color.white);
-                caption.rectTransform.sizeDelta = new Vector2(780, 66);
+                caption.rectTransform.sizeDelta = new Vector2(308, 144);
                 caption.font = songFont;
                 caption.supportRichText = true;
                 var outline = caption.gameObject.AddComponent<Outline>();
@@ -511,7 +508,6 @@ namespace Freeman
             corridor?.Dispose();
             walls.Dispose();
             if (prompts != null) Object.Destroy(prompts.gameObject);
-            if (captionGroup) Object.Destroy(captionGroup.gameObject);
             if (resultsPanel != null) Object.Destroy(resultsPanel);
             if (Root != null) Object.Destroy(Root.gameObject);
         }
