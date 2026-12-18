@@ -4,7 +4,7 @@ Shader "Freeman/Ice Hold"
     {
         _BaseColor ("Opacity", Color) = (1,1,1,1)
         _Palette ("Tap, Flick or paired Hold", Float) = 0
-        _Span ("Visible start and end in radii", Vector) = (0,1,0,0)
+        _Span ("Visible start, visible end and full length in radii", Vector) = (0,1,0,0)
         _Flow ("Radius, spacing, phase and head cover", Vector) = (.035,3.35,0,0)
     }
     SubShader
@@ -45,7 +45,7 @@ Shader "Freeman/Ice Hold"
                 #if defined(HOLD_CONTACT)
                     float2 uv : TEXCOORD0;
                 #else
-                    float3 section : TEXCOORD0;
+                    float4 section : TEXCOORD0;
                     float3 eye : TEXCOORD1;
                     float across : TEXCOORD2;
                 #endif
@@ -70,7 +70,10 @@ Shader "Freeman/Ice Hold"
                         p -= radial * (.094 * _Flow.x);
                     #endif
                     o.eye = -p;
-                    o.section = input.section;
+                    // Only fan centres have zero scale. Interpolate cap depth
+                    // separately from the width used to project the bevel rails.
+                    o.section = float4(input.section, input.section.y == 0 ? 1. : 0.);
+                    o.section.z *= input.section.y;
                     o.positionCS = mul(UNITY_MATRIX_P, float4(p, 1));
                 #endif
                 return o;
@@ -110,8 +113,9 @@ Shader "Freeman/Ice Hold"
                     float key = saturate(.48 + .57*N.y - .24*N.x);
                     float d = i.section.x;
                     float remaining = _Span.y-d;
-                    float rim = abs(frac(i.section.z*.5)*2-1);
-                    bool cap = i.section.y < .9999;
+                    float around = i.section.z / max(.0001, i.section.y);
+                    float rim = abs(frac(around*.5)*2-1);
+                    bool cap = i.section.w > .0001;
                     #if defined(HOLD_WATER)
                         // Short chevrons circulate at a fixed cadence. Neither spacing nor
                         // phase depends on how far the player has already travelled.
@@ -122,24 +126,24 @@ Shader "Freeman/Ice Hold"
                         float x = (frac(u+slope*.241*z+.5)-.5)/size;
                         float y = z/size;
                         float aa = max(.001, fwidth(u)*.67+max(.0005,fwidth(z))*.14)/size;
-                        float mask = 1-smoothstep(.52,.96,y);
+                        float mask = (1-smoothstep(.52,.96,y))*smoothstep(2./3.,1.,i.section.y);
                         float lip = Ridge(x, max(.001, .024-.010*y)*slope, aa);
                         float wake = (1-smoothstep(-aa,aa,x))*exp(min(0.,x)*(10+4*y));
                         col = deep*(.42+.42*key) + tint*(.008+.052*key+.11*z*z);
                         col *= 1-.32*Bell((x-.055)*13)*mask;
                         col += mask*(tint*(.31*wake+.29*Bell(x*15)) + light*(1.18*lip+.055*wake));
-                        col *= .36+.64*smoothstep(0.,.44,remaining);
                         alpha = cap ? 0 : .96;
                     #else
-                        float face = frac(i.section.z);
-                        float fw = max(.001, fwidth(i.section.z)*.66);
+                        float face = frac(around);
+                        float fw = max(.001, fwidth(around)*.66);
                         float cut = Ridge(min(face,1-face), max(.014,fw*1.19), fw);
-                        float endEdge = Ridge(remaining,.021,max(.001,fwidth(d)*.65));
-                        float border = Ridge(1-i.section.y,.038,max(.001,fwidth(i.section.y)*.56));
+                        float border = Ridge(i.section.w,.035,max(.001,fwidth(i.section.w)*.65));
+                        float endEdge = Ridge(_Span.z-d,.017,max(.001,fwidth(d)*.65));
                         if (cap)
                         {
-                            col = deep*(.42+.4*key) + tint*(.022+.24*i.section.y*i.section.y);
-                            col += (tint*.92+light*.43)*border;
+                            float edge = 1 - i.section.w;
+                            col = deep*(.45+.38*key) + tint*(.06+.18*edge*edge+.08*key);
+                            col += (tint*.85+light*.30)*border;
                             alpha = .98;
                         }
                         else
@@ -150,10 +154,12 @@ Shader "Freeman/Ice Hold"
                             float edge = rim*rim*rim*rim;
                             col = deep*(.14+.71*key) + tint*(.004+.134*key+.13*fres+.07*sheen);
                             col += light*(.025*sheen+.020*key*key) + tint*edge*(.38+.16*key);
-                            col += tint*(1.14*cut+.63*endEdge) + light*(.45*cut+.24*endEdge);
-                            alpha = min(.98,.29+.19*key+.32*edge+cut+.72*endEdge);
+                            col += (tint*1.14+light*.45)*(cut+.54*endEdge);
+                            alpha = min(.98,.29+.19*key+.32*edge+cut+.62*endEdge);
                         }
                     #endif
+                    // The preview window is a soft reveal, not a second endpoint.
+                    alpha *= lerp(1., smoothstep(0.,.65,remaining), smoothstep(0.,.65,_Span.z-_Span.y));
                     float start = d-_Span.x;
                     float coupling = smoothstep(0., min(.98,.46*(_Span.y-_Span.x)), start);
                     alpha *= lerp(coupling, smoothstep(.92,1.74,start), _Flow.w);

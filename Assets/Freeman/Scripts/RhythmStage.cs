@@ -571,7 +571,7 @@ namespace Freeman
                     }
                 }
             }
-            edgeGuide?.Draw(edges.Sides);
+            edgeGuide?.Draw(edges);
             if (actor) RenderPerformer(beat, active);
             movementGuide?.Render(seconds, game.State, lesson != null || (unbounded && game.Map.Sphere == null));
             var judge = game.Judge;

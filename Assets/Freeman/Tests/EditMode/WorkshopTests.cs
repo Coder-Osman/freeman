@@ -678,6 +678,9 @@ namespace Freeman.Tests
 
                 const BindingFlags field = BindingFlags.NonPublic | BindingFlags.Instance;
                 var room = (RhythmRoom)typeof(RhythmGame).GetField("room", field).GetValue(game);
+                // The first Update anchors the menu. EnterPlayMode can tick once
+                // before the nested coroutine begins, so place the head now.
+                game.head.SetPositionAndRotation(new Vector3(-3, 1.6f, 8), Quaternion.Euler(12, 65, 7));
                 yield return VerifyFreeWorkshop(game, room, folder, project.audio);
                 game.head.SetPositionAndRotation(Vector3.up * 1.65f, Quaternion.identity);
                 Assert.That(room.OpenWorkshop(), Is.True);
@@ -785,16 +788,18 @@ namespace Freeman.Tests
         {
             const BindingFlags field = BindingFlags.Instance | BindingFlags.NonPublic;
             var head = game.head;
-            head.SetPositionAndRotation(new Vector3(-3, 1.6f, 8), Quaternion.Euler(12, 65, 7));
             room.Update(false, false, false, Vector2.zero);
             var guide = head.Find("Boundary guide");
             Assert.That(guide.gameObject.activeSelf, Is.False);
             var entry = game.transform.Find("Freeman Room (Runtime)/Entry space");
             var button = entry.Find("Start menu/Workshop");
+            var title = entry.Find("Start menu/Title").GetComponent<EntranceTitle>();
+            title.ShowPose(4.85);
             var aim = new Ray(head.position, button.position - head.position);
             room.UpdateWithRays(false, false, false, Vector2.zero, new MenuRay(aim, true), default);
             Assert.That(room.WorkshopActive, Is.True);
             Assert.That(entry.gameObject.activeSelf, Is.False);
+            Assert.IsFalse(title.GetComponent<AudioSource>().isPlaying);
             Assert.That(guide.gameObject.activeSelf, Is.False);
             var workshop = (RhythmWorkshop)typeof(RhythmRoom).GetField("workshop", field).GetValue(room);
             Assert.That(workshop.Area.IsUnbounded, Is.True);
@@ -861,6 +866,8 @@ namespace Freeman.Tests
             Assert.That(controls.Find("Status").GetComponent<Text>().text, Is.EqualTo("返回主菜单"));
             Click("Editor/Home");
             Assert.That(room.WorkshopActive, Is.False);
+            Assert.IsFalse(title.GetComponent<MeshRenderer>().enabled,
+                "Returning from the workshop must reset the landed title.");
             yield return null;
 
             Assert.IsTrue(entry.gameObject.activeInHierarchy);

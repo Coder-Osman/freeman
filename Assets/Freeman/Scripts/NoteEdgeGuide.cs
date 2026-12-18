@@ -9,10 +9,9 @@ namespace Freeman
     internal sealed class NoteEdgeGuide
     {
         internal const string AnglePreference = "Freeman.Room.ViewHalfAngleDegrees";
-        internal const int ViewUnits = 50, OuterUnits = 3, FadeUnits = 7;
-        internal const float OuterFraction = (float)OuterUnits / ViewUnits;
-        internal const float FadeFraction = (float)FadeUnits / ViewUnits;
-        internal const float PeakOpacity = .7f;
+        internal const float OuterFraction = 1f / 20, FadeFraction = 7f / 60;
+        internal const float PeakOpacity = .7f, DotOpacity = .6f, DotDiameterDegrees = 5;
+        internal const double FadeStart = 1.7, FadeComplete = 1.5;
         internal const int StepDegrees = 5, SafetyMargin = 10, MaxDegrees = 90;
         internal static int SavedHalfAngle
         {
@@ -28,50 +27,63 @@ namespace Freeman
 
         internal struct Frame
         {
-            readonly double lead;
+            readonly double start, full;
             readonly float slope;
             readonly Matrix4x4 view, leftClip, rightClip;
-            internal Side Sides { get; private set; }
+            internal float Left { get; private set; }
+            internal float Right { get; private set; }
+            internal Side Sides => (Left > 0 ? Side.Left : Side.None) | (Right > 0 ? Side.Right : Side.None);
 
             internal Frame(double noteLead, Matrix4x4 view, Matrix4x4 leftClip, Matrix4x4 rightClip, float halfAngle = 0)
             {
-                lead = 1.5 * noteLead;
+                start = FadeStart * noteLead;
+                full = FadeComplete * noteLead;
                 slope = Mathf.Tan(halfAngle * Mathf.Deg2Rad);
                 this.view = view;
                 this.leftClip = leftClip;
                 this.rightClip = rightClip;
-                Sides = Side.None;
+                Left = Right = 0;
             }
 
             internal void Include(NoteState state, double until, Vector3 target)
             {
-                if (lead <= 0 || state != NoteState.Pending || until < 0 || until > lead + 1e-7 || Sides == Side.Both)
-                    return;
+                if (start <= 0 || state != NoteState.Pending || until < 0 || until >= start ||
+                    (Left >= 1 && Right >= 1)) return;
 
+                // Compute each frame from song time. A later note cannot dim an
+                // earlier one, and a side without any qualifying notes clears immediately.
+                Side side = Outside(target);
+                if (side == Side.None) return;
+                float amount = until <= full ? 1 : (float)((start - until) / (start - full));
+                if ((side & Side.Left) != 0) Left = Mathf.Max(Left, amount);
+                if ((side & Side.Right) != 0) Right = Mathf.Max(Right, amount);
+            }
+
+            Side Outside(Vector3 target)
+            {
+                Vector3 headSpace = view.MultiplyPoint3x4(target);
                 // A perspective divide mirrors points behind the viewer. Use
                 // signed head-space X there, with both turns valid at exactly 180°.
-                Vector3 headSpace = view.MultiplyPoint3x4(target);
                 if (headSpace.z >= 0)
                 {
-                    if (headSpace.z == 0 && Mathf.Abs(headSpace.x) < .00001f) return;
-                    Sides |= Mathf.Abs(headSpace.x) < .00001f ? Side.Both : headSpace.x < 0 ? Side.Left : Side.Right;
-                    return;
+                    if (headSpace.z == 0 && Mathf.Abs(headSpace.x) < .00001f) return Side.None;
+                    return Mathf.Abs(headSpace.x) < .00001f ? Side.Both : headSpace.x < 0 ? Side.Left : Side.Right;
                 }
 
                 // Calibration measures head-relative yaw, independent of IPD, depth and pitch.
                 if (slope > 0)
                 {
-                    if (Mathf.Abs(headSpace.x) > -headSpace.z * slope + .000001f)
-                        Sides |= headSpace.x < 0 ? Side.Left : Side.Right;
-                    return;
+                    if (Mathf.Abs(headSpace.x) <= -headSpace.z * slope + .000001f) return Side.None;
+                    return headSpace.x < 0 ? Side.Left : Side.Right;
                 }
 
                 // A note inside either eye's horizontal frustum needs no turn.
                 // Looking above or below a note alone must not request a turn.
                 var p = new Vector4(target.x, target.y, target.z, 1);
                 Vector4 a = leftClip * p, b = rightClip * p;
-                if (a.x < -a.w && b.x < -b.w) Sides |= Side.Left;
-                if (a.x >  a.w && b.x >  b.w) Sides |= Side.Right;
+                if (a.x < -a.w && b.x < -b.w) return Side.Left;
+                if (a.x >  a.w && b.x >  b.w) return Side.Right;
+                return Side.None;
             }
         }
 
@@ -92,7 +104,12 @@ namespace Freeman
             this.camera = camera;
             this.halfAngle = halfAngle;
             material = new Material(Resources.Load<Shader>("Freeman/NoteEdgeGuide"));
-            material.SetVector("_Band", new Vector4(OuterFraction, FadeFraction, PeakOpacity, 0));
+            float radius = Mathf.Tan(.5f * DotDiameterDegrees * Mathf.Deg2Rad);
+            material.SetVector("_Band", new Vector4(OuterFraction, FadeFraction, PeakOpacity, radius));
+            // Ink green (#0B4F3A). Premultiply once in the active working space.
+            Color ink = new Color32(11, 79, 58, 255);
+            if (QualitySettings.activeColorSpace == ColorSpace.Linear) ink = ink.linear;
+            material.SetVector("_Dot", new Vector4(ink.r, ink.g, ink.b, 1) * DotOpacity);
             // X selects the side. Z runs from the inner to the outer edge in the shader.
             strips = new Mesh
             {
@@ -146,20 +163,21 @@ namespace Freeman
             return new Frame(noteLead, view, Clip(Camera.StereoscopicEye.Left), Clip(Camera.StereoscopicEye.Right));
         }
 
-        internal void Draw(Side sides)
+        internal void Draw(in Frame frame)
         {
-            log.Light(sides);
-            Draw(sides, halfAngle, false);
+            log.Light(frame.Sides);
+            Draw(frame.Left, frame.Right, halfAngle, false);
         }
 
-        internal void DrawCalibration(int angle) => Draw(Side.Both, angle, true);
+        internal void DrawCalibration(int angle) => Draw(1, 1, angle, true);
 
-        void Draw(Side sides, int angle, bool calibrating)
+        void Draw(float leftAmount, float rightAmount, int angle, bool calibrating)
         {
-            drawFrame = sides == Side.None ? -1 : Time.frameCount;
-            if (sides == Side.None) return;
-            material.SetVector(SidesId, new Vector4((sides & Side.Left) != 0 ? 1 : 0,
-                (sides & Side.Right) != 0 ? 1 : 0, calibrating ? 1 : 0, calibrating || angle > 0 ? 1 : 0));
+            bool visible = leftAmount > 0 || rightAmount > 0;
+            drawFrame = visible ? Time.frameCount : -1;
+            if (!visible) return;
+            material.SetVector(SidesId, new Vector4(leftAmount, rightAmount,
+                calibrating ? 1 : 0, calibrating || angle > 0 ? 1 : 0));
             if (calibrating || angle > 0)
             {
                 // Project directions at infinity so the same bearing is used in both eyes.
