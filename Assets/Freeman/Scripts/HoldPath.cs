@@ -74,6 +74,9 @@ namespace Freeman
         int firstLive;
         public int Count => centers.Length;
         public int Consumed { get; private set; }
+        // One hand can cross several points per frame. Credit alone never sets these flags.
+        internal bool LeftStruck { get; private set; }
+        internal bool RightStruck { get; private set; }
         public bool Complete => Consumed == Count;
         public bool Cleared => firstLive == Count;
         // The first uncredited point is the last one reachable without a gap.
@@ -138,7 +141,7 @@ namespace Freeman
             return true;
         }
 
-        public void Start(HandSample hand, double seconds, double lead)
+        public void Start(HandSample hand, double seconds, double lead, bool rightHand = false)
         {
             if (!TryStrike(0)) return;
             // A single frame may contain both the head and the rest of a stroke.
@@ -146,8 +149,10 @@ namespace Freeman
             if (Cleared || hand.DeltaSeconds <= 0 || hand.DeltaSeconds >= .1f || span.sqrMagnitude < 1e-12f) return;
             float t = Mathf.Clamp01(Vector3.Dot(centers[0] - hand.Previous, span) / span.sqrMagnitude);
             Vector3 point = hand.Previous + t * span;
-            Touch(new HandSample(true, point, point, 0), hand, default, default,
-                seconds - (1 - t) * hand.DeltaSeconds, seconds, lead);
+            var from = new HandSample(true, point, point, 0);
+            double begin = seconds - (1 - t) * hand.DeltaSeconds;
+            if (rightHand) Touch(default, default, from, hand, begin, seconds, lead);
+            else Touch(from, hand, default, default, begin, seconds, lead);
         }
 
         public void PlayUntil(double seconds)
@@ -272,6 +277,7 @@ namespace Freeman
         public bool? Touch(HandSample previousLeft, HandSample left, HandSample previousRight, HandSample right,
             double start, double end, double lead)
         {
+            LeftStruck = RightStruck = false;
             if (firstLive == 0 || Cleared) return null;
             bool continuous = end > start && end - start < .1;
             var a = new Stroke(previousLeft, left, continuous);
@@ -291,15 +297,19 @@ namespace Freeman
                 bool rightFirst = r.At < l.At || (r.At == l.At && r.Index < l.Index);
                 int first = rightFirst ? r.Index : l.Index;
                 int second = rightFirst ? l.Index : r.Index;
-                if (!Complete) scoringHand = rightFirst;
-                TryStrike(first);
-                if (l.At == r.At && second != first)
-                {
-                    if (!Complete) scoringHand = !rightFirst;
-                    TryStrike(second);
-                }
+                Strike(first, rightFirst);
+                if (l.At == r.At && second != first) Strike(second, !rightFirst);
             }
             return scoringHand;
+
+            void Strike(int index, bool isRight)
+            {
+                bool active = !Complete;
+                if (!TryStrike(index) || !active) return;
+                scoringHand = isRight;
+                if (isRight) RightStruck = true;
+                else LeftStruck = true;
+            }
         }
     }
 }

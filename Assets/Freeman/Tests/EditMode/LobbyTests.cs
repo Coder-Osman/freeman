@@ -53,6 +53,7 @@ namespace Freeman.Tests
 
         sealed class PracticeHaptics : IRhythmHapticOutput
         {
+            public void Stop(bool rightHand) { }
             public int Count;
             public bool Right;
             public float Amplitude, Duration;
