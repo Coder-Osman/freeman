@@ -153,7 +153,7 @@ namespace Freeman
             if (parent != null) note.angles = AnglesAt(parent, note.time);
             note.position = Position(note.time, note.angles);
             note.facing = Rotation(note.time, note.angles);
-            if (note.kind == NoteKind.Flick)
+            if (note.IsFlick)
                 note.strike = note.facing * Quaternion.AngleAxis(-note.swing, Vector3.forward) * Vector3.up;
             foreach (var p in note.path) p.position = Position(p.time, p.angles);
         }

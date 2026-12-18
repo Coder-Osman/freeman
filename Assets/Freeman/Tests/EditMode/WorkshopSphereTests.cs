@@ -58,7 +58,7 @@ namespace Freeman.Tests
         }
 
         [Test]
-        public void RecordedWaypointsDoNotOverrideTurnsAfterReopening()
+        public void RecordedWaypointsDoNotOverrideTurnsAndFlickHoldsSurviveReopening()
         {
             var p = NewSong("滑击起手", "audio.wav", Vector3.up * 1.65f, .7f);
             p.end = 20;
@@ -69,10 +69,21 @@ namespace Freeman.Tests
                 Assert.True(take.Record(t, new Vector3(Mathf.Min(t, 1), 0, Mathf.Max(0, t - 1)), out _));
             }
             take.Finish();
+            var note = new Note { time = 3, kind = NoteKind.Hold, flickHead = true, swing = 120 };
+            note.path.Add(new Point { time = 4, angles = new Vector2(15, 5) });
+            p.notes.Add(note);
             p = WorkshopChart.Decode(WorkshopChart.Encode(p));
             Assert.True(p.sphere.Keys.Any(k => k.PositionOnly));
             p.sphere.Set(2, p.sphere.At(2).Center, -90);
             Assert.AreEqual(-45, p.sphere.At(1).Heading, .01);
+            var map = p.ToBeatmap(RhythmRoomArea.FreeWorkshop(Vector3.zero, 0, 0), 20);
+            Assert.True(map.Notes.Single().Swing.HasValue);
+            Assert.AreEqual(2, map.Notes.Single().Hold.Length);
+            Assert.Less(Vector3.Angle(map.WorldSwingDirection(map.Notes.Single()),
+                Quaternion.Euler(0, -90, -120) * Vector3.up), .1f);
+            Assert.IsNull(RhythmWorkshop.StickAngle(new Vector2(.14f, -.16f)));
+            Assert.AreEqual(180, RhythmWorkshop.StickAngle(new Vector2(.03f, -.9f)));
+            Assert.AreEqual(240, RhythmWorkshop.StickAngle(new Vector2(-.866f, -.5f)));
         }
 
         static WorkshopProject Example() => WorkshopChart.Read("Tools/Freeman/example.chart.json");

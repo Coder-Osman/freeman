@@ -8,7 +8,8 @@ namespace Freeman
     {
         readonly Vector3[] samples = new Vector3[6];
         int sampleCount, sampleIndex;
-        bool repairing;
+        bool cursorFlick, repairing;
+        float? stickSwing;
 
         // Filter just the last few stationary tip samples. Large moves,
         // transport changes and tracking loss must never drag a new note back.
@@ -24,6 +25,27 @@ namespace Freeman
             for (int i = 0; i < sampleCount; i++) sum += samples[i];
             Vector3 average = sum / sampleCount;
             return Vector3.Lerp(average, raw, Mathf.InverseLerp(.018f, .038f, (raw - average).magnitude));
+        }
+
+        internal static float? StickAngle(Vector2 axis)
+        {
+            if (axis.sqrMagnitude < .45f * .45f) return null;
+            float angle = Mathf.Atan2(axis.x, axis.y) * Mathf.Rad2Deg;
+            float cardinal = Mathf.Round(angle / 45) * 45;
+            return Mathf.Repeat(Mathf.Abs(angle - cardinal) < 7 ? cardinal : Mathf.Round(angle / 5) * 5, 360);
+        }
+
+        void ShowTarget(Vector3 position, Quaternion facing)
+        {
+            bool flick = tool is Tool.Flick or Tool.AttachFlick ||
+                (tool == Tool.Hold && pendingHold == null && stickSwing.HasValue);
+            if (flick != cursorFlick)
+            {
+                RhythmNoteVisuals.SetOutline(placementCursor, flick, .027f);
+                cursorFlick = flick;
+            }
+            if (flick) facing *= Quaternion.AngleAxis(-stickSwing.GetValueOrDefault(), Vector3.forward);
+            placementCursor.transform.SetLocalPositionAndRotation(position, facing);
         }
 
         void ResetEditing()

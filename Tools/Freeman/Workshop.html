@@ -164,7 +164,7 @@ function check(d,duration=600){
     ok(typeof n.id==='string'&&n.id.trim()&&!ids.has(n.id),'音符 ID 无效或重复');ids.set(n.id,n);
     ok(['tap','flick','hold'].includes(n.type)&&valid(n.t),'检查音符类型或时间');
     ok('parent' in n?typeof n.parent==='string'&&n.parent&&n.type!=='hold'&&!('x' in n||'y' in n):angle(n),'检查音符角度或所属长条');
-    ok(!('swing' in n)||(n.type==='flick'&&num(n.swing)),'检查滑击角');
+    ok(!('swing' in n)||(n.type!=='tap'&&num(n.swing)),'检查滑击角');
     ok(n.type==='hold'?Array.isArray(n.hold)&&n.hold.length>0&&n.hold.length<=256:!('hold' in n),'长条需要 1 到 256 个轨迹点');
     prev=n.t;for(let p of n.hold||[]){row(p,['t','x','y']);ok(valid(p.t)&&p.t>prev&&angle(p),'检查长条时间顺序与角度');prev=p.t}
   }
@@ -309,7 +309,10 @@ function properties(){
   input('秒','t',.01);
   if(!n.parent){input('水平°','x',1);input('俯仰°','y',1)}
   else btn('选长条',()=>select(n.parent));
-  if(n.type==='flick')input('滑击°','swing',5);
+  if(n.hold&&node<0)btn('起手 · '+('swing' in n?'滑击':'点击'),()=>{
+    edit(()=>{if('swing' in n)delete n.swing;else n.swing=0})
+  });
+  if(n.type==='flick'||(node<0&&n.hold&&'swing' in n))input('滑击°','swing',5);
   if(n.hold){
     const onHold=fn=>()=>{if(now<n.t||now>endOf(n))return hint('指针需位于所选长条时间内',true);fn()};
     btn('断点',onHold(()=>{
@@ -422,7 +425,7 @@ function drawSurface(){
   for(let n of visible)if(!n.hold){
     let p=angleAt(n,n.t),x=X(wrap(p.x)),y=Y(p.y);
     g.globalAlpha=n.id===selected?1:.95-.35*clamp(Math.abs(n.t-now)/range,0,1);
-    mark(x,y,n.type,n.swing,11);targets.push({x,y,n,i:-1})
+    mark(x,y,n.hold&&'swing' in n?'flick':n.type,n.swing,11);targets.push({x,y,n,i:-1})
   }
   g.globalAlpha=1;
   for(let p of targets)if(p.n.id===selected&&p.i===node){

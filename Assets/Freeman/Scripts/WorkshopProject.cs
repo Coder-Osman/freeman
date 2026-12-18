@@ -41,6 +41,8 @@ namespace Freeman
             public Vector3 position;
             internal WorkshopSphere sphere;
             internal float swing;
+            internal bool flickHead;
+            internal bool IsFlick => kind == NoteKind.Flick || (kind == NoteKind.Hold && flickHead);
             public Quaternion facing = Quaternion.identity;
             public Vector3 strike = Vector3.up;
             public string parent;
@@ -280,8 +282,8 @@ namespace Freeman
                     SphereHold = note.kind == NoteKind.Hold ? note : null,
                     Position = position,
                     Orientation = note.facing.normalized,
-                    StrikeDirection = note.kind == NoteKind.Flick ? note.strike.normalized : (Vector3?)null,
-                    Swing = note.kind == NoteKind.Flick ? 0 : (float?)null
+                    StrikeDirection = note.IsFlick ? note.strike.normalized : (Vector3?)null,
+                    Swing = note.IsFlick ? 0 : (float?)null
                 };
                 if (note.kind == NoteKind.Hold)
                 {

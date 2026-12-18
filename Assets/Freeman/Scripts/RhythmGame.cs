@@ -364,7 +364,8 @@ namespace Freeman
                         leftInputReady ? workshopStick.ReadValue<Vector2>() : Vector2.zero,
                         rightInputReady && start.WasPressedThisFrame(), rightInputReady && restart.WasPressedThisFrame(),
                         leftInputReady && workshopRecall.WasPressedThisFrame(),
-                        rightInputReady && workshopFollow.IsPressed())) return;
+                        rightInputReady && workshopFollow.IsPressed(),
+                        rightInputReady ? menuStick.ReadValue<Vector2>() : Vector2.zero)) return;
                 }
                 else if (room.MenuVisible || room.InLobby)
                 {

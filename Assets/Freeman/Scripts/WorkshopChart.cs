@@ -93,7 +93,8 @@ namespace Freeman
                 else n.angles = Angles(row);
                 if (row["swing"] != null)
                 {
-                    if (n.kind != NoteKind.Flick) throw new FormatException("仅滑击可设置 swing");
+                    if (n.kind == NoteKind.Tap) throw new FormatException("点击不能设置 swing");
+                    n.flickHead = n.kind == NoteKind.Hold;
                     n.swing = (float)Number(row, "swing");
                 }
                 if (row["hold"] != null)
@@ -129,7 +130,7 @@ namespace Freeman
                 var row = new JObject { ["id"] = n.id, ["type"] = n.kind.ToString().ToLowerInvariant(), ["t"] = n.time };
                 if (!string.IsNullOrEmpty(n.parent)) row["parent"] = n.parent;
                 else { row["x"] = n.angles.x; row["y"] = n.angles.y; }
-                if (n.kind == NoteKind.Flick) row["swing"] = n.swing;
+                if (n.IsFlick) row["swing"] = n.swing;
                 if (n.kind == NoteKind.Hold)
                 {
                     var hold = new JArray();

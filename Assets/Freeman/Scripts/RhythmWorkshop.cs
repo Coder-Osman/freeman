@@ -162,7 +162,7 @@ namespace Freeman
             panel.AddTool(icon, hint, section, index, () => Choose(mode), () => tool == mode);
 
         public void Update(WorkshopHandInput left, WorkshopHandInput right, bool inArea, bool play, bool toggleControls,
-            Vector2 stick, bool recallPanel, bool back, bool followHeld = false)
+            Vector2 stick, bool recallPanel, bool back, bool followHeld = false, Vector2 direction = default)
         {
             PollImport();
             if (!visible || ExitRequested) return;
@@ -250,6 +250,7 @@ namespace Freeman
             if (canEdit && !playing && tool is Tool.Tap or Tool.Flick or Tool.Hold or Tool.Move or Tool.Point)
                 position = Stabilize(position);
             else sampleCount = 0;
+            stickSwing = canEdit && !followHeld ? StickAngle(direction) : null;
             Quaternion facing = Quaternion.identity;
             if (panel.ShowingSphere) canEdit = false;
             else if (canEdit && !ProjectToSurface(ref position, out facing))
@@ -277,7 +278,7 @@ namespace Freeman
                         facing = FacingFrom(Track.At(stamp).Center, position);
                     }
                 }
-                if (placementCursor.enabled) placementCursor.transform.SetLocalPositionAndRotation(position, facing);
+                if (placementCursor.enabled) ShowTarget(position, facing);
                 if (right.Pressed)
                 {
                     dirty = true;
@@ -369,8 +370,8 @@ namespace Freeman
             {
                 // Check the whole interval, even if a fast sweep skips the note's visual window.
                 if (!Crossed(from, to, note.time)) continue;
-                if (note.kind == NoteKind.Flick) flick = true;
-                else tap = true; // Holds use the Tap sound at their head, just like gameplay.
+                if (note.IsFlick) flick = true;
+                else tap = true;
                 if (scrubHits.Count < 16 || scrubHits.ContainsKey(note)) scrubHits[note] = now;
             }
             // Merge simultaneous attacks and limit repeated hits during controller jitter.
@@ -929,7 +930,8 @@ namespace Freeman
                 Tool.Hold or Tool.Point or Tool.Draw => WorkshopIcons.Mint,
                 _ => Color.white
             };
-            RhythmNoteVisuals.SetOutline(placementCursor, next is Tool.Flick or Tool.AttachFlick, .027f);
+            cursorFlick = next is Tool.Flick or Tool.AttachFlick;
+            RhythmNoteVisuals.SetOutline(placementCursor, cursorFlick, .027f);
             RhythmNoteVisuals.SetOpacity(placementCursor, cursor, .9f, tint);
             message = "";
         }
@@ -942,7 +944,7 @@ namespace Freeman
 
             if (tool == Tool.Strike)
             {
-                if (selected?.kind != NoteKind.Flick) { message = "未选中滑击音符"; return; }
+                if (selected?.IsFlick != true) { message = "未选中滑击音符"; return; }
                 SetSwing();
                 return;
             }
@@ -1007,7 +1009,8 @@ namespace Freeman
 
         Note MakeNote(NoteKind kind, double stamp, Vector3 position)
         {
-            var note = new Note { kind = kind, time = stamp, angles = Track.Angles(stamp, position) };
+            var note = new Note { kind = kind, time = stamp, angles = Track.Angles(stamp, position),
+                flickHead = kind == NoteKind.Hold && stickSwing.HasValue, swing = stickSwing ?? 0 };
             Track.Resolve(note, null);
             return note;
         }
@@ -1295,7 +1298,7 @@ namespace Freeman
 
         void DrawNote(Note note, Marker marker, float flash = 0)
         {
-            bool flick = note.kind == NoteKind.Flick;
+            bool flick = note.IsFlick;
             var position = project.PositionOf(note);
             var facing = note.facing;
             if (flick)

@@ -182,6 +182,12 @@ namespace Freeman
 
         void SetSwing()
         {
+            if (stickSwing.HasValue)
+            {
+                selected.swing = stickSwing.Value;
+                Save();
+                return;
+            }
             var axis = Quaternion.Inverse(selected.facing) * scene.InverseTransformDirection(game.rightController.forward);
             if (axis.x * axis.x + axis.y * axis.y < .003f) { message = "滑击方向无效"; return; }
             selected.swing = Mathf.Repeat(Mathf.Atan2(axis.x, axis.y) * Mathf.Rad2Deg, 360);

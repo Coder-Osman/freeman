@@ -670,7 +670,7 @@ namespace Freeman
         }
 
         internal bool UpdateWorkshop(WorkshopHandInput left, WorkshopHandInput right, bool playPause, bool togglePanel,
-            Vector2 stick, bool replay, bool back, bool recallPanel = false, bool followHeld = false)
+            Vector2 stick, bool replay, bool back, bool recallPanel = false, bool followHeld = false, Vector2 direction = default)
         {
             bool tracked = ReadTracking(out float floor);
             if (originChanged)
@@ -697,7 +697,7 @@ namespace Freeman
                     tracked ? "X 继续试玩" : "正在等待位置追踪", "B 返回工坊");
                 return true;
             }
-            workshop.Update(left, right, tracked, playPause, togglePanel, stick, recallPanel, back, followHeld);
+            workshop.Update(left, right, tracked, playPause, togglePanel, stick, recallPanel, back, followHeld, direction);
             if (workshop.ExitRequested)
             {
                 CloseWorkshop();
