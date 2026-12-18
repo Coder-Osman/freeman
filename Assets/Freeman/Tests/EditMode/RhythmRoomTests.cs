@@ -1776,17 +1776,17 @@ namespace Freeman.Tests
             typeof(RhythmGame).GetProperty("State").SetValue(game, SessionState.Finished);
             render.Invoke(stage, new object[] { sample, sample, targetSeconds });
             var results = owner.GetComponentsInChildren<Text>(true).First(t => t.name == "Song and difficulty");
-            Assert.That(results.text, Is.EqualTo(game.DisplayTitle));
+            Assert.That(results.text, Is.EqualTo(game.Map.Title));
             var summary = results.transform.parent;
             string Label(string name) => summary.Find(name).GetComponent<Text>().text;
-            Assert.AreEqual("演奏完成", Label("Result heading"));
+            Assert.AreEqual("演奏结算", Label("Result heading"));
             Assert.AreEqual("得分", Label("Score label"));
             Assert.AreEqual(game.Judge.Result.PercentText, Label("Final score"));
             Assert.AreEqual("最高连击", Label("Combo label"));
             Assert.AreEqual(game.Judge.MaxCombo.ToString("00"), Label("Max combo"));
             Assert.AreEqual("音符总数", Label("Notes label"));
             Assert.AreEqual(game.Map.Notes.Length.ToString(), Label("Total notes"));
-            Assert.AreEqual("音符类型", Label("Type heading"));
+            Assert.AreEqual("判定", Label("Type heading"));
             Assert.AreEqual("完美", Label("Perfect heading"));
             Assert.AreEqual("良好", Label("Good heading"));
             Assert.AreEqual("漏击", Label("Miss heading"));
@@ -1797,7 +1797,11 @@ namespace Freeman.Tests
             Assert.AreEqual("—", Label("HOLD good"));
             Assert.AreEqual("2", Label("HOLD miss"));
             Assert.IsNull(summary.Find("Hold path summary"));
-            Assert.That(Label("Result actions"), Does.Contain("回到起点").And.Contain("返回选曲"));
+            Assert.That(Label("Return to start"), Does.Contain("回到起点"));
+            Assert.That(Label("Result back"), Does.Contain("返回选曲"));
+            Assert.That(Label("Result actions"), Does.Contain("再来一次"));
+            Assert.That(Label("Chart info"), Does.Contain("FREEDOM"));
+            Assert.NotNull(summary.Find("Song jacket").GetComponent<RawImage>().texture);
             foreach (var label in summary.GetComponentsInChildren<Text>(true))
                 Assert.AreSame(results.font, label.font, label.name);
             Assert.That(results.font.HasCharacter('月'), Is.True);

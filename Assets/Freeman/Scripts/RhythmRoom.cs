@@ -181,6 +181,7 @@ namespace Freeman
                         int chartIndex = Array.FindIndex(charts, chart => chart.file == difficultyId);
                         string name = (string)difficulty["name"];
                         if (string.IsNullOrWhiteSpace(name)) name = difficultyId.ToUpperInvariant();
+                        if (chartIndex >= 0) Charts[chartIndex].Map.DifficultyName = name;
                         posterDifficulties.Add(new PosterDifficulty(name, DifficultyRating(difficulty["diff"]),
                             (int?)difficulty["rank"] ?? -1, chartIndex));
                     }

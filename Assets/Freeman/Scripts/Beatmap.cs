@@ -61,6 +61,7 @@ namespace Freeman
 
         public string Title { get; private set; }
         public string Name { get; private set; }
+        internal string DifficultyName { get; set; }
         public double Bpm { get; private set; }
         public double OffsetSeconds { get; private set; }
         public double ApproachSeconds { get; private set; }
