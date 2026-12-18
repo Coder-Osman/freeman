@@ -403,8 +403,9 @@ namespace Freeman.Tests
             const float fall=.25f, apex=GyroMotion.Contact-fall;
             float lift=apex-fall*Mathf.Sqrt(.5f);
             float peak=Height(apex);
-            Assert.Greater(peak,0);
-            Assert.Less(peak,Height(0));
+            Assert.AreEqual(152.88f,peak,.001f);
+            Assert.Greater(peak,Height(0));
+            Assert.Less(Height(lift),Height(0));
             Assert.AreEqual(.5f*peak,Height(lift),.001f);
             Assert.AreEqual(.5f*(Height(0)+Height(lift)),Height(.5f*lift),.001f);
             Assert.AreEqual(.75f*peak,Height(apex-.5f*fall),.001f);

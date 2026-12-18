@@ -11,7 +11,7 @@ namespace Freeman
         const float ApproachSeconds = 2.45f;
         public const float Contact = ApproachSeconds / TravelSpeed;
         const float SpinHz = 3.47f, PrecessionHz = .79f, Tilt = 32 * Deg2Rad;
-        const float EntryHeight = .655f, ApexHeight = .48f;
+        const float EntryHeight = .655f, ApexHeight = .84f;
         const float FallDuration = .375f; // 0.25 s at the current travel speed.
         const float ApexTime = ApproachSeconds - FallDuration;
         // At half height the rising branch is 1/sqrt(2) of a fall before the apex.
