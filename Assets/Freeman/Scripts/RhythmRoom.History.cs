@@ -13,7 +13,7 @@ namespace Freeman
         // of the result screen, which would otherwise append once per rendered frame.
         internal void RecordPerformance()
         {
-            if (playingSong == null || game.AutomaticHits || WorkshopActive || game.State != SessionState.Finished) return;
+            if (playingSong == null || game.AutoPlaying || game.AutomaticHits || WorkshopActive || game.State != SessionState.Finished) return;
             scores.Add(playingSong.Id, playingSong.Current.Key, player, game.Judge.Score, game.Judge.MaxCombo, DateTime.UtcNow);
         }
 

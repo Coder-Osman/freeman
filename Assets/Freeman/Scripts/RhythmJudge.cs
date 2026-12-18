@@ -155,6 +155,17 @@ namespace Freeman
                 if (map.Notes[index].Hold.Length > 1) paths[index] = new HoldPath(map, map.Notes[index], reach, Stride, FlickHitRadius);
         }
 
+        // Hold sweeps use the last sample too. In a moving first-person stage
+        // its old chart coordinates would include the camera's translation/yaw.
+        internal void StepMovingStage(double seconds, HandSample left, HandSample right)
+        {
+            static HandSample Previous(HandSample hand) =>
+                new HandSample(hand.Tracked && hand.DeltaSeconds > 0, hand.Previous, hand.Previous, 0);
+            previousLeft = Previous(left);
+            previousRight = Previous(right);
+            Step(seconds, left, right);
+        }
+
         public void Step(double seconds, HandSample left, HandSample right)
         {
             LeftOnHold = RightOnHold = false;

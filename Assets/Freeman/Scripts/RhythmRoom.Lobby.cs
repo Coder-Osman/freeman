@@ -12,7 +12,7 @@ namespace Freeman
         LineRenderer pointer;
         Transform targetDot;
 
-        internal bool InLobby => locked && !atHome && !WorkshopActive && !AutoPlayActive &&
+        internal bool InLobby => locked && !atHome && !WorkshopActive &&
             !TutorialActive && game.State == SessionState.Ready;
 
         sealed class LobbyExit : RoomCard

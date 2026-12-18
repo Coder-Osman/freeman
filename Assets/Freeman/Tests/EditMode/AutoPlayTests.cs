@@ -42,6 +42,44 @@ namespace Freeman.Tests
             Assert.That(judge.Misses + judge.HoldsBroken, Is.Zero);
         }
 
+        internal static Transform OpenPoster(RhythmGame game, RhythmRoom room)
+        {
+            var head = game.head;
+            void Tick(bool confirm = false) => room.Update(confirm, false, false, default);
+            Tick(); Tick(true); Tick(true); Tick(true);
+            head.position += Vector3.forward * 12;
+            Tick(true);
+            head.position += Vector3.right * 12;
+            Tick(true);
+            var invitation = RhythmTutorial.InvitationPreference;
+            int previous = PlayerPrefs.GetInt(invitation, -1);
+            PlayerPrefs.SetInt(invitation, 1);
+            try { Tick(true); }
+            finally
+            {
+                if (previous < 0) PlayerPrefs.DeleteKey(invitation);
+                else PlayerPrefs.SetInt(invitation, previous);
+            }
+            Assert.IsTrue(room.InLobby);
+            var root = game.transform.Find("Freeman Room (Runtime)");
+            var poster = root.Find("Song posters/GEKKOU poster");
+            var beacon = root.Find("GEKKOU position beacon");
+            head.SetPositionAndRotation(beacon.position + Vector3.up * (head.position.y - .012f), poster.rotation);
+            Tick();
+            Assert.IsTrue(poster.Find("Auto Play/Master").gameObject.activeInHierarchy);
+            Assert.IsFalse(poster.Find("Auto Play/Options").gameObject.activeInHierarchy);
+            return poster;
+        }
+
+        internal static void Press(RhythmRoom room, Transform head, Transform poster, string control)
+        {
+            var target = poster.Find("Auto Play/" + control);
+            Assert.IsTrue(target.gameObject.activeInHierarchy, control);
+            head.LookAt(target);
+            Assert.IsFalse(room.Update(true, false, false, default), control);
+            Assert.IsTrue(room.InLobby, control);
+        }
+
         [UnityTest]
         public IEnumerator FreeViewMovesAndHitsWithoutTurningTheStage()
         {
@@ -52,30 +90,12 @@ namespace Freeman.Tests
             var entry = game.transform.Find("Freeman Room (Runtime)/Entry space");
             var head = game.head;
             head.SetPositionAndRotation(new Vector3(-3, 1.65f, 2), Quaternion.Euler(8, -20, 0));
-            room.Update(false, false, false, Vector2.zero);
-            void Click(string name, bool left)
-            {
-                var ray = new MenuRay(new Ray(head.position, entry.Find(name).position - head.position), true);
-                room.UpdateWithRays(false, false, false, Vector2.zero, left ? ray : default, left ? default : ray);
-            }
-            Click("Start menu/Auto Play", false);
-            var selection = entry.Find("Auto play selection");
-            var songTitle = selection.Find("Title").GetComponent<Text>();
-            var difficulty = selection.Find("Difficulty").GetComponent<Text>();
-            Click("Auto play selection/Previous", false);
-            Assert.That(songTitle.text, Is.EqualTo("妄想感傷代償連盟"));
-            Assert.That(difficulty.text, Does.Contain("FREEDOM"));
-            Click("Auto play selection/Previous", false);
-            Assert.That(songTitle.text, Is.EqualTo("WARNING×WARNING×WARNING"));
-            Assert.That(difficulty.text, Does.Contain("VER4"));
-            Click("Auto play selection/Harder", false);
-            Assert.That(difficulty.text, Does.Contain("VER4"));
-            Click("Auto play selection/Next", false);
-            Click("Auto play selection/Next", false);
-            Assert.That(songTitle.text, Is.EqualTo("月光"));
-            Click("Auto play selection/Free", true);
-            Click("Auto play selection/Play", false);
-            Assert.IsTrue(game.FreeView && game.AutoPlaying);
+            var poster = OpenPoster(game, room);
+            Press(room, head, poster, "Master");
+            Press(room, head, poster, "Options/Turn");
+            head.LookAt(poster);
+            Assert.IsTrue(room.Update(true, false, false, default));
+            Assert.IsTrue(!game.AutomaticTurn && game.AutoPlaying && game.AutomaticHits);
             Assert.IsFalse(entry.gameObject.activeInHierarchy);
             var field = game.transform.Find("Freeman Playfield (Runtime)");
             var facing = field.rotation;
@@ -95,12 +115,87 @@ namespace Freeman.Tests
             Assert.That(game.Judge.Perfect, Is.GreaterThan(0));
             Assert.That(game.Judge.Misses, Is.Zero);
             room.Update(false, true, false, Vector2.zero);
-            Assert.IsFalse(game.FreeView);
+            Assert.IsFalse(game.AutoPlaying);
             yield return new ExitPlayMode();
         }
 
         [UnityTest]
-        public IEnumerator SpectateWithoutMeasuringOrMovingThenReturnToStartMenu()
+        public IEnumerator ManualStrikesWithAndWithoutAutomaticTurning()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            var game = RhythmRoomTests.CreateRoomGame();
+            var room = (RhythmRoom)typeof(RhythmGame).GetField("room", flags).GetValue(game);
+            var scores = new ScoreHistory(System.IO.Path.Combine(Application.temporaryCachePath, System.Guid.NewGuid().ToString("N")));
+            typeof(RhythmRoom).GetField("scores", flags).SetValue(room, scores);
+            var head = game.head;
+            head.position = Vector3.up * 1.65f;
+            var poster = OpenPoster(game, room);
+            Press(room, head, poster, "Master");
+            Press(room, head, poster, "Options/Hit");
+            foreach (bool turn in new[] { true, false })
+            {
+                if (!turn)
+                {
+                    head.LookAt(poster.Find("Auto Play/Master"));
+                    room.Update(false, false, false, default);
+                    Press(room, head, poster, "Options/Turn");
+                }
+                head.LookAt(poster);
+                Assert.True(room.Update(true, false, false, default));
+                Assert.True(game.AutoPlaying);
+                Assert.AreEqual(turn, game.AutomaticTurn);
+                Assert.False(game.AutomaticHits);
+                var field = game.transform.Find("Freeman Playfield (Runtime)");
+                Assert.IsNull(field.Find("Auto player"));
+                Assert.IsNull(field.Find("Auto left hand"));
+                void Render(double beat)
+                {
+                    game.RecordingFrameSeconds = game.Map.BeatToSeconds(beat);
+                    game.SendMessage("LateUpdate");
+                }
+                Render(0);
+                Assert.Zero(game.Judge.Perfect);
+                var note = game.Map.Notes[0];
+                var target = game.Map.WorldPosition(note, note.Beat, game.reach, game.Stride);
+                var sample = new HandSample(true, target, target - Vector3.forward * .02f, .01f);
+                typeof(RhythmGame).GetMethod("AdvanceStage", flags).Invoke(game,
+                    new object[] { sample, default(HandSample), game.Map.BeatToSeconds(0) });
+                Render(16);
+                Assert.AreEqual(NoteState.Hit, game.Judge.States[0]);
+                Assert.Greater(game.Judge.Misses, 0);
+                var facing = field.rotation;
+                var stage = (RhythmStage)typeof(RhythmGame).GetField("stage", flags).GetValue(game);
+                var realTip = head.position + head.forward * .5f;
+                game.SampleHand(0, realTip, true, .02f, 0, false);
+                stage.FollowPlayer(17);
+                var still = game.SampleHand(0, realTip, true, .02f, .02, false);
+                Assert.AreEqual(Vector3.zero, still.Velocity);
+                Assert.AreEqual(still.Previous, still.Position);
+                var actual = game.SampleHand(0, realTip + .04f * field.right, true, .02f, .04, false);
+                Assert.Less(Vector3.Distance(actual.Velocity, Vector3.right), .001);
+                Render(17);
+                Assert.That(Quaternion.Angle(facing, field.rotation), Is.EqualTo(turn ? 45 : 0).Within(.02));
+                var position = field.TransformPoint(game.Map.TrailPosition(17, game.Stride));
+                Assert.Less(RhythmRoomArea.Horizontal(position - head.position).magnitude, .001f);
+                Render(game.Map.EndBeat + 8);
+                Assert.AreEqual(SessionState.Finished, game.State);
+                Assert.IsEmpty(scores.Read("Gekkou", "freedom", ScoreHistory.Order.Time));
+                game.RecordingFrameSeconds = null;
+                room.Update(false, true, false, default);
+                Assert.IsTrue(room.InLobby);
+                yield return null;
+            }
+            Press(room, head, poster, "Master");
+            head.LookAt(poster);
+            Assert.IsTrue(room.Update(true, false, false, default));
+            Assert.IsFalse(game.AutoPlaying || game.AutomaticHits);
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator FollowFromThePosterThenReturnToTheSameLobby()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             yield return new EnterPlayMode();
@@ -134,23 +229,22 @@ namespace Freeman.Tests
             room.UpdateWithRays(false, false, false, Vector2.zero, default, ray);
             room.UpdateWithRays(false, false, false, Vector2.down, default, ray);
             room.UpdateWithRays(false, false, false, Vector2.down, default, ray);
-            room.UpdateWithRays(true, false, false, Vector2.zero, default, ray);
-            Assert.IsTrue(room.AutoPlayActive, "A stationary pointer cannot steal focus from the stick.");
-            Assert.That(room.OpenWorkshop(), Is.False);
-            Assert.That(guide.gameObject.activeSelf, Is.False);
-            var menu = entry.Find("Auto play selection");
-            void Step(Vector2 direction) { Tick(); Tick(stick: direction); }
-            Assert.That(menu.Find("Title").GetComponent<Text>().text, Is.EqualTo("月光"));
-            Step(Vector2.down); Tick(a:true); // Next song
-            var level = menu.Find("Difficulty").GetComponent<Text>();
-            Assert.That(level.text, Does.Contain("6"));
-            Step(Vector2.down); Tick(a:true); // Harder chart
-            Assert.That(level.text, Does.Contain("13"));
+            Assert.IsNull(home.Find("Auto Play"));
+            Assert.IsNull(entry.Find("Auto play selection"));
+            Assert.IsFalse(room.ModeShortcut(), "Y cannot bypass calibration from the main menu.");
+            Assert.AreEqual(home.Find("Workshop").GetComponent<Image>().color,
+                home.Find("Start icon").GetComponent<Image>().color, "Resting pointer did not steal stick focus.");
+            Tick(); Tick(stick:Vector2.up); Tick();
+            var poster = OpenPoster(game, room);
+            initial = head.position;
+            Press(room, head, poster, "Master");
+            Assert.IsFalse(room.OpenWorkshop());
+            Assert.IsFalse(guide.gameObject.activeSelf);
+            var menu = poster.Find("Auto Play");
             foreach (var label in menu.GetComponentsInChildren<Text>())
                 Assert.That(label.preferredWidth, Is.LessThanOrEqualTo(label.rectTransform.rect.width), label.name);
-            Step(Vector2.up); Step(Vector2.left); Tick(a:true); // Previous song
-            Step(Vector2.right); Step(Vector2.up); Tick();
-            Assert.That(Tick(a:true), Is.True);
+            head.LookAt(poster);
+            Assert.IsTrue(Tick(a:true));
             Assert.That(game.AutoPlaying, Is.True);
             Assert.That(game.RecordingAutoplay, Is.False);
             Assert.That(menu.gameObject.activeSelf, Is.False);
@@ -225,16 +319,13 @@ namespace Freeman.Tests
             Tick(b:true);
             Assert.That(game.AutoPlaying, Is.False);
             Assert.That(game.Map, Is.Null);
-            Assert.That(menu.gameObject.activeSelf, Is.True);
-            Tick(b:true); Tick();
-            Assert.That(guide.gameObject.activeSelf, Is.False);
+            Tick();
+            Assert.IsTrue(room.InLobby);
+            Assert.IsTrue(poster.gameObject.activeInHierarchy);
+            Assert.IsFalse(guide.gameObject.activeSelf);
+            Assert.IsTrue(room.ModeShortcut());
             Assert.IsTrue(home.gameObject.activeInHierarchy);
-            Assert.That(home.position, Is.EqualTo(originalPose.position));
             Assert.That(game.State, Is.EqualTo(SessionState.Ready));
-            Step(Vector2.up); Tick(a:true);
-            Assert.That(guide.gameObject.activeSelf, Is.True);
-            Tick(a:true);
-            Assert.That(head.Find("Room instructions/Heading").GetComponent<Text>().text, Does.Contain("1 / 3"));
             yield return new ExitPlayMode();
         }
     }

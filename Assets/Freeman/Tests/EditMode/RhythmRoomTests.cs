@@ -142,16 +142,11 @@ namespace Freeman.Tests
             PlayerPrefs.SetInt(UmiyuriTiming, 850);
             var game = CreateRoomGame();
             var room = (RhythmRoom)typeof(RhythmGame).GetField("room", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(game);
-            var entry = game.transform.Find("Freeman Room (Runtime)/Entry space");
             game.head.position = Vector3.up * 1.65f;
-            room.Update(false, false, false, default);
-            void Click(string path)
-            {
-                var hand = new MenuRay(new Ray(game.head.position, entry.Find(path).position - game.head.position), true);
-                room.UpdateWithRays(false, false, false, default, hand, default);
-            }
-            Click("Start menu/Auto Play");
-            Click("Auto play selection/Play");
+            var poster = AutoPlayTests.OpenPoster(game, room);
+            AutoPlayTests.Press(room, game.head, poster, "Master");
+            game.head.LookAt(poster);
+            room.Update(true, false, false, default);
             Assert.True(game.AutoPlaying);
             Assert.AreEqual("月光", game.Map.Title);
             Assert.AreEqual(.4f, game.Judge.Stride, .00001f);

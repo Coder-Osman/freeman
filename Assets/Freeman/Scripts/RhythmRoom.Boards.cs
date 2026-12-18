@@ -5,7 +5,7 @@ namespace Freeman
 {
     internal sealed partial class RhythmRoom
     {
-        enum BoardFocus { None, Poster, Settings, History }
+        enum BoardFocus { None, Poster, AutoPlay, Settings, History }
         BoardFocus focus;
         SettingsCard settingsBoard;
         HistoryCard rankBoard;
@@ -182,14 +182,21 @@ namespace Freeman
             var look = new Ray(game.head.position, game.head.forward);
             bool poster = Project(centeredSong.Poster, look, out _, out float nearest);
             var next = poster ? BoardFocus.Poster : BoardFocus.None;
-            if (now - openedAt < SlideTime) return next;
-            if (!poster) nearest = float.PositiveInfinity;
-            if (Project(settingsBoard.Rect, look, out _, out float d) && d < nearest)
+            if (now - openedAt >= SlideTime)
             {
-                next = BoardFocus.Settings;
-                nearest = d;
+                if (!poster) nearest = float.PositiveInfinity;
+                if (Project(settingsBoard.Rect, look, out _, out float d) && d < nearest)
+                {
+                    next = BoardFocus.Settings;
+                    nearest = d;
+                }
+                if (Project(rankBoard.Rect, look, out _, out d) && d < nearest) next = BoardFocus.History;
             }
-            if (Project(rankBoard.Rect, look, out _, out d) && d < nearest) next = BoardFocus.History;
+            var menu = centeredSong.AutoMenu;
+            var point = Vector2.positiveInfinity;
+            if ((next == BoardFocus.Poster || next == BoardFocus.None) &&
+                Project(menu.Rect, look, out var local, out _)) point = local;
+            if (menu.Look(point, now)) return BoardFocus.AutoPlay;
             return next;
         }
 
@@ -268,9 +275,14 @@ namespace Freeman
             focus = LookAtBoards(now);
             editing = focus == BoardFocus.Settings;
             focused = focus == BoardFocus.Poster ? centeredSong : null;
+            if (focus == BoardFocus.AutoPlay && confirm)
+            {
+                centeredSong.AutoMenu.Read(now);
+                notice = null;
+            }
             bool openTutorial = CheckWallCard(tutorialPoster.Rect, left, right, out bool overTutorial);
             tutorialPoster.Hover(overTutorial);
-            if (openTutorial)
+            if (openTutorial && focus != BoardFocus.AutoPlay)
             {
                 EnterTutorial();
                 return false;
@@ -305,7 +317,7 @@ namespace Freeman
             {
                 if (confirm)
                 {
-                    if (focused.Fits) return Start(focused);
+                    if (focused.Fits || focused.AutoMenu.Mode.Enabled) return Start(focused);
                     notice = pendingLayout ? "走出圆圈刷新站位，或缩短步长" :
                         $"需要 {focused.Footprint.width:0.0} × {focused.Footprint.height:0.0} 米，请缩短步长或伸手距离";
                 }

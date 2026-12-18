@@ -132,29 +132,28 @@ namespace Freeman
 
     internal sealed class StartMenu : FloatingMenu
     {
-        internal const int Start = 0, Auto = 1, Workshop = 2;
-        readonly Text[] labels = new Text[3];
-        readonly Image[] symbols = new Image[3], arrows = new Image[3];
+        internal const int Start = 0, Workshop = 1;
+        readonly Text[] labels = new Text[2];
+        readonly Image[] symbols = new Image[2], arrows = new Image[2];
         readonly Text trackingWarning;
 
         public StartMenu(RectTransform root, Font font, Material material) : base(root, font, material)
         {
-            var logo = Label("Title", "FREEMAN", -213, 221, 535, 100, Ink, true);
+            var logo = Label("Title", "FREEMAN", -213, 177, 535, 100, Ink, true);
             logo.fontStyle = FontStyle.BoldAndItalic;
             int[] bars = { 36, 73, 94, 56, 28 };
             for (int i = 0; i < bars.Length; i++)
-                Tile("Wave", -278 + i * 19, 221, 13, bars[i], Mint).rectTransform.localRotation = Quaternion.Euler(0, 0, -12);
+                Tile("Wave", -278 + i * 19, 177, 13, bars[i], Mint).rectTransform.localRotation = Quaternion.Euler(0, 0, -12);
 
             Add(Start, "Start", WorkshopIcon.Tap, "开始游戏");
-            Add(Auto, "Auto Play", WorkshopIcon.Play, "Auto Play");
             Add(Workshop, "Workshop", WorkshopIcon.Draw, "创意工坊");
-            trackingWarning = Label("Tracking", "地面追踪中断，仍可使用 Auto Play", -400, -265, 800, 25, Amber, true);
+            trackingWarning = Label("Tracking", "正在等待地面追踪", -400, -220, 800, 25, Amber, true);
             trackingWarning.enabled = false;
         }
 
         void Add(int index, string id, WorkshopIcon icon, string text)
         {
-            int y = 62 - index * 126;
+            int y = 22 - index * 132;
             Tile("Edge", 0, y, 754, 104, new Color(.19f,.26f,.32f));
             Button(id, 0, y, 750, 100);
             symbols[index] = Icon(id + " icon", icon, -308, y, 58, Mint);
@@ -169,7 +168,7 @@ namespace Freeman
             trackingWarning.enabled = !tracked;
         }
 
-        protected override int Navigate(Vector2Int step) => (focus + step.x - step.y + 3) % 3;
+        protected override int Navigate(Vector2Int step) => (focus + step.x - step.y + buttons.Count) % buttons.Count;
         protected override void Highlight()
         {
             for (int i = 0; i < buttons.Count; i++)

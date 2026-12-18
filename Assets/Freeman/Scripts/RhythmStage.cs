@@ -67,7 +67,7 @@ namespace Freeman
             walls = new PlayfieldWalls(Root);
             if (game.Map.Sphere?.Keys.Count > 1 || !game.Map.AudioEnd.HasValue)
                 movementGuide = new MovementGuide(Root, game.Map, game.Stride, game.reach, game.NoteApproachSeconds);
-            if (game.AutoPlaying)
+            if (game.AutoPlaying && game.AutomaticHits)
             {
                 autoPaths = new ChartHandPath[2];
                 autoHands = new Transform[2];
@@ -258,16 +258,20 @@ namespace Freeman
             PlacePlayfield(pose, game.AutoPlaying ? viewingPosition.y - 1.65f : game.transform.position.y, null);
         }
 
-        void RenderAutoPlay(double beat, bool active)
+        internal void FollowPlayer(double beat)
         {
             // Apply the inverse of the authored player pose to the whole stage. The
             // headset keeps its own tracked pose and can look around independently.
             var pose = game.Map.TrailAt(beat);
-            var rotation = game.FreeView ? initialRotation : Quaternion.Euler(0, viewingYaw - (float)pose.Heading, 0);
+            var rotation = game.AutomaticTurn ? Quaternion.Euler(0, viewingYaw - (float)pose.Heading, 0) : initialRotation;
             // Translation and heading are independent. Free view moves the chart under
             // the spectator at the initial yaw, leaving all turns to physical head tracking.
             var stagePosition = viewingPosition + Vector3.up * (noteHeightOffset - .05f) - rotation * pose.Position(game.Stride);
             Root.SetPositionAndRotation(stagePosition, rotation);
+        }
+
+        void RenderAutoHands(double beat, bool active)
+        {
             for (int i = 0; i < autoHands.Length; i++)
             {
                 bool visible = autoPaths[i].TryPosition(beat, 1, out var position);
@@ -330,7 +334,7 @@ namespace Freeman
             double seconds = songSeconds ?? game.SongSeconds;
             double beat = game.Map.SecondsToBeat(seconds);
             RenderSeconds = seconds;
-            if (game.AutoPlaying) RenderAutoPlay(beat, active);
+            if (autoHands != null) RenderAutoHands(beat, active);
             bool playing = game.State == SessionState.Playing && seconds >= 0;
             var lesson = demo != null ? RhythmTutorial.At(beat) : null;
             if (demo != null)
@@ -385,7 +389,7 @@ namespace Freeman
                     view.HoldCursor.enabled = holdCursor;
                     double sampleBeat = RhythmNoteVisuals.VisualSampleBeat(note,state,beat);
                     view.HoldCursor.transform.localPosition = game.Map.WorldPosition(note,sampleBeat,game.reach,game.Stride)-target;
-                    if (game.AutoPlaying && state == NoteState.Holding)
+                    if (autoHands != null && state == NoteState.Holding)
                         autoHands[note.RightHand ? 1 : 0].localPosition = target + view.HoldCursor.transform.localPosition;
                     // A nondirectional circle faces the viewer; no old flick arrow rotates here.
                     view.HoldCursor.transform.rotation = game.head.rotation;

@@ -3,110 +3,156 @@ using UnityEngine.UI;
 
 namespace Freeman
 {
-    internal sealed class AutoPlayMenu : FloatingMenu
+    internal struct AutoPlayOptions
     {
-        internal enum Action { Previous, Next, Easier, Harder, Follow, Free, Back, Play }
-        readonly RawImage cover;
-        readonly Text track, title, metadata, difficulty, play;
-        readonly Text[] captions = new Text[8];
-        readonly Image[] arrows = new Image[4];
-        readonly bool editor;
-        bool multiple, free;
+        internal enum Switch { Master, Turn, Hit }
+        public bool Enabled { get; private set; }
+        public bool Turn { get; private set; }
+        public bool Hit { get; private set; }
 
-        public AutoPlayMenu(RectTransform root, Font font, Material material, bool editor, bool free)
-            : base(root, font, material)
+        public AutoPlayOptions(bool turn, bool hit) : this() { Turn = turn; Hit = hit; }
+
+        public bool IsOn(Switch control) => control switch
         {
-            this.editor = editor;
-            this.free = free;
-            Tile("Surface", 0, 0, 976, 640, Dark);
-            Icon("Mode", WorkshopIcon.Play, -412, 256, 42, Mint);
-            Label("Heading", "Auto Play", -372, 256, 300, 40, Mint).fontStyle = FontStyle.Bold;
-            track = Label("Track", "", 112, 256, 320, 24, Muted);
-            track.alignment = TextAnchor.MiddleRight;
-            cover = new GameObject("Cover", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
-            cover.rectTransform.SetParent(root, false);
-            cover.rectTransform.anchoredPosition = new Vector2(-271, 38);
-            cover.rectTransform.sizeDelta = new Vector2(322, 322);
-            cover.raycastTarget = false;
-            title = Label("Title", "", 16, 158, 318, 42, Ink, true);
-            title.resizeTextForBestFit = true;
-            title.resizeTextMaxSize = 42;
-            title.resizeTextMinSize = 24;
-            metadata = Label("Details", "", -72, 98, 498, 24, Muted, true);
-            difficulty = Label("Difficulty", "", 16, 28, 318, 28, Ink, true);
-            for (int i = 0; i < 4; i++)
+            Switch.Master => Enabled,
+            Switch.Turn => Turn,
+            Switch.Hit => Hit,
+            _ => false
+        };
+
+        public void Set(Switch control, bool on)
+        {
+            switch (control)
             {
-                bool prev = i % 2 == 0;
-                int x = prev ? -42 : 392, y = i < 2 ? 158 : 28;
-                Button(((Action)i).ToString(), x, y, 80, 76);
-                arrows[i] = Icon("Direction", prev ? WorkshopIcon.Previous : WorkshopIcon.Next, x, y, 42, Ink);
+                case Switch.Master: Enabled = on; break;
+                case Switch.Turn: Turn = on; break;
+                case Switch.Hit: Hit = on; break;
             }
-            Choice(Action.Follow, "跟随视角", 43, -83, 250);
-            Choice(Action.Free, "自由视角", 307, -83, 250);
-            Label("Motion notice", "原地观看", -440, -163, 880, 24, Amber, true);
-            Choice(Action.Back, editor ? "F5   返回" : "B   返回", -306, -245, 250);
-            play = Choice(Action.Play, "", 138, -245, 588);
-            focus = (int)Action.Play;
+        }
+    }
+
+    internal sealed class AutoPlayMenu : RoomCard
+    {
+        readonly Image[] rows = new Image[3], tracks = new Image[3], knobs = new Image[3];
+        readonly Text[] labels = new Text[3];
+        readonly CanvasGroup options;
+        readonly RectTransform drawer;
+        bool expanded;
+        double opened;
+        AutoPlayOptions.Switch? hover;
+        AutoPlayOptions.Switch? Selection => hover;
+        AutoPlayOptions mode = new AutoPlayOptions(true, true);
+        internal AutoPlayOptions Mode => mode;
+        internal RectTransform Rect => root;
+
+        static RectTransform Group(string name, Transform parent, float width, float height)
+        {
+            var rect = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
+            rect.SetParent(parent, false);
+            rect.sizeDelta = new Vector2(width, height);
+            return rect;
         }
 
-        Text Choice(Action action, string text, int x, int y, int width)
+        internal AutoPlayMenu(RectTransform poster, Font font)
+            : base(Group("Auto Play", poster, 1040, 740), font)
         {
-            Button(action.ToString(), x, y, width, 82);
-            return captions[(int)action] = Label(action + " label", text, x - width / 2, y, width, 30, Ink, true);
+            drawer = Group("Options", root, 232, 144);
+            options = drawer.gameObject.AddComponent<CanvasGroup>();
+            var background = Tile("Panel", 0, 0, 232, 144, Dark);
+            background.rectTransform.SetParent(drawer, false);
+            Add(0, "Master", "Auto Play", root, 145, -327, 192, 52);
+            Add(1, "Turn", "自动转向", drawer, 0, 33, 212, 60);
+            Add(2, "Hit", "自动打击", drawer, 0, -33, 212, 60);
+            Draw();
+            Hide();
         }
 
-        public void Select(int index, int count, Texture2D image, Beatmap map, string level, bool multiple)
+        void Add(int i, string name, string title, RectTransform parent, int x, int y, int w, int h)
         {
-            this.multiple = multiple;
-            cover.texture = image;
-            float aspect = (float)image.width / image.height;
-            cover.uvRect = aspect >= 1 ? new Rect(.5f - .5f / aspect, 0, 1 / aspect, 1)
-                : new Rect(0, .5f - aspect * .5f, 1, aspect);
-            track.text = $"曲目    {index + 1:00}    /    {count:00}";
-            title.text = map.Title;
-            metadata.text = $"{map.Bpm:0.##} BPM     ·     {map.Notes.Length} 个音符";
-            difficulty.text = level == "DEBUG" ? "调试谱面" : $"难度   {level}";
-            for (int i = 2; i < 4; i++) buttons[i].enabled = arrows[i].enabled = multiple;
-            Highlight();
+            var row = rows[i] = Tile(name, x, y, w, h, Dark);
+            row.rectTransform.SetParent(parent, false);
+            var text = labels[i] = Label("Label", title, -w / 2 + 13, 0, w - 80, 22, Ink);
+            text.rectTransform.SetParent(row.rectTransform, false);
+            text.fontStyle = FontStyle.Bold;
+            text.resizeTextForBestFit = true;
+            text.resizeTextMinSize = 18;
+            text.resizeTextMaxSize = 22;
+            tracks[i] = Tile("Switch", w / 2 - 37, 0, 48, 26, Mint);
+            tracks[i].rectTransform.SetParent(row.rectTransform, false);
+            knobs[i] = Disc("Knob", 0, 0, 20, Ink);
+            knobs[i].rectTransform.SetParent(tracks[i].rectTransform, false);
         }
 
-        public void ShowSelection(AudioDataLoadState state)
+        void Draw()
         {
-            Show();
-            play.text = state switch
+            Paint(0, mode.Enabled);
+            Paint(1, mode.Turn);
+            Paint(2, mode.Hit);
+        }
+
+        void Paint(int i, bool on)
+        {
+            bool selected = Selection == (AutoPlayOptions.Switch)i;
+            rows[i].color = selected ? Mint : new Color(.10f, .15f, .21f);
+            labels[i].color = selected ? Dark : on ? Mint : Ink;
+            tracks[i].color = on ? selected ? new Color(.025f, .39f, .33f) : Mint : new Color(.32f, .39f, .48f);
+            knobs[i].color = on && !selected ? Dark : Ink;
+            knobs[i].rectTransform.anchoredPosition = new Vector2(on ? 11 : -11, 0);
+        }
+
+        internal void Hide()
+        {
+            expanded = false;
+            if (Selection.HasValue)
             {
-                AudioDataLoadState.Loaded => editor ? "回车   开始演奏" : "A   开始演奏",
-                AudioDataLoadState.Failed => "音频加载失败",
-                _ => "正在加载音频"
-            };
-        }
-
-        public void SetView(bool free)
-        {
-            this.free = free;
-            Highlight();
-        }
-
-        protected override int Navigate(Vector2Int step)
-        {
-            if (step.x != 0) return focus ^ 1;
-            int row = (focus / 2 - step.y + 4) % 4;
-            if (!multiple && row == 1) row -= step.y;
-            return row * 2 + focus % 2;
-        }
-
-        protected override void Highlight()
-        {
-            int view = (int)(free ? Action.Free : Action.Follow);
-            for (int i = 0; i < buttons.Count; i++)
-            {
-                buttons[i].color = i == focus ? Mint : i == view ? new Color(.09f,.27f,.27f) : Surface;
-                var color = i == focus ? Dark : i == view ? Mint : Ink;
-                if (i < 4) arrows[i].color = color;
-                else captions[i].color = color;
+                hover = null;
+                Draw();
             }
-            captions[4].text = free ? "跟随视角" : "●  跟随视角";
-            captions[5].text = free ? "●  自由视角" : "自由视角";
+            drawer.gameObject.SetActive(false);
+            root.gameObject.SetActive(false);
+        }
+
+        // Keep the gap between the poster and both rows traversable.
+        // No part of that gap is a start button or a third option.
+        internal bool Look(Vector2 point, double now)
+        {
+            var button = rows[0].rectTransform;
+            bool master = button.rect.Contains(point - button.anchoredPosition);
+            float top = Mathf.Lerp(-294, -144, Mathf.InverseLerp(132, 263, point.x));
+            bool crossing = expanded && point.x >= 50 && point.x <= 510 && point.y >= -365 && point.y <= top;
+            if (master && mode.Enabled && !expanded) { expanded = true; opened = now; }
+            if (!mode.Enabled || (!master && !crossing)) expanded = false;
+            drawer.gameObject.SetActive(expanded);
+            var before = Selection;
+            hover = master ? AutoPlayOptions.Switch.Master : null;
+            if (expanded)
+            {
+                float progress = Mathf.SmoothStep(0, 1, Mathf.Clamp01((float)(now - opened) / .14f));
+                options.alpha = .6f + .4f * progress;
+                drawer.anchoredPosition = new Vector2(370 + 14 * progress, -254);
+                var local = point - drawer.anchoredPosition;
+                for (int i = 1; i < rows.Length; i++)
+                    if (rows[i].rectTransform.rect.Contains(local - rows[i].rectTransform.anchoredPosition))
+                        hover = (AutoPlayOptions.Switch)i;
+            }
+            if (before != Selection) Draw();
+            return master || crossing;
+        }
+
+        internal void Read(double now)
+        {
+            if (hover is AutoPlayOptions.Switch control)
+            {
+                Set(control, !mode.IsOn(control), now);
+                Draw();
+            }
+        }
+
+        void Set(AutoPlayOptions.Switch control, bool on, double now)
+        {
+            mode.Set(control, on);
+            if (control == AutoPlayOptions.Switch.Master)
+                Look(rows[0].rectTransform.anchoredPosition, now);
         }
     }
 }
