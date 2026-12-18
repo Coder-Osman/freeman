@@ -11,7 +11,8 @@ namespace Freeman
 {
     internal sealed partial class RhythmRoom : IDisposable
     {
-        const int DefaultStep = 14, MinStep = 0, MinReach = 8, MaxStep = 24;
+        // Step and reach are stored as independent 5 cm increments.
+        const int DefaultStep = 8, DefaultReach = 14, MinStep = 0, MinReach = 8, MaxStep = 24;
         const int DefaultNoteRadiusMillimetres = 65, MinNoteRadiusMillimetres = 30, MaxNoteRadiusMillimetres = 130;
         const int NoteRadiusIncrementMillimetres = 5;
         const string StepPreference = "Freeman.Room.StepCentimetres";
@@ -196,7 +197,7 @@ namespace Freeman
         // Session-only. Tracking-space coordinates must never survive a recenter.
         RhythmRoomArea? confirmedArea;
         int corners, stepValue = Mathf.Clamp(PlayerPrefs.GetInt(StepPreference, DefaultStep), MinStep, MaxStep);
-        int reachStep = Mathf.Clamp(PlayerPrefs.GetInt(ReachPreference, DefaultStep), MinReach, MaxStep), row;
+        int reachStep = Mathf.Clamp(PlayerPrefs.GetInt(ReachPreference, DefaultReach), MinReach, MaxStep), row;
         int noteRadiusMillimetres = Mathf.Clamp(PlayerPrefs.GetInt(NoteRadiusPreference, DefaultNoteRadiusMillimetres),
             MinNoteRadiusMillimetres, MaxNoteRadiusMillimetres);
         int flickThicknessCentimetres = Mathf.Clamp(PlayerPrefs.GetInt(FlickThicknessPreference, DefaultFlickThicknessCentimetres),
