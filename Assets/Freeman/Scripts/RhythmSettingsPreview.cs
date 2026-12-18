@@ -97,7 +97,8 @@ namespace Freeman
             shadow.effectColor = new Color(.01f, .025f, .05f, .9f);
             shadow.effectDistance = new Vector2(2, -2);
             feedback.gameObject.SetActive(false);
-            double longest = authoredSeconds / RhythmRoom.MinimumScrollSpeed + authoredSeconds * RhythmNoteVisuals.ExitFraction;
+            double longest = Math.Max(authoredSeconds, RhythmRoom.MaxApproachMs / 1000d)
+                + authoredSeconds * RhythmNoteVisuals.ExitFraction;
             taps = new PreviewTap[Corners * Math.Max(1, (int)Math.Ceiling(longest / (Corners * interval)))];
             for (int slot = 0; slot < taps.Length; slot++)
             {
@@ -138,11 +139,11 @@ namespace Freeman
             return line;
         }
 
-        public void Configure(float reach, float radius, float height, double speed)
+        public void Configure(float reach, float radius, float height, double approachSeconds)
         {
             noteRadius = radius;
             prediction = RhythmRoom.TapPredictionSeconds(game.tapPredictionSeconds);
-            lead = authoredSeconds / speed;
+            lead = approachSeconds;
             sphere.localPosition = Vector3.up * height;
             sphere.localScale = Vector3.one * reach;
             stance.localPosition = Vector3.up * floorY;

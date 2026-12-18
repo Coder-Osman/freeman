@@ -234,13 +234,13 @@ namespace Freeman
             ScheduleSong();
         }
 
-        void LoadChart(Beatmap map, AudioClip clip)
+        void LoadChart(Beatmap map, AudioClip clip, double? approachSeconds = null)
         {
             if (map.AudioEnd is double cutEnd ? cutEnd > clip.length : map.BeatToSeconds(map.EndBeat) >= clip.length)
                 throw new InvalidOperationException("The chart extends beyond the audio clip.");
             if (!UsesRoom) DisplayTitle = map.Title;
             Map = map; music = clip; audioSource.clip = clip;
-            NoteApproachSeconds = map.ApproachSeconds / (TutorialPlaying ? 1 : RhythmRoom.ScrollSpeed);
+            NoteApproachSeconds = approachSeconds ?? map.ApproachSeconds;
             if (clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
             stage = new RhythmStage(this);
             var shards = stage.IceParticles;
@@ -253,7 +253,7 @@ namespace Freeman
         }
 
         internal bool StartRoomChart(Beatmap map, AudioClip clip, string title, float stepMetres, float armLength,
-            RhythmRoomArea area, Vector2 anchor, float eyeHeight, bool tutorial = false)
+            RhythmRoomArea area, Vector2 anchor, float eyeHeight, double? approachSeconds = null, bool tutorial = false)
         {
             if (clip.loadState != AudioDataLoadState.Loaded)
             {
@@ -262,20 +262,21 @@ namespace Freeman
             }
             stride = stepMetres; reach = armLength; DisplayTitle = title;
             TutorialPlaying = tutorial;
-            LoadChart(map, clip);
+            LoadChart(map, clip, tutorial ? null : approachSeconds);
             stage.Place(area.PlayfieldPose(map, anchor, stride, eyeHeight), area);
             ScheduleSong();
             return true;
         }
 
-        internal void StartAutoPlay(Beatmap map, AudioClip clip, string title, float stepMetres, float armLength, bool freeView = false)
+        internal void StartAutoPlay(Beatmap map, AudioClip clip, string title, float stepMetres, float armLength,
+            bool freeView = false, double? approachSeconds = null)
         {
             AutoPlaying = true;
             FreeView = freeView;
             stride = stepMetres;
             reach = armLength;
             DisplayTitle = title;
-            LoadChart(map, clip);
+            LoadChart(map, clip, approachSeconds);
             ScheduleSong();
         }
 

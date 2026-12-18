@@ -346,6 +346,12 @@ namespace Freeman.Tests
                         Assert.That(RhythmRoom.NoteRadius, Is.EqualTo(before + .005f).Within(1e-5));
                         Aim(settings.Find("Decrease 2"), false, true);
                         Assert.That(RhythmRoom.NoteRadius, Is.EqualTo(before).Within(1e-5));
+                        var lead = settings.Find("Value 3").GetComponent<Text>();
+                        Assert.AreEqual("提前 556 毫秒", lead.text);
+                        Aim(settings.Find("Decrease 3"), false, true);
+                        Assert.AreEqual("提前 546 毫秒", lead.text);
+                        Aim(settings.Find("Increase 3"), true, true);
+                        Assert.AreEqual("提前 556 毫秒", lead.text);
                         head.LookAt(history);
                         Tick(true);
                         Assert.That(history.Find("Edge").GetComponent<Image>().color.g, Is.GreaterThan(.9f));

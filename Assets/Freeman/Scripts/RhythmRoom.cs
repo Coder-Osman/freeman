@@ -27,13 +27,14 @@ namespace Freeman
         const string RealityBackgroundPreference = "Freeman.Room.RealityBackground";
         const string RealityWeightPreference = "Freeman.Room.RealityWeightPercent";
         const int WeightStep = 5;
-        const string ScrollSpeedPreference = "Freeman.Room.ScrollSpeedTenths";
+        internal const string ApproachPreferencePrefix = "Freeman.Room.ApproachMilliseconds.";
+        internal const int MinApproachMs = 100, MaxApproachMs = 2000;
+        const int ApproachIncrementMs = 10;
         const string PredictionPreference = "Freeman.Room.TapPredictionCentiseconds";
         const string FlickThicknessPreference = "Freeman.Room.FlickThicknessCentimetres";
         const string HoldJudgementPreference = "Freeman.Room.HoldThicknessCentimetres";
         const string FlickAnglePreference = "Freeman.Room.FlickDirectionToleranceDegrees";
-        const int MinScrollSpeed = 5, MaxScrollSpeed = 30, MaxPredictionCentiseconds = 50;
-        internal const double MinimumScrollSpeed = MinScrollSpeed / 10d;
+        const int MaxPredictionCentiseconds = 50;
         const int DefaultFlickThicknessCentimetres = (int)(RhythmJudge.DefaultFlickHitRadius * 100f);
         const int MinFlickThicknessCentimetres = 5, MaxFlickThicknessCentimetres = 50;
         const int DefaultHoldJudgementCentimetres = (int)(RhythmJudge.DefaultHoldJudgementRadius * 100f);
@@ -113,11 +114,18 @@ namespace Freeman
             public int Selected;
             public bool Fits;
             public Chart Current => Charts[Selected];
+            // The song ID is stable across translated titles and difficulty changes.
+            public readonly string ApproachKey;
+            public int ApproachMs(Chart chart) => PlayerPrefs.HasKey(ApproachKey)
+                ? Mathf.Clamp(PlayerPrefs.GetInt(ApproachKey), MinApproachMs, MaxApproachMs)
+                : (int)Math.Round(chart.Map.ApproachSeconds * 1000);
+            public double ApproachSeconds(Chart chart) => ApproachMs(chart) / 1000d;
             public Quaternion Facing => Quaternion.Euler(0, (float)Charts[0].Map.TrailAt(Charts[0].Map.StartBeat).Heading, 0);
 
             public Song(string id, string key, params (string file, string level)[] charts)
             {
                 Id = id;
+                ApproachKey = ApproachPreferencePrefix + id;
                 Key = key;
                 string path = $"FreemanSongs/{id}/";
                 var metadata = Load<TextAsset>(path + "index");
@@ -637,7 +645,7 @@ namespace Freeman
                     autoMenu.Hide();
                     entry.gameObject.SetActive(false);
                     game.StartAutoPlay(chart.Map, song.Music, chart.Map.Title,
-                        Metres(stepValue == 0 ? DefaultStep : stepValue), Metres(reachStep), freeView);
+                        Metres(stepValue == 0 ? DefaultStep : stepValue), Metres(reachStep), freeView, song.ApproachSeconds(chart));
                     return true;
             }
             return false;
@@ -737,7 +745,7 @@ namespace Freeman
 
         void ConfigurePreview()
         {
-            preview.Configure(Metres(reachStep), NoteRadius, NoteHeightOffset, ScrollSpeed);
+            preview.Configure(Metres(reachStep), NoteRadius, NoteHeightOffset, settingsSong.ApproachSeconds(settingsSong.Current));
             settingsSong.Beacon.CenterShaftAt(preview.Root.position.y + NoteHeightOffset);
         }
 
@@ -772,18 +780,14 @@ namespace Freeman
         internal static float FlickDirectionToleranceDegrees => Mathf.Clamp(PlayerPrefs.GetInt(FlickAnglePreference, DefaultFlickAngleDegrees),
             MinFlickAngleDegrees, MaxFlickAngleDegrees);
 
-        static int ScrollSpeedTenths => Mathf.Clamp(PlayerPrefs.GetInt(ScrollSpeedPreference, 10), MinScrollSpeed, MaxScrollSpeed);
-
-        internal static double ScrollSpeed => ScrollSpeedTenths / 10d;
-
         internal static float TapPredictionSeconds(float sceneDefault) => PlayerPrefs.HasKey(PredictionPreference)
             ? Mathf.Clamp(PlayerPrefs.GetInt(PredictionPreference), 0, MaxPredictionCentiseconds) / 100f : sceneDefault;
 
         string SpeedSettingText()
         {
-            double speed = ScrollSpeed;
-            double lead = settingsSong.Current.Map.ApproachSeconds / speed;
-            return $"渐显 {lead:0.00} 秒    通道 {MovementCorridor.LeadSeconds(lead):0.00} 秒";
+            var chart = settingsSong.Current;
+            double lead = settingsSong.ApproachSeconds(chart);
+            return $"原谱 {chart.Map.ApproachSeconds * 1000:0} 毫秒    通道 {MovementCorridor.LeadSeconds(lead):0.00#} 秒";
         }
 
         (string Label, string Value) SettingText(Setting setting) => setting switch
@@ -791,7 +795,7 @@ namespace Freeman
             Setting.Step => ("步长", $"{Metres(stepValue):0.00} 米/格"),
             Setting.Reach => ("伸手距离", $"{Metres(reachStep):0.00} 米"),
             Setting.Radius => ("音符半径", $"{noteRadiusMillimetres / 10f:0.0} 厘米"),
-            Setting.Speed => ("流速", $"{ScrollSpeed:0.0} 倍"),
+            Setting.Speed => ("流速", $"提前 {settingsSong.ApproachMs(settingsSong.Current)} 毫秒"),
             Setting.Vibration => ("振动强度", $"{Mathf.RoundToInt(game.hitFeedbackSettings.masterStrength * 100)}%"),
             Setting.Height => ("音符高度", $"{NoteHeightOffsetCentimetres:+0;-0;0} 厘米"),
             Setting.Ray => ("点击预测射线", game.showTapPredictionRay ? "开启" : "关闭"),
@@ -833,6 +837,7 @@ namespace Freeman
             if (direction.y != 0)
             {
                 row = Mathf.Clamp(row - direction.y, 0, Rows.Length - 1);
+                if (globalSettings && Rows[row] == Setting.Speed) row -= direction.y;
                 return;
             }
             int delta = direction.x;
@@ -850,8 +855,9 @@ namespace Freeman
                     noteRadiusMillimetres = ChangePreference(NoteRadiusPreference, noteRadiusMillimetres,
                         delta * NoteRadiusIncrementMillimetres, MinNoteRadiusMillimetres, MaxNoteRadiusMillimetres);
                     break;
-                case Setting.Speed:
-                    ChangePreference(ScrollSpeedPreference, ScrollSpeedTenths, delta, MinScrollSpeed, MaxScrollSpeed);
+                case Setting.Speed when settingsSong != null:
+                    ChangePreference(settingsSong.ApproachKey, settingsSong.ApproachMs(settingsSong.Current),
+                        delta * ApproachIncrementMs, MinApproachMs, MaxApproachMs);
                     break;
                 case Setting.Height:
                     ChangePreference(NoteHeightPreference, NoteHeightOffsetCentimetres, delta * NoteHeightIncrement,
@@ -1160,7 +1166,8 @@ namespace Freeman
         {
             StopPreview();
             var chart = song.Current;
-            if (!game.StartRoomChart(chart.Map, song.Music, $"{song.Title}  /  {chart.Level}", Metres(stepValue), Metres(reachStep), area, song.Anchor, eyeHeight))
+            if (!game.StartRoomChart(chart.Map, song.Music, $"{song.Title}  /  {chart.Level}", Metres(stepValue), Metres(reachStep),
+                area, song.Anchor, eyeHeight, song.ApproachSeconds(chart)))
             {
                 notice = "正在加载音频    A 重试";
                 song.Actions.text = notice;
