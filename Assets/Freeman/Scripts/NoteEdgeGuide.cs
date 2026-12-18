@@ -9,7 +9,7 @@ namespace Freeman
     internal sealed class NoteEdgeGuide
     {
         internal const string AnglePreference = "Freeman.Room.ViewHalfAngleDegrees";
-        internal const float AnchorFraction = 1f / 20, TriangleOpacity = .6f;
+        internal const float AnchorFraction = 1f / 20, TriangleOpacity = 1f;
         internal const float CircumdiameterDegrees = 5, TriangleInsetDegrees = 4;
         internal const double FadeStart = 1.7, FadeComplete = 1.5;
         internal const int StepDegrees = 5, SafetyMargin = 10, MaxDegrees = 90;
@@ -98,7 +98,7 @@ namespace Freeman
         readonly Camera camera;
         readonly Material material;
         readonly int halfAngle;
-        readonly Mesh quads;
+        readonly Mesh markers;
         readonly MeshRenderer overlay;
         readonly NoteEdgeLog log = new NoteEdgeLog();
         int drawFrame = -1;
@@ -116,28 +116,14 @@ namespace Freeman
             material.SetFloat("_AnchorFraction", AnchorFraction);
             material.SetFloat("_RadiusTan", radius);
             material.SetFloat("_InsetTan", Mathf.Tan(TriangleInsetDegrees * Mathf.Deg2Rad));
-            // Ink green (#0B4F3A). Premultiply once in the active working space.
-            Color ink = new Color32(11, 79, 58, 255);
-            if (QualitySettings.activeColorSpace == ColorSpace.Linear) ink = ink.linear;
-            material.SetVector("_TriangleInk", new Vector4(ink.r, ink.g, ink.b, 1) * TriangleOpacity);
-            // X selects the side. Z runs from the inner to the outer edge in the shader.
-            quads = new Mesh
-            {
-                name = "Offscreen note markers",
-                vertices = new[]
-                {
-                    new Vector3(-1,-1,1), new Vector3(-.5f,-1,0), new Vector3(-1,1,1), new Vector3(-.5f,1,0),
-                    new Vector3(1,-1,1), new Vector3(.5f,-1,0), new Vector3(1,1,1), new Vector3(.5f,1,0)
-                },
-                triangles = new[] { 0,1,2, 2,1,3, 4,5,6, 6,5,7 }
-            };
-            quads.UploadMeshData(true);
+            material.SetFloat("_Opacity", TriangleOpacity);
+            markers = IceGuideGeometry.Create();
 
             // Transparent sorting order precedes the material queue. Draw above
             // the ice rails, note heads and Hold cursor (orders 1, 2 and 3).
-            var surface = new GameObject(quads.name);
+            var surface = new GameObject(markers.name);
             surface.transform.SetParent(camera.transform, false);
-            surface.AddComponent<MeshFilter>().sharedMesh = quads;
+            surface.AddComponent<MeshFilter>().sharedMesh = markers;
             overlay = surface.AddComponent<MeshRenderer>();
             overlay.enabled = false;
             overlay.sharedMaterial = material;
@@ -209,7 +195,7 @@ namespace Freeman
                 Object.Destroy(overlay.gameObject);
             }
             Object.Destroy(material);
-            Object.Destroy(quads);
+            Object.Destroy(markers);
         }
     }
 }
