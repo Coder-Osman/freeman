@@ -101,7 +101,7 @@ namespace Freeman
             activeSegment = MakeLine("Workshop selected segment", .029f);
             activeSegment.positionCount = 2;
             activeSegment.enabled = false;
-            placementCursor = RhythmNoteVisuals.Shape("Workshop right placement cursor", scene, game.neutralMaterial, false, .004f, .027f);
+            placementCursor = RhythmNoteVisuals.Shape("Workshop right placement cursor", scene, guideMaterial, false, .004f, .027f);
             RhythmNoteVisuals.SetOpacity(placementCursor, WorkshopIcons.Blue, .9f, tint);
             placementCursor.enabled = false;
             panel = new WorkshopPanel(game.head, game.neutralMaterial, Resources.Load<Font>("FreemanUI/NotoSansSC-Regular"), game.transform);
@@ -1220,8 +1220,8 @@ namespace Freeman
             {
                 markers.Add(new Marker
                 {
-                    ring = RhythmNoteVisuals.Shape("Workshop tap", scene, game.neutralMaterial, false, .006f),
-                    arrow = RhythmNoteVisuals.Shape("Workshop flick", scene, game.neutralMaterial, true, .006f),
+                    ring = RhythmNoteVisuals.Shape("Workshop tap", scene, guideMaterial, false, .006f),
+                    arrow = RhythmNoteVisuals.Shape("Workshop flick", scene, guideMaterial, true, .006f),
                     path = MakeLine("Workshop hold", .018f),
                     direction = MakeLine("Workshop orientation", .008f)
                 });
@@ -1234,7 +1234,7 @@ namespace Freeman
             var item = new GameObject(name, typeof(LineRenderer));
             item.transform.SetParent(scene, false);
             var line = item.GetComponent<LineRenderer>();
-            line.sharedMaterial = game.neutralMaterial;
+            line.sharedMaterial = guideMaterial;
             line.useWorldSpace = false;
             line.widthMultiplier = width;
             return line;
@@ -1255,7 +1255,8 @@ namespace Freeman
                         flash = Mathf.Clamp01(1 - (float)((now - crossed) / FlashDuration));
                         if (flash <= 0) scrubHits.Remove(note);
                     }
-                    if (flash > 0 || note == selected || note.time <= time + .65 && note.End >= time - .65)
+                    double window = !playing && GridOn ? Math.Min(.65, 60 / project.bpm) : .65;
+                    if (flash > 0 || note == selected || note.time <= time + window && note.End >= time - window)
                     {
                         // During a take, refresh only visible geometry. Save resolves the full chart once.
                         if (follow != null) Track.Resolve(note, project.ParentOf(note));
@@ -1286,7 +1287,7 @@ namespace Freeman
                 if (time < hold.time || time > hold.End) continue;
                 if (count == holdCursors.Count)
                 {
-                    var ring = RhythmNoteVisuals.Shape("Workshop position at time", scene, game.neutralMaterial, false, .008f, .045f);
+                    var ring = RhythmNoteVisuals.Shape("Workshop position at time", scene, guideMaterial, false, .008f, .045f);
                     RhythmNoteVisuals.SetOpacity(ring, Color.white, 1, tint);
                     holdCursors.Add(ring);
                 }
@@ -1341,11 +1342,14 @@ namespace Freeman
             var color = note.kind == NoteKind.Hold ? WorkshopIcons.Mint : flick ? WorkshopIcons.Coral : WorkshopIcons.Blue;
             glyph.transform.localScale = Vector3.one * (1 + .25f * flash);
             glyph.widthMultiplier = (note == selected ? .009f : .006f) + .009f * flash;
-            RhythmNoteVisuals.SetOpacity(glyph, Color.Lerp(color, Color.white, flash), 1, tint);
+            float opacity = !playing && note != selected && note != pendingHold &&
+                (time + MinimumGap < note.time || time - MinimumGap > note.End) ? .28f : 1;
+            opacity = Mathf.Max(flash, opacity);
+            RhythmNoteVisuals.SetOpacity(glyph, Color.Lerp(color, Color.white, flash), opacity, tint);
             marker.path.enabled = note.path.Count > 0;
             if (marker.path.enabled)
             {
-                RhythmNoteVisuals.SetOpacity(marker.path, color, 1, tint);
+                RhythmNoteVisuals.SetOpacity(marker.path, color, opacity, tint);
                 var curve = note.Curve;
                 marker.path.positionCount = curve.Count + 1;
                 marker.path.SetPosition(0, position);
@@ -1354,7 +1358,7 @@ namespace Freeman
             marker.direction.enabled = flick;
             if (marker.direction.enabled)
             {
-                RhythmNoteVisuals.SetOpacity(marker.direction, note == selected ? Color.white : color, 1, tint);
+                RhythmNoteVisuals.SetOpacity(marker.direction, note == selected ? Color.white : color, opacity, tint);
                 marker.direction.positionCount = 2;
                 marker.direction.SetPosition(0, position);
                 marker.direction.SetPosition(1, position + note.strike * .19f);

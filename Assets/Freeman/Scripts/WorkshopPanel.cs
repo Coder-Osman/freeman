@@ -193,7 +193,7 @@ namespace Freeman
         {
             ClearPointer();
             var yaw = Quaternion.Euler(0, head.eulerAngles.y, 0);
-            var offset = yaw * new Vector3(-.42f, -.175f, 1.38f);
+            var offset = yaw * new Vector3(-.76f, -.175f, 1.24f);
             root.position = head.position + offset;
             FaceViewer();
         }
@@ -529,6 +529,10 @@ namespace Freeman
 
         public void Input(Ray aim, WorkshopHandInput left, float push, Action<float> scrub, Action<float> pan)
         {
+            // A walk can bring the controller origin behind the panel. Recover
+            // only at close range, never while the author is dragging it.
+            if (hasMusic && !Dragging && !deletion.gameObject.activeSelf &&
+                (head.position - root.position).sqrMagnitude < .65f * .65f) Recenter();
             // Rotate before hit testing, including frames with no tracked controller.
             FaceViewer();
             if (!left.Tracked) { ClearPointer(); return; }
