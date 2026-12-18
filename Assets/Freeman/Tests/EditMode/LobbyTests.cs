@@ -459,6 +459,9 @@ namespace Freeman.Tests
                     var menu = root.Find("Entry space/Start menu");
                     Assert.That(menu.gameObject.activeInHierarchy, Is.True, "No blank frame when leaving");
                     Assert.That(menu.Find("Start label").GetComponent<Text>().text, Is.EqualTo("选择章节"));
+                    Assert.That(menu.Find("Start caption").GetComponent<Text>().text, Is.EqualTo("C H A P T E R S"));
+                    Assert.IsFalse(menu.Find("Title").GetComponent<MeshRenderer>().enabled,
+                        "The title must replay from its empty first frame when leaving the lobby.");
                     Assert.That(root.GetComponent<AudioSource>().clip, Is.Null);
                     yield return null;
                 }
