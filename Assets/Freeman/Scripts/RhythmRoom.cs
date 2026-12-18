@@ -681,7 +681,7 @@ namespace Freeman
         internal bool UpdateWorkshop(WorkshopHandInput left, WorkshopHandInput right, bool playPause, bool togglePanel,
             Vector2 stick, bool replay, bool back, bool recallPanel = false, bool followHeld = false)
         {
-            bool tracked = ReadTracking(out _);
+            bool tracked = ReadTracking(out float floor);
             if (originChanged)
             {
                 CloseWorkshop();
@@ -710,6 +710,9 @@ namespace Freeman
             if (workshop.ExitRequested)
             {
                 CloseWorkshop();
+                // The editor allows walking arbitrarily far from the original menu.
+                if (tracked) AnchorEntry(floor);
+                else anchored = false;
                 ReturnHome();
             }
             return false;

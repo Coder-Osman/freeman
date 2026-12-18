@@ -118,6 +118,7 @@ namespace Freeman
             panel.AddWelcome(Import, () => OpenProject(1), Exit, homeHint);
             panel.AddHeader(Icon.Import, "导入新音乐", 0, Import);
             panel.AddHeader(Icon.Test, "试玩当前谱面", 1, Test);
+            panel.AddHeader(Icon.Home, homeHint, 2, Exit);
             panel.AddTransport(Icon.Back, "后退 0.01 秒", -401, () => Seek(time - Frame));
             panel.AddTransport(Icon.Play, "试听", -312, TogglePlay, () => playing);
             panel.AddTransport(Icon.Forward, "前进 0.01 秒", -223, () => Seek(time + Frame));
@@ -152,7 +153,6 @@ namespace Freeman
             panel.AddTool(Icon.Previous, "上个谱面", projectTools, 0, () => OpenProject(-1));
             panel.AddTool(Icon.Next, "下个谱面", projectTools, 1, () => OpenProject(1));
             panel.AddTool(Icon.Save, "保存谱面", projectTools, 2, () => Save(true));
-            panel.AddTool(Icon.Home, homeHint, projectTools, 3, Exit);
             panel.AddChartTransfer(false, () => TransferChart(false));
             panel.AddChartTransfer(true, () => TransferChart(true));
             panel.AddProjectDelete(RequestProjectDeletion, CancelProjectDeletion, ConfirmProjectDeletion);
@@ -183,9 +183,15 @@ namespace Freeman
             bool wasConfirming = pendingDeletion.HasValue;
             bool dismiss = wasConfirming && (back || toggleControls || recallPanel || !inArea);
             if (dismiss) CancelProjectDeletion();
-            if (back && !wasConfirming && !wasAdjustingTime && CanLeave && drawing.Count == 0 && pendingHold == null)
+            if (back && !wasConfirming && !wasAdjustingTime && CanLeave)
             {
-                ExitRequested = true;
+                if (pendingHold == null) ExitRequested = true;
+                else
+                {
+                    Choose(Tool.Hold);
+                    dirty = true;
+                    UpdateVisuals(inArea);
+                }
                 return;
             }
             if (toggleControls || recallPanel)

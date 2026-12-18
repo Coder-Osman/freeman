@@ -106,7 +106,7 @@ namespace Freeman
             Tile(root, "Background", 0, 0, 957, 521, Backdrop, 1.4f);
             handle = Tile(root, "Drag handle", 0, 242, 118, 8, Unplayed, 7);
             Glyph(root, Icon.Wave, -422, 198, 38, Accent);
-            title = Label(root, "Title", -386, 198, 634, 50, 32, Ink);
+            title = Label(root, "Title", -386, 198, 544, 50, 32, Ink);
             title.resizeTextForBestFit = true;
             title.resizeTextMinSize = 18;
             title.resizeTextMaxSize = 32;
@@ -245,7 +245,7 @@ namespace Freeman
         }
 
         public void AddHeader(Icon icon, string hint, int column, Action click) =>
-            Add(editor, icon, hint, 310 + column * 92, 198, 78, 56, 36, click, primary: icon == Icon.Test);
+            Add(editor, icon, hint, 218 + column * 92, 198, 78, 56, 36, click, primary: icon == Icon.Test);
 
         public void AddTransport(Icon icon, string hint, float x, Action click, Func<bool> selected = null) =>
             Add(editor, icon, hint, x, -2, 78, 56, 33, click, selected: selected, primary: icon == Icon.Play);
@@ -311,7 +311,7 @@ namespace Freeman
                 Section.Notes => note ? -399 + 97 * index : -89 + (index - 3) * 82,
                 Section.Path => (index - 3.5f) * 106,
                 Section.Sphere => (index - 4.5f) * 87,
-                _ => -383 + index * 108
+                _ => -327 + index * 108
             };
             Color tint = icon switch
             {

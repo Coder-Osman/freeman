@@ -848,15 +848,35 @@ namespace Freeman.Tests
             Assert.That(game.State, Is.EqualTo(SessionState.Playing));
             room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, true);
             Assert.That(game.State, Is.EqualTo(SessionState.Ready));
+            head.rotation = Quaternion.Euler(0, 125, 0);
             room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, false, recallPanel: true);
-            Click("Editor/Project");
+            foreach (var tab in new[] { "Project", "Path", "Notes", "Sphere" })
+            {
+                Click("Editor/" + tab);
+                Assert.IsTrue(controls.Find("Editor/Home").gameObject.activeInHierarchy, tab);
+            }
+            var home = controls.Find("Editor/Home");
+            game.leftController.LookAt(home.position);
+            room.UpdateWorkshop(new WorkshopHandInput(true, false, false), default, false, false, Vector2.zero, false, false);
+            Assert.That(controls.Find("Status").GetComponent<Text>().text, Is.EqualTo("返回主菜单"));
             Click("Editor/Home");
             Assert.That(room.WorkshopActive, Is.False);
             yield return null;
 
             Assert.IsTrue(entry.gameObject.activeInHierarchy);
+            var menu = entry.Find("Start menu");
+            var position = menu.position;
+            Assert.Less(Vector3.Distance(position, head.position + 1.65f * head.forward - .14f * Vector3.up), .001f);
+            head.position += Vector3.right;
+            room.Update(false, false, false, Vector2.zero);
+            Assert.AreEqual(position, menu.position);
             Assert.IsFalse(guide.gameObject.activeSelf);
             Assert.IsFalse(outline.enabled);
+            Assert.IsTrue(room.OpenWorkshop());
+            controls = GameObject.Find("Workshop controls").transform;
+            Click("Welcome/Home");
+            Assert.IsFalse(room.WorkshopActive);
+            yield return null;
             Assert.IsTrue(room.OpenWorkshop());
             typeof(RhythmRoom).GetField("originChanged", field).SetValue(room, true);
             room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, false);
@@ -973,6 +993,10 @@ namespace Freeman.Tests
             Click("Hold");
             var firstEye = game.head.position;
             var start = firstEye + new Vector3(-.3f, .1f, .6f);
+            Stamp(start, sideways);
+            room.UpdateWorkshop(default, default, false, false, Vector2.zero, false, true);
+            Assert.IsTrue(room.WorkshopActive, "B cancels an unfinished Hold first.");
+            Assert.AreEqual(5, project.notes.Count);
             Stamp(start, sideways);
             game.head.position += Vector3.right * .2f;
             Click("Forward");
