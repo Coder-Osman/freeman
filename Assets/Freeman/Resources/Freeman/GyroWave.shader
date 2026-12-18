@@ -57,7 +57,6 @@ Shader "Freeman/Gyroscope impact"
                 float fade = (1-smoothstep(.03,.41,t))*smoothstep(0,32,edge);
                 float3 blue = float3(.03,.49,1);
                 float3 gold = float3(1,.42,.045);
-                // The first front crosses each UI pivot when its damped kick begins.
                 float3 c = ice*fade*(float3(.55,.95,1)*bell(wave/2.3)
                      + blue*(.41*bell(wave/13)+.16*bell((wave+26)/32))
                      + gold*.57*bell((wave+15)/3.2));

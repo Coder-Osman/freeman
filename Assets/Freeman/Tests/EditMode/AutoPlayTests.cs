@@ -540,43 +540,61 @@ namespace Freeman.Tests
             Assert.AreEqual(2,wheel.Cast<Transform>().Count(t=>t.name=="Spin index"));
             float entryY = gyro.localPosition.y;
             Assert.Greater(entryY-GyroMotion.Rest.y,110);
-            float prevY=entryY, firstDrop=0, prevDrop=0;
-            for (int i=1;i<98;i++)
+            var centre=results.localPosition;
+            var rest=results.localRotation;
+            var rule=results.Find("Stats rule");
+            var frame=results.Find("Background");
+            var score=results.Find("Final score");
+            var ruleHome=rule.position;
+            var frameHome=frame.position;
+            var scoreHome=score.position;
+            var cameraPosition=head.position;
+            var cameraRotation=head.rotation;
+            float prevY=entryY, prevDrop=0;
+            for (int i=1;i<=98;i++)
             {
-                float progress = i/98f;
-                stage.AnimateResults(end+GyroMotion.Contact*progress);
+                float u=i/98f;
+                stage.AnimateResults(end+GyroMotion.Contact*u);
                 float height=gyro.localPosition.y, drop=prevY-height;
-                if (i==1) firstDrop=drop;
-                Assert.Greater(drop,0);
-                if (i<=82) Assert.AreEqual(firstDrop,drop,.001f);
-                else Assert.Greater(drop,prevDrop);
-                if (i==83) Assert.Greater(height-GyroMotion.Rest.y,55f);
-                Assert.Greater(height,GyroMotion.Rest.y);
+                Assert.AreEqual(Mathf.Lerp(entryY,GyroMotion.Rest.y,u*u),height,.001f);
+                Assert.Greater(drop,prevDrop);
                 prevY=height;
                 prevDrop=drop;
-                Assert.IsFalse(impact.gameObject.activeSelf);
+                Assert.AreEqual(centre,results.localPosition);
+                if (i<98) Assert.IsFalse(impact.gameObject.activeSelf);
             }
-            stage.AnimateResults(end+GyroMotion.Contact);
-            Assert.AreEqual(GyroMotion.Rest.y,gyro.localPosition.y,.001f);
-            stage.AnimateResults(end+GyroMotion.Contact+.025);
+            // The complete canvas rolls and rebounds as one rigid object.
+            double contact=end+GyroMotion.Contact;
+            stage.AnimateResults(contact+.055);
             Assert.IsTrue(impact.gameObject.activeSelf);
             Assert.AreEqual(GyroMotion.Rest.y,gyro.localPosition.y,.001f);
-            // The panel wave reaches the score after the pivot touches down.
-            CollectionAssert.AreEqual(restingScore, ScoreVertices(results));
-            stage.AnimateResults(end+GyroMotion.Contact+.155);
-            var displaced = ScoreVertices(results);
-            Assert.AreEqual(restingScore.Length, displaced.Length);
-            float maxDisplacement = 0;
-            for (int i=0;i<restingScore.Length;i++)
-                maxDisplacement = Mathf.Max(maxDisplacement,Vector3.Distance(displaced[i],restingScore[i]));
-            Assert.Greater(maxDisplacement,20f);
-            stage.AnimateResults(end+GyroMotion.Contact+1);
-            CollectionAssert.AreEqual(restingScore, ScoreVertices(results));
+            Assert.Less(results.localPosition.y,centre.y);
+            Assert.Greater(Quaternion.Angle(rest,results.localRotation),.5f);
+            float unit=results.localScale.x;
+            Assert.Greater(Vector3.Distance(frame.position,frameHome)/unit,12f);
+            Assert.Greater(Vector3.Distance(rule.position,ruleHome)/unit,12f);
+            Assert.Greater(Vector3.Distance(score.position,scoreHome)/unit,10f);
+            Assert.AreEqual(Vector3.Distance(ruleHome,scoreHome),Vector3.Distance(rule.position,score.position),.0001f);
+            Assert.AreEqual(cameraPosition,head.position);
+            Assert.AreEqual(cameraRotation,head.rotation);
+            CollectionAssert.AreEqual(restingScore,ScoreVertices(results));
+            var firstHit=results.localPosition;
+            stage.AnimateResults(contact+.17);
+            Assert.Greater(results.localPosition.y,centre.y);
+            stage.AnimateResults(contact+.055);
+            Assert.AreEqual(firstHit,results.localPosition);
+            stage.AnimateResults(contact+1);
+            Assert.AreEqual(centre,results.localPosition);
+            Assert.AreEqual(rest,results.localRotation);
+            CollectionAssert.AreEqual(restingScore,ScoreVertices(results));
             Assert.AreEqual(GyroMotion.Rest.y,gyro.localPosition.y,.001f);
             Assert.IsFalse(impact.gameObject.activeSelf);
             Assert.AreEqual("100.00%", results.Find("Final score").GetComponent<Text>().text);
+            stage.AnimateResults(contact+.055);
             game.RecordingFrameSeconds = null;
             Tick(a:true);
+            Assert.AreEqual(centre,results.localPosition);
+            Assert.AreEqual(rest,results.localRotation);
             Assert.That(game.Judge.Perfect, Is.Zero);
             Assert.IsFalse(head.Find("Freeman Results").gameObject.activeSelf);
             Assert.IsFalse(gyro.gameObject.activeSelf);

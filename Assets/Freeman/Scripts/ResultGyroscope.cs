@@ -14,8 +14,7 @@ namespace Freeman
         readonly MaterialPropertyBlock footprint = new MaterialPropertyBlock();
         readonly Material blue, gold, pulse, radiance;
         readonly List<Mesh> meshes = new List<Mesh>();
-        public Vector2 Strike { get; private set; }
-        readonly Vector3 eye;
+        readonly Vector2 strike;
 
         static Transform Node(Transform parent,string name)
         {
@@ -126,12 +125,12 @@ namespace Freeman
             Part(tap,GyroGeometry.Lens(),gold).GetComponent<Renderer>().sortingOrder=13;
 
             // Project the physical contact point onto the panel for a centred player.
-            eye=panel.InverseTransformPoint(panel.parent.position);
+            var eye=panel.InverseTransformPoint(panel.parent.position);
             contact=RhythmStage.MakePrimitive("Tip reflection",PrimitiveType.Quad,pulse,panel);
             contact.localScale=new Vector3(124,16,1);
             reflection=contact.GetComponent<Renderer>();
             reflection.sortingOrder=11;
-            Strike=Vector3.LerpUnclamped(eye,GyroMotion.Rest,-eye.z/(GyroMotion.Rest.z-eye.z));
+            strike=Vector3.LerpUnclamped(eye,GyroMotion.Rest,-eye.z/(GyroMotion.Rest.z-eye.z));
         }
 
         public void Show(float t)
@@ -147,6 +146,9 @@ namespace Freeman
             footprint.SetVector("_Pulse",new Vector4(proximity,0,0,-1));
             reflection.SetPropertyBlock(footprint);
             tip.y=GyroMotion.Rest.y;
+            // Re-project the tip after the panel rolls to keep its reflection attached.
+            var panel=pivot.parent;
+            var eye=panel.InverseTransformPoint(panel.parent.position);
             contact.localPosition=Vector3.LerpUnclamped(eye,tip,-eye.z/(tip.z-eye.z))+Vector3.back;
             // Express depth and the impact travelling up the frame in model units.
             float unit=pivot.TransformVector(Vector3.right).magnitude;
@@ -158,9 +160,10 @@ namespace Freeman
             blue.SetVector("_Light",light);
             gold.SetVector("_Light",light);
             radiance.SetFloat("_Energy",opacity*(1+.35f*flash));
-            bool active=age>=0 && age<.48f;
+            float waveAge=age*ResultWave.PlaybackSpeed;
+            bool active=waveAge>=0 && waveAge<ResultWave.Travel;
             wave.gameObject.SetActive(active);
-            if (active) pulse.SetVector("_Pulse",ResultWave.Pulse(Strike,age));
+            if (active) pulse.SetVector("_Pulse",ResultWave.Pulse(strike,waveAge));
         }
 
         public void Hide()

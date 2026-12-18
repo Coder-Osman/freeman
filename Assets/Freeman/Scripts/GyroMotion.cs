@@ -12,8 +12,6 @@ namespace Freeman
         public const float Contact = ApproachSeconds / TravelSpeed;
         const float SpinHz = 3.47f, PrecessionHz = .79f, Tilt = 32 * Deg2Rad;
         const float EntryHeight = .655f;
-        // Reserve part of the drop for the final 16% of the approach.
-        const float StrikeStart = .84f, StrikeDrop = .26f;
         const float Sweep = 3.65f, Width = .54f, Depth = .33f, Turns = 1.12f;
         const float Drag = .38f, Braking = 1.38f, FrameTurns = 1.68f, Lean = 5.6f;
         const float Tau = 2*PI, NearScale = 2.55f, Diameter = 182, Distance = 922;
@@ -59,11 +57,9 @@ namespace Freeman
             float phase=.28f+1.17f*elapsed+.26f*Sin(.81f*elapsed);
             float x=drift*.066f*(.8f*Sin(phase)+.2f*Sin(.53f*elapsed));
             float z=-drift*.14f*(.75f*Cos(phase)+.25f*Cos(.72f*elapsed));
-            // Constant vertical speed, then add acceleration without a speed discontinuity.
-            // Express height as remaining distances so the pivot stops exactly on the floor.
+            // One ballistic arc. Height is panel Y, while Z follows the approach in depth.
             float u=Clamp01(t/ApproachSeconds);
-            float strike=InverseLerp(StrikeStart,1,u);
-            float y=(EntryHeight-StrikeDrop)*(1-u)+StrikeDrop*(1-strike*strike);
+            float y=EntryHeight*(1-u*u);
             var route=Route(t);
             return Rest+new Vector3(-Rest.x*route.x+Diameter*x, Diameter*y,
                 -Distance*(1-1/NearScale)*route.y-Diameter*z);

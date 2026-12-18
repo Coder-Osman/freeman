@@ -38,7 +38,7 @@ namespace Freeman
         readonly RankWord resultGrade;
         ResultGyroscope gyroscope;
         ResultWave lettersWave;
-        readonly ResultDigits[] digits = new ResultDigits[12];
+        static readonly Vector3 PanelHome = new Vector3(0, DialogHeightOffset, 1.55f);
         double resultStart;
         readonly Text[,] resultCells = new Text[3, 4];
         readonly Transform prompts;
@@ -200,7 +200,7 @@ namespace Freeman
             var resultsRect = resultsPanel.GetComponent<RectTransform>();
             resultsRect.sizeDelta = new Vector2(1000, 720);
             resultsRect.localScale = Vector3.one * .0014f;
-            resultsRect.localPosition = new Vector3(0, DialogHeightOffset, 1.55f);
+            resultsRect.localPosition = PanelHome;
             var background = new GameObject("Background", typeof(RectTransform), typeof(Image));
             background.transform.SetParent(resultsRect, false);
             var backgroundRect = background.GetComponent<RectTransform>();
@@ -308,16 +308,11 @@ namespace Freeman
                 resultCells[row,2] = Label(name + " good","",112,y,210,24,gold);
                 resultCells[row,3] = Label(name + " miss","",337,y,205,24,rose);
             }
-            void AnimateNumber(int index, Text text, float power)
-            {
-                digits[index] = text.gameObject.AddComponent<ResultDigits>();
-                digits[index].Configure(index==0,power);
-            }
-            AnimateNumber(0,resultScore,1);
-            AnimateNumber(1,resultCombo,.86f);
-            AnimateNumber(2,resultNotes,.86f);
+            resultScore.gameObject.AddComponent<ResultDigits>().Score=true;
+            resultCombo.gameObject.AddComponent<ResultDigits>();
+            resultNotes.gameObject.AddComponent<ResultDigits>();
             for (int row=0;row<3;row++)
-                for (int col=1;col<4;col++) AnimateNumber(2+3*row+col,resultCells[row,col],.61f);
+                for (int col=1;col<4;col++) resultCells[row,col].gameObject.AddComponent<ResultDigits>();
             Bar("Controls rule",0,-263,900,1.4f,rule);
             resultHoldStatus = Label("Hold path summary","",-221,-307,458,17,silver,left);
             resultHoldStatus.fontStyle = FontStyle.Normal;
@@ -355,7 +350,7 @@ namespace Freeman
             lastActorBeat = double.NaN;
             gyroscope?.Hide();
             lettersWave?.Hide();
-            foreach (var label in digits) label.Sample(-1,false,default);
+            resultsPanel.transform.SetLocalPositionAndRotation(PanelHome, Quaternion.identity);
             resultsPanel.SetActive(false);
             prompts.gameObject.SetActive(true);
             for (int i = 0; i < views.Length; i++)
@@ -649,13 +644,17 @@ namespace Freeman
             float elapsed = Mathf.Max(0, (float)(now - resultStart));
             ranks.SetTime(elapsed);
             var result=game.Judge.Result;
+            if (result.IsPerfect || result.Grade=="SSS")
+            {
+                // Move the world-space canvas itself, never the headset or the camera.
+                var motion=ResultWave.Recoil(elapsed,result.IsPerfect);
+                var panel=resultsPanel.transform;
+                var offset=new Vector3(motion.x,motion.y,0)*panel.localScale.x;
+                panel.SetLocalPositionAndRotation(PanelHome+offset,Quaternion.AngleAxis(motion.z,Vector3.forward));
+            }
             if (result.IsPerfect) gyroscope.Show(elapsed);
             else resultGrade.Show(result.Grade, elapsed);
             if (result.Grade=="SSS") lettersWave.Show(elapsed);
-            if (result.IsPerfect || result.Grade=="SSS")
-                foreach (var label in digits)
-                    label.Sample(result.IsPerfect ? elapsed-GyroMotion.Contact : elapsed,
-                        result.IsPerfect, result.IsPerfect ? gyroscope.Strike : Vector2.zero);
         }
 
         internal static Transform MakePrimitive(string name, PrimitiveType type, Material material, Transform parent)
