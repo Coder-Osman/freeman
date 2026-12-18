@@ -54,78 +54,79 @@ namespace Freeman
         }
     }
 
-    // Offsets use the same 100-unit letter height as the meshes. Each S/B/A
-    // can enter independently, but texture coordinates span the complete word.
+    // The six lower grades always use the final pose. The four higher ones
+    // turn in place as a moving front lights the bevel and colours the face.
     internal readonly struct RankPose
     {
-        public readonly Vector3 Offset, Rotation;
-        public readonly float Scale, Opacity;
+        public readonly Vector3 Rotation;
+        public readonly float Scale, Opacity, Casting;
 
-        RankPose(float x, float y, float pitch, float yaw, float roll, float scale, float opacity)
+        RankPose(float pitch, float yaw, float roll, float scale, float t)
         {
-            Offset = new Vector3(x, y, 0);
             Rotation = new Vector3(pitch, yaw, roll);
             Scale = scale;
-            Opacity = opacity;
+            Casting = t;
+            Opacity = Smooth(t, 0, .145f);
         }
+
+        static float Smooth(float t, float start, float end) =>
+            Mathf.SmoothStep(0, 1, Mathf.InverseLerp(start, end, t));
 
         public static RankPose At(string grade, int i, float time)
         {
-            float sign = i == 0 ? -1 : 1;
-            float delay = grade switch
-            {
-                "BB" => i * .075f,
-                "BBB" => Mathf.Abs(i - 1) * .135f,
-                "AAA" => i * .115f,
-                "SSS" => i * .145f,
-                _ => 0
-            };
-            float duration = grade switch
-            {
-                "C" => .64f, "BBB" => .6f, "A" => .69f, "AA" => .65f,
-                "S" => .49f, "SS" => .72f, "SSS" => .76f, "牛" => 1.14f,
-                _ => .55f
-            };
-            float t = Mathf.Clamp01((time - delay) / duration);
-            float remaining = (1 - t) * (1 - t) * (1 - t);
-            float arch = 4 * t * (1 - t);
-            float alpha = Mathf.SmoothStep(0, 1, t * 2.8f);
             switch (grade)
             {
-                case "D": // Draw the brushed surface horizontally into place.
-                    return new RankPose(-38 * remaining, 0, 0, -17 * remaining, 0, 1, alpha);
-                case "C":
-                    return new RankPose(9 * arch, -28 * remaining, 0, 0, -38 * remaining, .9f + .1f*t, alpha);
-                case "B":
-                    return new RankPose(0, 0, 0, 68 * remaining, 0, 1, alpha);
-                case "BB":
-                    return new RankPose(0, sign * 44 * remaining, -sign * 22 * remaining, 0, 0, 1, alpha);
-                case "BBB":
-                    return new RankPose((i - 1) * 22 * remaining, 0, 0, (i - 1) * 45 * remaining, 0,
-                        1 - .56f * remaining + .05f * arch, alpha);
-                case "A":
-                    return new RankPose(0, -38 * remaining + 6 * arch, 34 * remaining, 0, 0, 1, alpha);
-                case "AA":
-                    return new RankPose(sign * 31 * remaining, 0, 0, sign * 39 * remaining, 0, 1, alpha);
-                case "AAA":
-                    return new RankPose(0, 42 * remaining - 5 * arch, -42 * remaining, 0, -7 * remaining, 1, alpha);
                 case "S":
-                    return new RankPose(36 * remaining, 34 * remaining, 0, 0, -12 * remaining, 1 - .18f * remaining, alpha);
+                    float ice = Mathf.Clamp01(time / .86f);
+                    float tip = 1 - Smooth(ice, 0, .71f);
+                    return new RankPose(-12 * tip, 44 * tip, 0, 1, ice);
                 case "SS":
-                    return new RankPose(sign * 26 * remaining, sign * 18 * remaining, 0, 0,
-                        sign * 53 * remaining, 1 - .24f * remaining, alpha);
+                    float mirror = Mathf.Clamp01(time / 1.06f);
+                    float turn = 1 - Smooth(mirror, 0, .64f);
+                    return new RankPose(0, (i == 0 ? 54 : -78) * turn, 0, 1 - .12f * turn, mirror);
                 case "SSS":
-                    return new RankPose(0, -42 * remaining + 9 * arch, 0, -52 * remaining,
-                        0, 1 - .46f * remaining, alpha);
-                case "牛": // A short strike, then a single softer rebound.
-                    float fall = Mathf.Max(0, 1 - t / .39f);
-                    float rebound = Mathf.Clamp01((t - .39f) / .61f);
-                    float lift = Mathf.Sin(rebound * Mathf.PI) * (1 - rebound);
-                    return new RankPose(0, 37 * fall * fall + 12 * lift, -23 * fall, 0, 0,
-                        1 + .28f * fall - .09f * (1 - rebound) + .175f * lift, alpha);
+                    float prism = Mathf.Clamp01(time / 1.36f);
+                    float fold = 1 - Smooth(prism, .095f * i, .54f + .095f * i);
+                    return new RankPose(0, 53 * fold, (1 - i) * 10 * fold, 1 - .21f * fold, prism);
+                case "牛":
+                    float gold = Mathf.Clamp01(time / 1.62f);
+                    float press = 1 - Smooth(gold, 0, .42f);
+                    return new RankPose(54 * press, -14 * press, 0, 1 + .28f * press, gold);
                 default:
-                    return new RankPose(0, 0, 0, 0, 0, 1, 1);
+                    return new RankPose(0, 0, 0, 1, 1);
             }
+        }
+    }
+
+    // The scoreboard and result use live meshes. Small Canvas labels use
+    // orthographic renders of those tilted meshes to respect UI masks and fades.
+    public sealed class RankIcon
+    {
+        static readonly string[] Order = { "D", "C", "B", "A", "AA", "AAA", "S", "SS", "SSS", "牛" };
+        readonly UnityEngine.UI.RawImage image;
+        string shown;
+
+        public RankIcon(RectTransform parent, float width, float x = 0)
+        {
+            image = new GameObject("Rank icon", typeof(RectTransform), typeof(UnityEngine.UI.RawImage))
+                .GetComponent<UnityEngine.UI.RawImage>();
+            image.rectTransform.SetParent(parent, false);
+            image.rectTransform.anchoredPosition = new Vector2(x, 0);
+            image.rectTransform.sizeDelta = new Vector2(width, width * 96 / 256);
+            image.texture = Resources.Load<Texture2D>("Freeman/RankIcons");
+            image.raycastTarget = false;
+            image.enabled = false;
+        }
+
+        public bool Show(string grade)
+        {
+            if (shown == grade) return image.enabled;
+            shown = grade;
+            int index = System.Array.IndexOf(Order, grade);
+            image.enabled = index >= 0 && image.texture;
+            if (image.enabled)
+                image.uvRect = new Rect((index % 2) * .5f, 1 - (index / 2 + 1) * .1875f, .5f, .1875f);
+            return image.enabled;
         }
     }
 
@@ -136,6 +137,7 @@ namespace Freeman
         readonly MeshRenderer[] renderers = new MeshRenderer[3];
         readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
         static readonly int Rank = Shader.PropertyToID("_Rank");
+        static readonly int Casting = Shader.PropertyToID("_Casting");
         readonly Transform root;
         readonly float width, height;
         string grade;
@@ -149,7 +151,9 @@ namespace Freeman
             this.height = height;
             root = new GameObject(name).transform;
             root.SetParent(parent, false);
-            root.localPosition = new Vector3(position.x, position.y, -40);
+            // Space behind the tilted far edge keeps it clear of the board.
+            root.localPosition = new Vector3(position.x, position.y, -.48f * height);
+            root.localRotation = Quaternion.Euler(-8, 14, 0);
             for (int i = 0; i < letters.Length; i++)
             {
                 var obj = new GameObject("Letter " + i, typeof(MeshFilter), typeof(MeshRenderer));
@@ -180,15 +184,18 @@ namespace Freeman
                 var size = glyph.Mesh.bounds.size;
                 root.localScale = Vector3.one * Mathf.Min(width / (size.x + (grade.Length - 1) * glyph.Stride), height / size.y);
             }
-            if (glyph == null || (settled && elapsed >= 1.15f)) return;
-            settled = elapsed >= 1.15f;
+            if (glyph == null) return;
+            var first = RankPose.At(grade, 0, elapsed);
+            if (settled && first.Casting == 1) return;
+            settled = first.Casting == 1;
+            block.SetFloat(Casting, first.Casting);
             for (int i = 0; i < grade.Length; i++)
             {
                 float x = (i - (grade.Length - 1) * .5f) * glyph.Stride;
-                var pose = RankPose.At(grade, i, elapsed);
+                var pose = i == 0 ? first : RankPose.At(grade, i, elapsed);
                 renderers[i].enabled = pose.Opacity > .001f;
                 var obj = letters[i].transform;
-                obj.localPosition = Vector3.right * x + pose.Offset;
+                obj.localPosition = Vector3.right * x;
                 obj.localRotation = Quaternion.Euler(pose.Rotation);
                 obj.localScale = Vector3.one * pose.Scale;
                 block.SetVector(Rank, new Vector4(glyph.Kind, glyph.Chroma, x, pose.Opacity));

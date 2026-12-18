@@ -23,6 +23,7 @@ namespace Freeman
             const double Duration = .32;
             readonly Text playerLabel, pageLabel, empty;
             readonly Text[,] rows = new Text[PageSize, 6];
+            readonly RankIcon[] grades = new RankIcon[PageSize];
             readonly Text[] tabs = new Text[3];
             readonly Image[] pills = new Image[3];
             ScoreHistory.Entry[] records;
@@ -58,6 +59,7 @@ namespace Freeman
                             xPos[c] - width / 2, y, width, r < 0 ? 21 : c == 5 ? 20 : 24,
                             r < 0 ? Muted : c == 2 ? Mint : Ink, true);
                         if (r >= 0) rows[r,c] = label;
+                        if (r >= 0 && c == 3) grades[r] = new RankIcon(label.rectTransform, 84);
                     }
                 }
                 empty = Label("Empty", "暂无成绩", -352, -55, 704, 25, Muted, true);
@@ -95,14 +97,14 @@ namespace Freeman
                     int index = page * PageSize + r;
                     bool visible = index < records.Length;
                     for (int col = 0; col < rows.GetLength(1); col++) rows[r,col].enabled = visible;
-                    if (!visible) continue;
+                    if (!visible) { grades[r].Show(null); continue; }
                     var item = records[index];
                     rows[r,0].text = (index + 1).ToString("00");
                     rows[r,1].text = $"玩家 {item.player:00}";
                     var result = item.Result(chartMaximum);
                     rows[r,2].text = result.PercentText;
                     rows[r,3].text = result.Grade;
-                    rows[r,3].color = result.IsPerfect ? Amber : Mint;
+                    rows[r,3].enabled = !grades[r].Show(result.Grade);
                     rows[r,4].text = item.combo.ToString();
                     rows[r,5].text = new DateTime(item.utc, DateTimeKind.Utc).ToLocalTime().ToString("yy/MM/dd HH:mm");
                 }

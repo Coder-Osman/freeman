@@ -9,39 +9,42 @@ namespace Freeman.Tests
 {
     public class RankWordTests
     {
-        static readonly string[] Grades = { "D", "C", "B", "BB", "BBB", "A", "AA", "AAA", "S", "SS", "SSS", "牛" };
+        static readonly string[] Grades = { "D", "C", "B", "A", "AA", "AAA", "S", "SS", "SSS", "牛" };
 
         [Test]
-        public void EachEntranceHasItsOwnMotionAndSettlesAtTheWallPose()
+        public void OnlyTheTopFourRanksEnterAndAllEndInTheWallPose()
         {
-            var samples = new HashSet<RankPose>();
-            foreach (string grade in Grades)
+            var movements = new HashSet<RankPose>();
+            foreach (var grade in Grades)
             {
-                Assert.IsTrue(samples.Add(RankPose.At(grade, 0, .18f)), grade);
+                bool enters = grade == "S" || grade == "SS" || grade == "SSS" || grade == "牛";
+                if (enters) Assert.IsTrue(movements.Add(RankPose.At(grade, 0, .2f)), grade);
                 for (int i = 0; i < grade.Length; i++)
                 {
-                    Assert.Zero(RankPose.At(grade, i, 0).Opacity);
-                    var end = RankPose.At(grade, i, 1.15f);
-                    Assert.That(end.Offset.magnitude, Is.LessThan(.001f));
-                    Assert.That(end.Rotation.magnitude, Is.LessThan(.001f));
-                    Assert.That(end.Scale, Is.EqualTo(1).Within(.001f));
+                    var start = RankPose.At(grade, i, 0);
+                    var end = RankPose.At(grade, i, 1.63f);
+                    if (enters) Assert.Zero(start.Opacity);
+                    else Assert.AreEqual(end, start, grade);
+                    Assert.AreEqual(Vector3.zero, end.Rotation);
+                    Assert.AreEqual(1, end.Scale);
                     Assert.AreEqual(1, end.Opacity);
+                    Assert.AreEqual(1, end.Casting);
                 }
             }
-            Assert.Zero(RankPose.At("BBB", 0, .1f).Opacity);
-            Assert.Positive(RankPose.At("BBB", 1, .1f).Opacity);
-            Assert.Positive(RankPose.At("SSS", 1, .2f).Opacity);
-            Assert.Zero(RankPose.At("SSS", 2, .2f).Opacity);
+            Assert.Less(RankPose.At("SS", 1, .1f).Rotation.y, 0);
+            Assert.Greater(RankPose.At("SS", 0, .1f).Rotation.y, 0);
+            Assert.Less(RankPose.At("SSS", 0, .47f).Rotation.y, RankPose.At("SSS", 2, .47f).Rotation.y);
         }
 
         [UnityTest]
-        public IEnumerator AllTwelveRanksShareOneMaterialAndReplayWithoutStaleLetters()
+        public IEnumerator AllTenRanksShareOneMaterialAndReplayWithoutStaleLetters()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             yield return new EnterPlayMode();
             var parent = new GameObject("Board", typeof(Canvas));
             var assets = new RankAssets();
             var word = new RankWord(assets, parent.transform, "Grade", Vector2.zero, 245, 145);
+            Assert.Greater(Quaternion.Angle(Quaternion.identity, parent.transform.Find("Grade").localRotation), 10f);
             var props = new MaterialPropertyBlock();
             var letters = parent.GetComponentsInChildren<MeshRenderer>();
             Assert.AreEqual(3, letters.Length);
@@ -66,8 +69,8 @@ namespace Freeman.Tests
                 }
                 chroma = props.GetVector("_Rank").y;
                 word.Show(grade, 0);
-                foreach (var letter in letters) Assert.IsFalse(letter.enabled);
-                word.Show(grade, 1.2f);
+                Assert.AreEqual(j < 6, letters[0].enabled);
+                word.Show(grade, 1.63f);
                 Assert.IsTrue(letters[0].enabled);
             }
             word.Show("—");

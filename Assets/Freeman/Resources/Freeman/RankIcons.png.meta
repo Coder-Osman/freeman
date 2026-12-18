@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: ed699008d083423e9dd11a19658e5b73
+TextureImporter:
+  externalObjects: {}
+  serializedVersion: 12
+  mipmaps:
+    enableMipMap: 1
+    sRGBTexture: 1
+  textureSettings:
+    filterMode: 2
+    wrapU: 1
+    wrapV: 1
+  alphaIsTransparency: 1
+  textureType: 0
+  textureShape: 1

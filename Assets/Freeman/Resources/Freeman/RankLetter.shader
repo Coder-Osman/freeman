@@ -4,6 +4,7 @@ Shader "Freeman/Rank Letter"
     {
         _Rank ("Material, saturation, word offset, reveal", Vector) = (0,.105,0,1)
         _Phase ("Light phase", Float) = 0
+        _Casting ("Finish reveal", Float) = 1
     }
     SubShader
     {
@@ -14,6 +15,7 @@ Shader "Freeman/Rank Letter"
             ZWrite On
             Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
             HLSLPROGRAM
+            #pragma target 3.0
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
@@ -21,7 +23,7 @@ Shader "Freeman/Rank Letter"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 float4 _Rank;
-                float _Phase;
+                float _Phase, _Casting;
             CBUFFER_END
             struct Attributes
             {
@@ -97,29 +99,15 @@ Shader "Freeman/Rank Letter"
                 float3 ink=lerp(float3(.18,.3,.7),float3(.29,.83,1.),smoothstep(-.56,.4,v+.22*sin(3.*u-t)));
                 return ink*(.84+.19*cos(4.*k))+.21*bell(k+.15,.25)+sand;
               }
-              // BB
-              if(_Rank.x==3){
-                float thread=v+.145*sin(3.2*u+t)+.14*u;
-                float3 silk=lerp(float3(.21,.22,.81),float3(.42,.63,1.),RankWave(7.*thread-.5*cos(t)));
-                float stripe=.36*bell(thread-.12,.11)+.18*bell(thread+.29,.055);
-                return silk*(.82+.2*RankWave(8.*thread)) + float3(.76,.79,1.)*stripe;
-              }
-              // BBB
-              if(_Rank.x==4){
-                float planes=facets(float2(u,v)*float2(4.8,3.6),t)+.25*facets(p*8.,-t);
-                float shift=RankWave(3.*x+2.7*y+.93*sin(t));
-                float3 quartz=lerp(float3(.29,.075,.9),float3(.78,.21,1.),shift);
-                return quartz*(.64+.46*planes)+.23*pow(planes,3.)+.24*bell(diag-.22-.12*sin(t),.15);
-              }
               // A
-              if(_Rank.x==5){
+              if(_Rank.x==3){
                 float h=sin(7.*u+3.*v+t)+cos(9.*v-2.*u-t);
                 float w=v+.086*h;
                 float3 sea=lerp(float3(.005,.29,.68),float3(.02,1.,.96),smoothstep(-.49,.25,w));
                 return sea+.28*bell(w+.12,.064)+.20*bell(w-.3,.13);
               }
               // AA
-              if(_Rank.x==6){
+              if(_Rank.x==4){
                 float jade=RankNoise(3.*p+float2(.26*sin(t),.29*cos(t)));
                 float vein=RankNoise(8.*p+.9*jade);
                 float h=.7*v+.17*u+.52*jade+.15*vein+.1*sin(3.*u+t);
@@ -127,21 +115,21 @@ Shader "Freeman/Rank Letter"
                 return agate+float3(.21,.28,.26)*bell(h-.52,.122)+float3(.16,.18,.12)*bell(h-.21,.023);
               }
               // AAA
-              if(_Rank.x==7){
+              if(_Rank.x==5){
                 float ridge=v+.18*sin(3.*u-t)+.045*cos(9.*u+2.*t);
                 float heat=RankWave(4.25*ridge+.9*u);
                 float3 honey=lerp(float3(.89,.145,.014),float3(1.,.8,.055),heat);
                 return honey*(.9+.1*RankWave(9.*ridge))+.24*bell(ridge-.11,.085)+.15*bell(ridge+.31,.047);
               }
               // S
-              if(_Rank.x==8){
+              if(_Rank.x==6){
                 float ice=facets(float2(u,v)*3.6,t)+.27*facets(p*9.,-t);
                 float d=v+.33*u+.17*sin(t);
                 float3 cold=lerp(float3(.0,.19,.98),float3(.015,.96,1.),smoothstep(-.45,.235,d+.13*ice));
                 return cold*(.8+.28*ice)+.28*bell(d-.29,.056)+.155*pow(ice,3.);
               }
               // SS
-              if(_Rank.x==9){
+              if(_Rank.x==7){
                 float bend=v+.16*sin(3.3*u-t)+.12*cos(2.6*u+t);
                 float light=smoothstep(-.012,.03,bend+.09);
                 float3 mirror=lerp(float3(.74,.003,.56),float3(1.,.024,.24),RankWave(3.*u+t+.8*v));
@@ -149,7 +137,7 @@ Shader "Freeman/Rank Letter"
                 return mirror*(.85+.2*RankWave(9.*bend))+.45*bell(bend-.14,.096)+.28*bell(bend+.32,.035);
               }
               // SSS
-              if(_Rank.x==10){
+              if(_Rank.x==8){
                 float a=.775+.212*u+.1*v+.077*sin(1.9*u-t)+.047*cos(4.*v+t);
                 float d=v-.25*sin(u*2.+t);
                 return spectrum(a)*(.88+.12*facets(p*4.,t))+.22*bell(d-.12,.083)+.09*bell(d+.28,.04);
@@ -160,6 +148,36 @@ Shader "Freeman/Rank Letter"
               float3 gold=lerp(float3(.97,.18,0.),float3(1.,.91,.006),pool);
               gold.g+=.15*bell(h-.33,.032)+.24*bell(h+.35,.09);
               return gold+.5*bell(h-.035,.054)+.28*bell(h+.38,.036);
+            }
+            // Only the letter receives the reveal. Its dark side, bevel and face
+            // light in succession. All distances are in the local word frame.
+            float3 CastFinish(float3 base,float2 p,float frontal,float t){
+              float d;
+              float3 rim;
+              float edge=1.-frontal;
+              if(_Rank.x==6){
+                float cell=facets(p*6.,.7);
+                d=1.74*t-.87+p.y-.38*p.x+.13*(cell-.5);
+                rim=float3(.36,.91,1.);
+              } else if(_Rank.x==7){
+                d=1.68*t-1.39+abs(p.x)+.35*p.y;
+                rim=lerp(float3(1.,.19,.52),float3(.57,.74,1.),step(0.,p.x));
+              } else if(_Rank.x==8){
+                d=3.73*t-1.93-p.x+.37*p.y;
+                rim=spectrum(.72+.32*p.x+.22*d+.13*p.y);
+              } else {
+                d=1.18*t-.225-length(p*float2(.93,1.04))+.05*sin(12.*p.y-4.*p.x);
+                rim=float3(1.,.42,.04);
+              }
+              float trail=smoothstep(-.065,.115,d);
+              float heat=bell(d,.158);
+              float core=bell(d,.034);
+              float3 seed=base*(.13+.28*edge)+rim*(.05+.39*edge);
+              float3 lit=lerp(seed,base,trail);
+              if(_Rank.x==8) lit+=.37*spectrum(1.1-2.2*d+.16*p.y)*bell(d-.24,.14);
+              if(_Rank.x==9) lit+=float3(1.,.51,.16)*.62*bell(t-.41,.062);
+              float envelope=1.-smoothstep(.77,1.,t);
+              return lerp(base,lit+rim*heat*.93+float3(.91,.99,1.)*core*.88,envelope);
             }
             half4 Frag(Varyings input) : SV_Target {
               UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
@@ -173,7 +191,7 @@ Shader "Freeman/Rank Letter"
               // saturation of its reflected colour independently for every rank.
               float peak=max(max(color.r,color.g),color.b);
               float floorC=min(min(color.r,color.g),color.b);
-              float bleaching=_Rank.x==8?.30:(_Rank.x==11?.48:.65);
+              float bleaching=_Rank.x==6?.30:(_Rank.x==9?.48:.65);
               float saturation=_Rank.y*(1.-bleaching*smoothstep(.97,1.44,peak));
               float3 albedo=lerp(float3(1.,1.,1.),(color-floorC)/max(peak-floorC,.0001),saturation);
               albedo*=min(peak,1.)*(.92+.08*_Rank.y);
@@ -188,7 +206,9 @@ Shader "Freeman/Rank Letter"
               float3 surface=lerp(wall,chamfer,bevel)+.12*edge+.12*fresnel;
               float gloss=bell(strip-.31,.15);
               float3 face=albedo*(.93+.09*n.z)+.042*gloss;
-              float3 rgb = saturate(lerp(surface,face,frontal));
+              float3 rgb = lerp(surface,face,frontal);
+              if(_Casting<1.) rgb=CastFinish(rgb,p,frontal,_Casting);
+              rgb=saturate(rgb);
               #if !defined(UNITY_COLORSPACE_GAMMA)
                   rgb = SRGBToLinear(rgb);
               #endif

@@ -360,6 +360,9 @@ namespace Freeman.Tests
                         var grade = history.Find("Cell 0 3").GetComponent<Text>();
                         Assert.That(record.text, Is.EqualTo("100.00%"));
                         Assert.That(grade.text, Is.EqualTo("牛"));
+                        var icon = grade.GetComponentInChildren<RawImage>();
+                        Assert.IsTrue(icon.enabled);
+                        Assert.AreEqual(new Rect(.5f, .0625f, .5f, .1875f), icon.uvRect);
                         for (int c = 0; c < 6; c++)
                         {
                             var cell = history.Find($"Cell 0 {c}").GetComponent<Text>();
@@ -380,6 +383,7 @@ namespace Freeman.Tests
                         Elapse(.24);
                         Assert.That(record.text, Is.EqualTo("94.00%"));
                         Assert.That(grade.text, Is.EqualTo("AAA"));
+                        Assert.AreEqual(new Rect(.5f, .4375f, .5f, .1875f), icon.uvRect);
                         Assert.That(history.Find("Cell 1 5").GetComponent<Text>().enabled, Is.False);
                         Elapse(.4);
                         Assert.That(Quaternion.Angle(angle,history.rotation), Is.LessThan(.05f));

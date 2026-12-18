@@ -6,15 +6,13 @@ const path = require('node:path');
 const grades = [
   ['D', 0.105, 2.25, 3, 19],
   ['C', 0.18, 3.05, 5, 20],
-  ['B', 0.265, 1.95, 2, 19],
-  ['BB', 0.345, 2.6, 4, 19],
-  ['BBB', 0.42, 2.85, 1, 22],
-  ['A', 0.5, 3.15, 4, 22],
-  ['AA', 0.565, 3.05, 4, 23],
-  ['AAA', 0.612, 2.4, 2, 20],
-  ['S', 0.742, 3.35, 1, 23],
-  ['SS', 0.805, 2.65, 3, 23],
-  ['SSS', 0.89, 2.65, 2, 22],
+  ['B', 0.31, 1.95, 5, 17],
+  ['A', 0.5, 1.9, 3, 21],
+  ['AA', 0.565, 1.9, 3, 23],
+  ['AAA', 0.612, 1.9, 2, 22],
+  ['S', 0.742, 1.95, 5, 15],
+  ['SS', 0.805, 1.95, 5, 16],
+  ['SSS', 0.89, 1.95, 5, 17],
   ['牛', 0.985, 2.9, 3, 24],
 ];
 
@@ -63,72 +61,121 @@ function outline(code) {
         .closePath();
       break;
     case 'B':
-      s.moveTo(-36, -49)
-        .lineTo(-36, 49)
-        .lineTo(8, 49)
-        .bezierCurveTo(27, 49, 38, 42, 38, 25)
-        .bezierCurveTo(38, 12, 34, 6, 24, 1)
-        .bezierCurveTo(35, -2, 41, -10, 41, -22)
-        .bezierCurveTo(41, -41, 29, -49, 10, -49)
+      // Upright Roman structure. The lower bowl reaches past the upper one.
+      s.moveTo(-44, 49)
+        .lineTo(2, 49)
+        .bezierCurveTo(27, 49, 39, 39, 39, 25)
+        .bezierCurveTo(39, 13, 29, 5, 16, 3)
+        .bezierCurveTo(34, 1, 44, -8, 44, -22)
+        .bezierCurveTo(44, -39, 29, -49, 4, -49)
+        .lineTo(-44, -49)
+        .lineTo(-44, -42)
+        .lineTo(-37, -42)
+        .quadraticCurveTo(-29, -42, -29, -36)
+        .lineTo(-29, 36)
+        .quadraticCurveTo(-29, 42, -37, 42)
+        .lineTo(-44, 42)
         .closePath();
-      for (const [y, x] of [
-        [20, 15],
-        [-19, 18],
-      ]) {
-        hole()
-          .moveTo(-14, y - 11)
-          .lineTo(x - 11, y - 11)
-          .bezierCurveTo(x - 3, y - 11, x, y - 7, x, y)
-          .bezierCurveTo(x, y + 8, x - 3, y + 11, x - 11, y + 11)
-          .lineTo(-14, y + 11)
-          .closePath();
-      }
+      hole()
+        .moveTo(-12, 6)
+        .lineTo(-12, 37)
+        .quadraticCurveTo(-12, 42, -7, 42)
+        .lineTo(0, 42)
+        .bezierCurveTo(14, 42, 20, 36, 20, 25)
+        .bezierCurveTo(20, 13, 13, 6, 0, 6)
+        .closePath();
+      hole()
+        .moveTo(-12, -1)
+        .lineTo(1, -1)
+        .bezierCurveTo(17, -1, 24, -10, 24, -22)
+        .bezierCurveTo(24, -36, 16, -42, 1, -42)
+        .lineTo(-6, -42)
+        .quadraticCurveTo(-12, -42, -12, -37)
+        .closePath();
       break;
     case 'A':
-      polygon(s, [-46, -49, -19, 49, 19, 49, 46, -49, 22, -49, 18, -31, -18, -31, -22, -49]);
-      polygon(hole(), [-13, -12, 13, -12, 3, 29, -3, 29]);
-      break;
-    case 'S':
+      // Bold math Roman: wedge apex, heavy right diagonal, broad foot serifs.
       polygon(
         s,
         [
-          -38, 30, -19, 49, 39, 49, 35, 29, -10, 29, -15, 24, -15, 15, -10, 10, 21, 10, 39, -8, 39, -30, 20,
-          -49, -40, -49, -36, -29, 11, -29, 16, -24, 16, -15, 11, -10, -21, -10, -38, 7,
+          -53, -49, -53, -39, -41, -39, -6, 49, 6, 49, 41, -39, 53, -39, 53, -49, 5, -49, 5, -39, 16,
+          -39, 10, -23, -23, -23, -29, -39, -18, -39, -18, -49,
         ],
       );
+      polygon(hole(), [-19, -13, 6, -13, -6.5, 20]);
+      break;
+    case 'S':
+      // Blackboard bold: a continuous counter follows the spine. The serifs
+      // stay solid so that the two strokes remain legible on a distant wall.
+      s.moveTo(34, 42)
+        .lineTo(34, 22)
+        .bezierCurveTo(34, 14, 28, 14, 25.6, 21)
+        .bezierCurveTo(21, 34, 11, 43, -2, 43)
+        .bezierCurveTo(-13, 43, -19, 39, -19, 32)
+        .bezierCurveTo(-19, 24, -11, 20, 6, 14)
+        .bezierCurveTo(27, 6, 39, -3, 39, -21)
+        .bezierCurveTo(39, -40, 23, -51, 0, -51)
+        .bezierCurveTo(-13, -51, -21, -46, -26, -46)
+        .bezierCurveTo(-29, -46, -30, -49, -33, -49)
+        .quadraticCurveTo(-38, -49, -38, -42)
+        .lineTo(-38, -19)
+        .bezierCurveTo(-38, -11, -32, -11, -29.5, -19)
+        .bezierCurveTo(-25, -34, -14, -43, 1, -43)
+        .bezierCurveTo(12, -43, 20, -39, 20, -30)
+        .bezierCurveTo(20, -21, 12, -17, -6, -10)
+        .bezierCurveTo(-27, -2, -38, 7, -38, 23)
+        .bezierCurveTo(-38, 40, -24, 51, -3, 51)
+        .bezierCurveTo(10, 51, 17, 46, 23, 46)
+        .bezierCurveTo(26, 46, 27, 49, 29, 49)
+        .quadraticCurveTo(34, 49, 34, 42)
+        .closePath();
+      // Round caps have a larger radius than the bevel, preventing the
+      // recessed edge from folding back into itself at either end.
+      hole()
+        .moveTo(-32, 26)
+        .bezierCurveTo(-32, 13, -21, 5, -1, -3)
+        .bezierCurveTo(15, -9.4, 23, -15, 23.5, -25)
+        .bezierCurveTo(23.8, -30.6, 31.5, -30.6, 31.5, -25)
+        .bezierCurveTo(31.5, -12, 22, -1, 2, 7)
+        .bezierCurveTo(-14, 13.4, -23.5, 17.5, -24, 26)
+        .bezierCurveTo(-24.3, 31.5, -32, 31.5, -32, 26)
+        .closePath();
       break;
     case '牛':
       polygon(
         s,
         [
-          -9, -52, -9, -15, -52, -15, -52, 2, -9, 2, -9, 22, -28, 22, -37, 9, -53, 16, -33, 48, -16, 45, -20,
-          38, -9, 38, -9, 53, 10, 53, 10, 38, 46, 38, 43, 22, 10, 22, 10, 2, 54, 2, 51, -15, 10, -15, 10, -46,
-          4, -52,
+          -9, -52, -9, -15, -52, -15, -52, 2, -9, 2, -9, 22, -28, 22, -37, 9, -53, 16, -33, 48, -16, 45,
+          -20, 38, -9, 38, -9, 53, 10, 53, 10, 38, 46, 38, 43, 22, 10, 22, 10, 2, 54, 2, 51, -15, 10,
+          -15, 10, -46, 4, -52,
         ],
       );
       break;
   }
   return s;
 }
-
 // Unindexed triangles preserve flat facets. Positions are stored in hundredths
 // of a design unit. A word reuses one mesh, including for its entrance.
 const chunks = [];
 for (const [grade, chroma, bevel, bevelSegments, depth] of grades) {
   const code = grade[0];
   const geo = new T.ExtrudeGeometry(outline(code), {
-    depth, bevelSize: bevel, bevelThickness: bevel * 1.22, bevelSegments, curveSegments: 14,
+    depth,
+    bevelSize: bevel,
+    bevelThickness: bevel * 1.22,
+    bevelSegments,
+    curveSegments: 14,
   });
   const pos = geo.attributes.position;
   for (let j = 0; j < pos.count; j++)
-    pos.setX(j, pos.getX(j) + pos.getY(j) * (code === '牛' ? .072 : .176));
+    pos.setX(j, pos.getX(j) + pos.getY(j) * (code === '牛' ? 0.09 : code === 'B' ? 0.095 : 0.14));
   geo.center();
   const name = Buffer.from(grade);
   const out = Buffer.alloc(1 + name.length + 7 + 6 * pos.count);
   out[0] = name.length;
   name.copy(out, 1);
   let cursor = out.writeFloatLE(chroma, 1 + name.length);
-  cursor = out.writeUInt8(code === 'A' ? 103 : 91, cursor);
+  cursor = out.writeUInt8(code === 'A' ? 124 : 94, cursor);
   cursor = out.writeUInt16LE(pos.count, cursor);
   // Reflection into Unity's +Z-forward space reverses the winding.
   for (let i = 0; i < pos.count; i += 3) {
@@ -139,4 +186,7 @@ for (const [grade, chroma, bevel, bevelSegments, depth] of grades) {
   }
   chunks.push(out);
 }
-fs.writeFileSync(path.resolve(__dirname,'../../Assets/Freeman/Resources/Freeman/RankLetters.bytes'),Buffer.concat(chunks));
+fs.writeFileSync(
+  path.resolve(__dirname, '../../Assets/Freeman/Resources/Freeman/RankLetters.bytes'),
+  Buffer.concat(chunks),
+);

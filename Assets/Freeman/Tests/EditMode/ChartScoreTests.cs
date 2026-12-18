@@ -9,10 +9,8 @@ namespace Freeman.Tests
     public class ChartScoreTests
     {
         [TestCase(0, "D")]
-        [TestCase(50, "C")]
-        [TestCase(60, "B")]
-        [TestCase(70, "BB")]
-        [TestCase(75, "BBB")]
+        [TestCase(60, "C")]
+        [TestCase(70, "B")]
         [TestCase(80, "A")]
         [TestCase(90, "AA")]
         [TestCase(94, "AAA")]
