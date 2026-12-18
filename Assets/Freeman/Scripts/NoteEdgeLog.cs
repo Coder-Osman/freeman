@@ -23,8 +23,7 @@ namespace Freeman
             if (!string.IsNullOrEmpty(directory)) file = Path.Combine(directory, "edge-guide.log");
         }
 
-        // The shader divides projected width, not degrees. Invert each eye's
-        // projection at the same boundaries, using directions at infinity.
+        // Recover the marker anchors from each eye's projected view width.
         static float Bearing(Matrix4x4 clip, float x) =>
             Mathf.Atan2(x * clip.m32 - clip.m02, clip.m00 - x * clip.m30) * Mathf.Rad2Deg;
 
@@ -39,14 +38,11 @@ namespace Freeman
             float slope = Mathf.Tan(halfAngle * Mathf.Deg2Rad);
             float left = halfAngle > 0 ? Project(-slope, -1) : -1;
             float right = halfAngle > 0 ? Project(slope, 1) : 1;
-            float outer = (right - left) * NoteEdgeGuide.OuterFraction;
-            float total = outer + (right - left) * NoteEdgeGuide.FadeFraction;
-            float a = Degrees(left), b = Degrees(left + outer), c = Degrees(left + total);
-            float d = Degrees(right - total), e = Degrees(right - outer), f = Degrees(right);
-            return FormattableString.Invariant($"renderDeg=[{Degrees(-1):F2},{Degrees(1):F2}] visibleDeg=[{a:F2},{f:F2}]") +
-                FormattableString.Invariant($" leftDeg=[{a:F2},{c:F2}] leftSolidDeg=[{a:F2},{b:F2}] leftFadeDeg=[{b:F2},{c:F2}]") +
-                FormattableString.Invariant($" rightDeg=[{d:F2},{f:F2}] rightSolidDeg=[{e:F2},{f:F2}] rightFadeDeg=[{d:F2},{e:F2}]") +
-                FormattableString.Invariant($" leftDotDeg={b:F2} rightDotDeg={e:F2}");
+            float offset = (right - left) * NoteEdgeGuide.AnchorFraction;
+            float leftCenter = Degrees(left + offset) + NoteEdgeGuide.TriangleInsetDegrees;
+            float rightCenter = Degrees(right - offset) - NoteEdgeGuide.TriangleInsetDegrees;
+            return FormattableString.Invariant($"renderDeg=[{Degrees(-1):F2},{Degrees(1):F2}] visibleDeg=[{Degrees(left):F2},{Degrees(right):F2}]") +
+                FormattableString.Invariant($" leftTriangleDeg={leftCenter:F2} rightTriangleDeg={rightCenter:F2}");
         }
 
         internal void View(Camera camera, int halfAngle, bool calibration)
@@ -63,7 +59,7 @@ namespace Freeman
             string source = halfAngle > 0 ? "calibrated" : "projection";
             string action = calibration ? $"calibration disappearedDeg={halfAngle + NoteEdgeGuide.SafetyMargin}" : "play";
             Write(FormattableString.Invariant($"event={action} source={source} playerDeg=[{min:F2},{max:F2}] fovDeg={max - min:F2}") +
-                FormattableString.Invariant($" band=1/20+7/60 peakAlpha={NoteEdgeGuide.PeakOpacity:F2} dotDiameterDeg={NoteEdgeGuide.DotDiameterDegrees:F2} dotAlpha={NoteEdgeGuide.DotOpacity:F2}") +
+                FormattableString.Invariant($" triangleInsetDeg={NoteEdgeGuide.TriangleInsetDegrees:F2} circumdiameterDeg={NoteEdgeGuide.CircumdiameterDegrees:F2} triangleAlpha={NoteEdgeGuide.TriangleOpacity:F2}") +
                 FormattableString.Invariant($" fadeStart={NoteEdgeGuide.FadeStart:F1} fadeComplete={NoteEdgeGuide.FadeComplete:F1}"));
             if (camera) Write($"eye={(stereo ? "Left" : "Mono")} {Ranges(left, halfAngle)}");
             if (stereo) Write("eye=Right " + Ranges(right, halfAngle));
@@ -77,11 +73,11 @@ namespace Freeman
             View(camera, halfAngle, false);
         }
 
-        internal void Light(Side side)
+        internal void Marker(Side side)
         {
             if (side == previous) return;
             previous = side;
-            Write($"event=light side={side}");
+            Write($"event=triangle side={side}");
             if (pending.Length >= 4096) Flush();
         }
 

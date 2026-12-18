@@ -126,18 +126,27 @@ namespace Freeman.Tests
             Assert.AreEqual((Side)expected, frame.Sides);
         }
 
+        [TestCase(-1)]
+        [TestCase(1)]
+        public void TriangleInsetDoesNotMoveCalibratedTrigger(int sign)
+        {
+            var frame = new NoteEdgeGuide.Frame(.6, Matrix4x4.identity, default, default, 40);
+            Vector3 At(float angle) => new Vector3(sign * Mathf.Tan(angle * Mathf.Deg2Rad), 3, -1);
+            frame.Include(NoteState.Pending, .5, At(39));
+            frame.Include(NoteState.Pending, .5, At(40));
+            Assert.AreEqual(Side.None, frame.Sides);
+            frame.Include(NoteState.Pending, .5, At(40.1f));
+            Assert.AreEqual(sign < 0 ? Side.Left : Side.Right, frame.Sides);
+        }
+
         [Test]
-        public void LogUsesProjectedBandWidthsEvenWhenAnEyeClipsTheCalibratedView()
+        public void LogUsesProjectedTriangleCentersEvenWhenAnEyeClipsTheCalibratedView()
         {
             var view = Matrix4x4.Scale(new Vector3(1, 1, -1));
             var clip = Matrix4x4.Perspective(90, 1, .01f, 100) * view;
             string fields = NoteEdgeLog.Ranges(clip, 40);
             StringAssert.Contains("visibleDeg=[-40.00,40.00]", fields);
-            StringAssert.Contains("leftDeg=[-40.00,-29.22]", fields);
-            StringAssert.Contains("leftSolidDeg=[-40.00,-37.06]", fields);
-            StringAssert.Contains("rightFadeDeg=[29.22,37.06]", fields);
-            StringAssert.Contains("rightSolidDeg=[37.06,40.00]", fields);
-            StringAssert.Contains("leftDotDeg=-37.06 rightDotDeg=37.06", fields);
+            StringAssert.Contains("leftTriangleDeg=-35.06 rightTriangleDeg=35.06", fields);
             var shifted = Matrix4x4.Frustum(-1.2f, .8f, -1, 1, 1, 100) * view;
             StringAssert.Contains("visibleDeg=[-40.00,38.66]", NoteEdgeLog.Ranges(shifted, 40));
             StringAssert.Contains("visibleDeg=[-50.19,38.66]", NoteEdgeLog.Ranges(shifted, 0));
@@ -162,16 +171,16 @@ namespace Freeman.Tests
                 var rows = File.ReadAllLines(file);
                 Assert.AreEqual(4, rows.Length);
                 StringAssert.Contains("disappearedDeg=50", rows[0]);
-                StringAssert.Contains("playerDeg=[-40.00,40.00] fovDeg=80.00 band=1/20+7/60 peakAlpha=0.70 dotDiameterDeg=5.00 dotAlpha=0.60 fadeStart=1.7 fadeComplete=1.5", rows[0]);
+                StringAssert.Contains("playerDeg=[-40.00,40.00] fovDeg=80.00 triangleInsetDeg=2.00 circumdiameterDeg=5.00 triangleAlpha=0.60 fadeStart=1.7 fadeComplete=1.5", rows[0]);
                 StringAssert.Contains("event=play", rows[2]);
                 StringAssert.Contains("eye=Mono", rows[3]);
-                StringAssert.Contains("rightDeg=[29.22,40.00]", rows[3]);
+                StringAssert.Contains("leftTriangleDeg=-35.06 rightTriangleDeg=35.06", rows[3]);
                 foreach (var side in new[] { Side.None, Side.Left, Side.Left, Side.Both, Side.Right, Side.None })
-                    log.Light(side);
+                    log.Marker(side);
                 log.Flush();
                 rows = File.ReadAllLines(file);
                 Assert.AreEqual(8, rows.Length);
-                StringAssert.EndsWith("side=Left", rows[4]);
+                StringAssert.EndsWith("event=triangle side=Left", rows[4]);
                 StringAssert.EndsWith("side=Both", rows[5]);
                 StringAssert.EndsWith("side=Right", rows[6]);
                 StringAssert.EndsWith("side=None", rows[7]);
@@ -183,52 +192,55 @@ namespace Freeman.Tests
             }
         }
 
-        // Inspect premultiplied output away from the dot, then check the
-        // horizontal and vertical angular radii independently on the center lines.
-        static void CheckLightProfile(Texture2D pixels, Side sides, float left, float right, float level = 1)
+        static void CheckTrianglesOnly(Texture2D pixels, Side sides, float left, float right, float level = 1)
         {
             Color ink = new Color(11f / 255, 79f / 255, 58f / 255);
             if (QualitySettings.activeColorSpace == ColorSpace.Linear) ink = ink.linear;
-            Color expectedDot = ink * (.6f * level);
+            Color expectedInk = ink * (.6f * level);
             float span = right - left;
-            foreach (int y in new[] { 1, pixels.height / 4, pixels.height - 2 })
-            {
-                for (int x = 0; x < pixels.width; x++)
-                {
-                    float inset = Mathf.Min((sides & Side.Left) != 0 ? x + .5f - left : float.PositiveInfinity,
-                        (sides & Side.Right) != 0 ? right - x - .5f : float.PositiveInfinity);
-                    float expected = .7f * level * Mathf.Clamp01((10 - 60 * inset / span) / 7);
-                    Color c = pixels.GetPixel(x, y);
-                    if (Mathf.Abs(c.a - expected) > .01f || Mathf.Abs(c.r - expected) > .01f ||
-                        Mathf.Abs(c.g - expected) > .01f || Mathf.Abs(c.b - expected) > .01f)
-                        Assert.Fail($"{sides} at ({x}, {y}): expected white at {expected}, got {c}.");
-                }
-            }
-
-            // These cameras have a square 90 degree frustum, even on non-square targets.
-            float width = pixels.width, height = pixels.height;
-            Vector3 Ray(float x, float y) => new Vector3(2 * x / width - 1, 2 * y / height - 1, 1);
+            // Project the three expected vertices independently of the shader.
+            // These cameras have a 90 degree square frustum, even on non-square targets.
+            int width = pixels.width, height = pixels.height;
             foreach (Side side in new[] { Side.Left, Side.Right })
             {
-                float center = side == Side.Left ? left + span / 20 : right - span / 20;
-                var axis = Ray(center, height / 2);
-                void Check(int x, int y)
+                float sign = side == Side.Left ? -1 : 1;
+                float anchor = side == Side.Left ? left + span / 20 : right - span / 20;
+                float yaw = Mathf.Atan(2 * anchor / width - 1) - sign * 2 * Mathf.Deg2Rad;
+                var axis = new Vector3(Mathf.Sin(yaw), 0, Mathf.Cos(yaw));
+                var outward = sign * new Vector3(axis.z, 0, -axis.x);
+                Vector2 Vertex(float degrees)
                 {
-                    var c = pixels.GetPixel(x, y);
-                    float angle = Vector3.Angle(axis, Ray(x + .5f, y + .5f));
-                    if (Mathf.Abs(angle - 2.5f) < .4f) return; // Anti-aliased rim.
-                    if ((sides & side) != 0 && angle < 2.5f)
-                    {
-                        if (Mathf.Abs(c.r - expectedDot.r) > .01f || Mathf.Abs(c.g - expectedDot.g) > .01f ||
-                            Mathf.Abs(c.b - expectedDot.b) > .01f || Mathf.Abs(c.a - expectedDot.a) > .01f)
-                            Assert.Fail($"Expected ink {expectedDot} at {x},{y} ({angle} degrees), got {c}");
-                    }
-                    else if (Mathf.Abs(c.g - c.r) > .01f)
-                        Assert.Fail($"Unexpected green at {x},{y} ({angle} degrees), got {c}");
+                    float rad = degrees * Mathf.Deg2Rad;
+                    var v = axis + Mathf.Tan(2.5f * Mathf.Deg2Rad) *
+                        (Mathf.Cos(rad) * outward + Mathf.Sin(rad) * Vector3.up);
+                    return new Vector2((v.x / v.z + 1) * width / 2, (v.y / v.z + 1) * height / 2);
                 }
-                for (int x = 0; x < width; x++)
-                    if ((x < width / 2) == (side == Side.Left)) Check(x, pixels.height / 2);
-                for (int y = 0; y < height; y++) Check((int)center, y);
+
+                Vector2 tip = Vertex(0), top = Vertex(120), bottom = Vertex(240);
+                float Distance(Vector2 a, Vector2 b, Vector2 pos) =>
+                    sign * Vector2.Dot(Vector2.Perpendicular(b - a).normalized, pos - a);
+                int start = side == Side.Left ? 0 : width / 2;
+                int end = start + width / 2;
+                int count = 0;
+                for (int y = 0; y < height; y++)
+                for (int x = start; x < end; x++)
+                {
+                    var pos = new Vector2(x + .5f, y + .5f);
+                    float distance = Mathf.Min(Distance(tip, top, pos),
+                        Mathf.Min(Distance(top, bottom, pos), Distance(bottom, tip, pos)));
+                    if ((sides & side) != 0 && Mathf.Abs(distance) < 1.25f) continue; // Anti-aliased edge.
+                    var c = pixels.GetPixel(x, y);
+                    if ((sides & side) != 0 && distance > 0)
+                    {
+                        count++;
+                        if (Mathf.Abs(c.r - expectedInk.r) > .01f || Mathf.Abs(c.g - expectedInk.g) > .01f ||
+                            Mathf.Abs(c.b - expectedInk.b) > .01f || Mathf.Abs(c.a - expectedInk.a) > .01f)
+                            Assert.Fail($"Expected {side} triangle at {x},{y}, got {c}");
+                    }
+                    else if (c.a > .01f || c.maxColorComponent > .01f)
+                        Assert.Fail($"Expected a clear background at {x},{y}, got {c}");
+                }
+                if ((sides & side) != 0) Assert.Greater(count, 0);
             }
         }
 
@@ -285,25 +297,23 @@ namespace Freeman.Tests
                 guide.Draw(both);
                 Read();
                 float extent = size * .5f * Mathf.Tan(30 * Mathf.Deg2Rad);
-                CheckLightProfile(pixels, Side.Both, size * .5f - extent, size * .5f + extent);
-                Assert.AreEqual(.6f, pixels.GetPixel(123, 256).a, .01f);
-                Assert.AreEqual(.6f, pixels.GetPixel(388, 256).a, .01f);
+                CheckTrianglesOnly(pixels, Side.Both, size * .5f - extent, size * .5f + extent);
+                Assert.AreEqual(.6f, pixels.GetPixel(134, 256).a, .01f);
+                Assert.AreEqual(.6f, pixels.GetPixel(377, 256).a, .01f);
                 Assert.Less(pixels.GetPixel(256, 256).g, .01f);
 
-                // A real transparent note should retain 30% of its original
-                // contribution under the outer band and return to normal when it clears.
+                // A transparent note near the edge must keep its original color and alpha.
                 var ice = skin.Part("Edge overlap", camera.transform, false, false);
                 ice.transform.localPosition = new Vector3(-.535f, .25f, 1);
                 ice.transform.localScale = Vector3.one * .065f;
                 Read();
-                Color blended = pixels.GetPixel(119, 320);
+                Color withGuide = pixels.GetPixel(119, 320);
                 yield return null;
                 Read();
                 Color original = pixels.GetPixel(119, 320);
                 Assert.Greater(original.a, .1f);
                 Assert.Less(original.r, .95f);
-                Assert.AreEqual(.7f + .3f * original.r, blended.r, .015f);
-                Assert.AreEqual(.7f + .3f * original.a, blended.a, .015f);
+                Assert.AreEqual(original, withGuide);
                 Assert.Less(pixels.GetPixel(120, 100).a, .01f);
             }
             finally
@@ -320,10 +330,10 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
-        public IEnumerator DotAndBandFadeInTogetherAndClearImmediately()
+        public IEnumerator OnlyTrianglesFadeInAndClearImmediately()
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
-                Assert.Ignore("The gradient test requires a graphics device.");
+                Assert.Ignore("The triangle test requires a graphics device.");
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             yield return new EnterPlayMode();
             const int width = 900, height = 360;
@@ -357,7 +367,7 @@ namespace Freeman.Tests
                     camera.Render();
                     RenderTexture.active = target;
                     pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0);
-                    CheckLightProfile(pixels, side, 0, width, side == Side.Both ? .5f : 1);
+                    CheckTrianglesOnly(pixels, side, 0, width, side == Side.Both ? .5f : 1);
                     yield return null;
                 }
             }

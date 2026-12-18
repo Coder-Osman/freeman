@@ -9,8 +9,8 @@ namespace Freeman
     internal sealed class NoteEdgeGuide
     {
         internal const string AnglePreference = "Freeman.Room.ViewHalfAngleDegrees";
-        internal const float OuterFraction = 1f / 20, FadeFraction = 7f / 60;
-        internal const float PeakOpacity = .7f, DotOpacity = .6f, DotDiameterDegrees = 5;
+        internal const float AnchorFraction = 1f / 20, TriangleOpacity = .6f;
+        internal const float CircumdiameterDegrees = 5, TriangleInsetDegrees = 2;
         internal const double FadeStart = 1.7, FadeComplete = 1.5;
         internal const int StepDegrees = 5, SafetyMargin = 10, MaxDegrees = 90;
         internal static int SavedHalfAngle
@@ -90,7 +90,7 @@ namespace Freeman
         readonly Camera camera;
         readonly Material material;
         readonly int halfAngle;
-        readonly Mesh strips;
+        readonly Mesh quads;
         readonly MeshRenderer overlay;
         readonly NoteEdgeLog log = new NoteEdgeLog();
         int drawFrame = -1;
@@ -104,16 +104,18 @@ namespace Freeman
             this.camera = camera;
             this.halfAngle = halfAngle;
             material = new Material(Resources.Load<Shader>("Freeman/NoteEdgeGuide"));
-            float radius = Mathf.Tan(.5f * DotDiameterDegrees * Mathf.Deg2Rad);
-            material.SetVector("_Band", new Vector4(OuterFraction, FadeFraction, PeakOpacity, radius));
+            float radius = Mathf.Tan(.5f * CircumdiameterDegrees * Mathf.Deg2Rad);
+            material.SetFloat("_AnchorFraction", AnchorFraction);
+            material.SetFloat("_RadiusTan", radius);
+            material.SetFloat("_InsetTan", Mathf.Tan(TriangleInsetDegrees * Mathf.Deg2Rad));
             // Ink green (#0B4F3A). Premultiply once in the active working space.
             Color ink = new Color32(11, 79, 58, 255);
             if (QualitySettings.activeColorSpace == ColorSpace.Linear) ink = ink.linear;
-            material.SetVector("_Dot", new Vector4(ink.r, ink.g, ink.b, 1) * DotOpacity);
+            material.SetVector("_TriangleInk", new Vector4(ink.r, ink.g, ink.b, 1) * TriangleOpacity);
             // X selects the side. Z runs from the inner to the outer edge in the shader.
-            strips = new Mesh
+            quads = new Mesh
             {
-                name = "Offscreen note edge strips",
+                name = "Offscreen note markers",
                 vertices = new[]
                 {
                     new Vector3(-1,-1,1), new Vector3(-.5f,-1,0), new Vector3(-1,1,1), new Vector3(-.5f,1,0),
@@ -121,13 +123,13 @@ namespace Freeman
                 },
                 triangles = new[] { 0,1,2, 2,1,3, 4,5,6, 6,5,7 }
             };
-            strips.UploadMeshData(true);
+            quads.UploadMeshData(true);
 
             // Transparent sorting order precedes the material queue. Draw above
             // the ice rails, note heads and Hold cursor (orders 1, 2 and 3).
-            var surface = new GameObject(strips.name);
+            var surface = new GameObject(quads.name);
             surface.transform.SetParent(camera.transform, false);
-            surface.AddComponent<MeshFilter>().sharedMesh = strips;
+            surface.AddComponent<MeshFilter>().sharedMesh = quads;
             overlay = surface.AddComponent<MeshRenderer>();
             overlay.enabled = false;
             overlay.sharedMaterial = material;
@@ -165,7 +167,7 @@ namespace Freeman
 
         internal void Draw(in Frame frame)
         {
-            log.Light(frame.Sides);
+            log.Marker(frame.Sides);
             Draw(frame.Left, frame.Right, halfAngle, false);
         }
 
@@ -191,7 +193,7 @@ namespace Freeman
         internal void Dispose()
         {
             RenderPipelineManager.beginCameraRendering -= BeforeCamera;
-            log.Light(Side.None);
+            log.Marker(Side.None);
             log.Flush();
             if (overlay)
             {
@@ -199,7 +201,7 @@ namespace Freeman
                 Object.Destroy(overlay.gameObject);
             }
             Object.Destroy(material);
-            Object.Destroy(strips);
+            Object.Destroy(quads);
         }
     }
 }
