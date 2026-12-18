@@ -220,6 +220,22 @@ namespace Freeman.Tests
             Assert.That(head.Find("Freeman Results/Final grade/Letter 0").GetComponent<MeshFilter>().sharedMesh.name, Is.EqualTo("牛"));
             Assert.That(head.Find("Freeman Results/Max combo").GetComponent<Text>().text, Is.EqualTo(game.Judge.MaxCombo.ToString("00")));
             Assert.That(head.Find("Freeman Results/Result actions").GetComponent<Text>().text, Does.Contain("再播一次"));
+            var results = head.Find("Freeman Results");
+            var background = results.Find("Background").GetComponent<Image>().material;
+            Assert.That(background.shader.name, Is.EqualTo("Freeman/Result Panel"));
+            Assert.IsTrue(background.shader.isSupported);
+            Assert.That(results.Find("Run summary").GetComponent<Text>().text, Is.EqualTo("ALL PERFECT"));
+            // The animated result must finish even when playback time is frozen.
+            var stage = (RhythmStage)typeof(RhythmGame).GetField("stage", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(game);
+            double end = Time.unscaledTimeAsDouble;
+            stage.AnimateResults(end + .73);
+            var impact = results.Find("Final grade/Impact 0").GetComponent<MeshRenderer>();
+            Assert.IsTrue(impact.enabled);
+            Assert.Less(results.Find("Final grade/Letter 0").localScale.z, .7f);
+            stage.AnimateResults(end + 2);
+            Assert.IsFalse(impact.enabled);
+            Assert.AreEqual(Vector3.one, results.Find("Final grade/Letter 0").localScale);
+            Assert.AreEqual("100.00%", results.Find("Final score").GetComponent<Text>().text);
             game.RecordingFrameSeconds = null;
             Tick(a:true);
             Assert.That(game.Judge.Perfect, Is.Zero);
