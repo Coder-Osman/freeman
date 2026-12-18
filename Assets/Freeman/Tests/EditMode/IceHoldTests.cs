@@ -79,12 +79,53 @@ namespace Freeman.Tests
                 var radial = new List<Vector3>();
                 mesh.GetUVs(1, radial);
                 Assert.Greater(triangles.Length, 24);
-                // Each flat end cap uses four triangles.
+                // Both flat caps are perpendicular to the radial vectors.
                 for (int i = 12; i < triangles.Length - 12; i += 3)
                 {
                     int a = triangles[i], b = triangles[i + 1], c = triangles[i + 2];
                     var face = Vector3.Cross(points[b] - points[a], points[c] - points[a]);
                     Assert.Greater(Vector3.Dot(face, radial[a]), 0, $"Inverted face {i / 3}");
+                }
+            }
+            finally { Object.DestroyImmediate(mesh); }
+        }
+
+        [Test]
+        public void ShortBevelKeepsAFlatEndEvenAfterClipping()
+        {
+            const float radius = .05f;
+            var profile = new IceHoldGeometry(new[] { Vector3.zero, Vector3.right },
+                new[] { 0d, 1d }, Vector3.forward, radius);
+            var buffer = new IceHoldGeometry.Buffer();
+            var mesh = new Mesh();
+            try
+            {
+                const double midBevel = 1 - radius / 3d;
+                buffer.Write(mesh, profile, 0, midBevel);
+                var partial = mesh.vertices;
+                Assert.AreEqual(5 * radius / 6, partial[partial.Length - 2].y, 1e-6f);
+
+                foreach (double start in new[] { 0d, midBevel })
+                {
+                    buffer.Write(mesh, profile, start, 1);
+                    var vertices = mesh.vertices;
+                    int end = vertices.Length - 1;
+                    Assert.AreEqual(Vector3.right, vertices[end]);
+                    int shoulder = end - 10;
+                    if (start == 0) Assert.AreEqual(2 * radius / 3, 1 - vertices[shoulder].x, 1e-6f);
+                    Assert.AreEqual(start == 0 ? radius : 5 * radius / 6, vertices[shoulder].y, 1e-6f);
+                    Assert.AreEqual(2 * radius / 3, vertices[end - 5].y, 1e-6f);
+                    Assert.AreEqual(.83f * 2 * radius / 3, vertices[end - 4].z, 1e-6f);
+                    var triangles = mesh.triangles;
+                    for (int i = triangles.Length - 12; i < triangles.Length; i += 3)
+                    {
+                        var a = vertices[triangles[i]];
+                        var b = vertices[triangles[i + 1]];
+                        Assert.AreEqual(end, triangles[i + 2]);
+                        Assert.AreEqual(1, a.x, 1e-6f);
+                        Assert.AreEqual(1, b.x, 1e-6f);
+                        Assert.Greater(Vector3.Cross(b - a, vertices[end] - a).x, 0);
+                    }
                 }
             }
             finally { Object.DestroyImmediate(mesh); }

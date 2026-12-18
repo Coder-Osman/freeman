@@ -120,7 +120,7 @@ namespace Freeman
             // Phase is measured against song time and the full path, never the moving cut.
             float socket = 1 - Mathf.Clamp01(elapsed / (.14f * lead));
             block.SetColor(BaseColor, new Color(1, 1, 1, opacity * Mathf.Clamp01(span.y - span.x)));
-            block.SetVector(Span, new Vector4(span.x, span.y, 0, 0));
+            block.SetVector(Span, new Vector4(span.x, span.y, geometry.Length / radius, 0));
             block.SetVector(Flow, new Vector4(radius, spacing, Mathf.Repeat(elapsed * 2.65f, 1), socket));
             shell.SetPropertyBlock(block);
             water.SetPropertyBlock(block);
