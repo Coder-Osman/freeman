@@ -188,7 +188,6 @@ namespace Freeman.Tests
         [TestCase("Meinichi", "debug", 222, 54.6636774194)]
         [TestCase("WarningWarningWarning", "ver4", 163, 56.8404651163)]
         [TestCase("Mousou", "freedom", 108, 58.9090909091)]
-        [TestCase("Cthugha", "punch", 84, 23.6619718310)]
         public void BundledPreviewUsesTheSourceBeatAndSongOffset(string song, string chart, double beat, double seconds)
         {
             var map = Load(song, chart);
@@ -205,7 +204,7 @@ namespace Freeman.Tests
             game.head.position = Vector3.up * 1.65f;
             foreach (var map in new[] { Load("Gekkou", "freedom"), Load("UmiyuriKaiteitan", "constraint"),
                 Load("UmiyuriKaiteitan", "freedom"), Load("Meinichi", "debug"),
-                Load("WarningWarningWarning", "ver4"), Load("Mousou", "freedom"), Load("Cthugha", "punch") })
+                Load("WarningWarningWarning", "ver4"), Load("Mousou", "freedom") })
             {
                 using var trial = new RhythmSettingsPreview(game, game.transform, new Pose(game.head.position,
                     Quaternion.identity), map, .065f, 0);
@@ -320,7 +319,7 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
-        public IEnumerator BundledSongLobbySeparatesStartRingsAndFocusesEachPosterOnEntry()
+        public IEnumerator FiveSongLobbySeparatesStartRingsAndFocusesEachPosterOnEntry()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             yield return new EnterPlayMode();
@@ -341,9 +340,7 @@ namespace Freeman.Tests
 
             var root = game.transform.Find("Freeman Room (Runtime)");
             var hall = root.Find("Song posters");
-            Assert.That(hall.childCount, Is.GreaterThanOrEqualTo(6));
-            var badge = hall.Find("CTHUGHA poster/Difficulty options/Difficulty TEST/Rating");
-            Assert.That(badge.GetComponent<Text>().text, Is.EqualTo("PUNCH TEST"));
+            Assert.That(hall.childCount, Is.GreaterThanOrEqualTo(5));
             var centers = new System.Collections.Generic.List<Vector3>();
             foreach (Transform poster in hall)
             {
@@ -379,7 +376,6 @@ namespace Freeman.Tests
         [TestCase("Gekkou", "freedom")]
         [TestCase("UmiyuriKaiteitan", "constraint")]
         [TestCase("UmiyuriKaiteitan", "freedom")]
-        [TestCase("Cthugha", "punch")]
         public void ZeroStepChartFitsInsideFiveByFiveRoom(string song, string chart)
         {
             var map = Load(song, chart);
@@ -396,7 +392,6 @@ namespace Freeman.Tests
         [TestCase("UmiyuriKaiteitan", "freedom", 570, -8)]
         [TestCase("WarningWarningWarning", "ver4", 613, 0)]
         [TestCase("Mousou", "freedom", 620, 0)]
-        [TestCase("Cthugha", "punch", 1090, 0)]
         public void BundledTrackFitsMeasuredSpaceAndContainsAllTargets(string song, string chart, int expectedNotes, int startBeat)
         {
             var map = Load(song, chart);
