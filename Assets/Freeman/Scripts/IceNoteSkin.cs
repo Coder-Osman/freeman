@@ -133,7 +133,7 @@ namespace Freeman
             Release(material);
         }
 
-        static void Release(Object resource)
+        internal static void Release(Object resource)
         {
             if (!resource) return;
             if (Application.isPlaying) Object.Destroy(resource);

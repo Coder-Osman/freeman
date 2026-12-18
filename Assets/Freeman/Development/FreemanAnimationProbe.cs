@@ -315,8 +315,16 @@ namespace Freeman.Editor
             var ribbon=NoteRoot(index).Find("Hold ribbon");
             if(ribbon!=null)
             {
-                ribbon.GetComponent<Renderer>().GetPropertyBlock(block);
-                Require(Math.Abs(block.GetColor("_BaseColor").a-color.a*.45f)<1e-5,"Hold ribbon fades with its head "+name);
+                var body = ribbon.GetComponent<Renderer>();
+                body.GetPropertyBlock(block);
+                float expected = color.a * (body is LineRenderer ? .45f : 1f);
+                if (body is MeshRenderer)
+                {
+                    var span = block.GetVector("_Span");
+                    expected *= Mathf.Clamp01(span.y - span.x);
+                }
+                float alpha = body.enabled ? block.GetColor("_BaseColor").a : 0;
+                Require(Math.Abs(alpha-expected)<1e-5,"Hold ribbon fades with its head "+name);
             }
             Require(Math.Abs(RhythmNoteVisuals.SourceScale(approachLine,block)-(1.1+4*d))<1e-5,"Source approach size "+name);
             Require(Math.Abs(RhythmNoteVisuals.SourceWidth(targetLine,block)-.024375f)<1e-6,"Requested 1.5x stroke "+name);

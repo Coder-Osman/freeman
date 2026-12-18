@@ -14,7 +14,9 @@ namespace Freeman
         {
             public Transform Root;
             public RhythmNoteVisuals.Head Head;
-            public LineRenderer Trail, HoldCursor;
+            public LineRenderer Trail;
+            public Renderer HoldCursor;
+            public IceHold Prism;
             public bool GoldHold;
             public RhythmNoteVisuals.Animation Animation;
         }
@@ -42,6 +44,7 @@ namespace Freeman
         Quaternion initialRotation;
         readonly Material tap, flick, holdMaterial;
         readonly IceNoteSkin skin;
+        readonly IceHoldSkin holdSkin;
         internal bool UsesIce => skin != null;
         internal bool IsGold(int index, Judgement judgement) =>
             judgement == Judgement.HoldComplete ? views[index].GoldHold : views[index].Head.Gold;
@@ -58,6 +61,7 @@ namespace Freeman
         {
             game = owner;
             skin = IceNoteSkin.Create(game.useIceNotes);
+            if (skin != null) holdSkin = IceHoldSkin.Create();
             noteRadius = RhythmRoom.NoteRadius;
             noteHeightOffset = RhythmRoom.NoteHeightOffset;
             float radiusScale = RhythmNoteVisuals.RadiusScale(noteRadius);
@@ -110,9 +114,18 @@ namespace Freeman
                 if (note.Hold.Length > 1)
                 {
                     view.GoldHold = view.Head.Gold && game.Map.IsPairedHold(i);
-                    // Source render.ts separates the initial flick from a circular hold cursor.
-                    view.HoldCursor = RhythmNoteVisuals.Shape("Hold cursor",view.Root,holdMaterial,false,.005f * radiusScale,view.Head.DisplayRadius);
-                    view.Trail = MakeLine("Hold ribbon", holdMaterial, view.Root, RhythmNoteVisuals.HoldRibbonWidthAt(noteRadius), 25);
+                    if (holdSkin != null)
+                    {
+                        view.Prism = new IceHold(holdSkin, view.Root, view.Head.DisplayRadius, flick, view.GoldHold);
+                        view.HoldCursor = view.Prism.Cursor;
+                    }
+                    else
+                    {
+                        view.HoldCursor = RhythmNoteVisuals.Shape("Hold cursor", view.Root, holdMaterial, false,
+                            .005f * radiusScale, view.Head.DisplayRadius);
+                        view.Trail = MakeLine("Hold ribbon", holdMaterial, view.Root,
+                            RhythmNoteVisuals.HoldRibbonWidthAt(noteRadius), 25);
+                    }
                 }
                 view.Root.gameObject.SetActive(false);
                 views[i] = view;
@@ -235,8 +248,15 @@ namespace Freeman
         {
             resultsPanel.SetActive(false);
             prompts.gameObject.SetActive(true);
-            foreach (var view in views)
+            for (int i = 0; i < views.Length; i++)
             {
+                var view = views[i];
+                if (view.Prism != null)
+                {
+                    var note = game.Map.Notes[i];
+                    var rotation = RhythmNoteVisuals.Rotation(game.Map, note, note.Beat, game.reach);
+                    view.Prism.Prepare(game.Judge.Path(i), rotation * Vector3.forward);
+                }
                 view.Animation = default;
                 view.Root.gameObject.SetActive(false);
             }
@@ -380,7 +400,7 @@ namespace Freeman
                 view.Root.localPosition = target;
                 view.Head.Glyph.localRotation = RhythmNoteVisuals.Rotation(game.Map,note,note.Beat,game.reach);
                 view.Head.Glyph.localPosition = RhythmNoteVisuals.ExitOffset(game.Map,note,frame,game.reach);
-                if (view.Trail != null)
+                if (view.HoldCursor != null)
                 {
                     view.HoldCursor.enabled = holdCursor;
                     double sampleBeat = RhythmNoteVisuals.VisualSampleBeat(note,state,beat);
@@ -389,15 +409,29 @@ namespace Freeman
                         autoHands[note.RightHand ? 1 : 0].localPosition = target + view.HoldCursor.transform.localPosition;
                     // A nondirectional circle faces the viewer; no old flick arrow rotates here.
                     view.HoldCursor.transform.rotation = game.head.rotation;
-                    float ribbonAlpha = state == NoteState.Pending ? frame.Alpha * .45f : state == NoteState.Hit ? tailAlpha * .75f : .75f;
-                    RhythmNoteVisuals.SetOpacity(view.Trail, view.GoldHold ? IceNoteSkin.GoldRibbon : holdColor,
-                        ribbonAlpha, opacityBlock);
-                    RhythmNoteVisuals.SetOpacity(view.HoldCursor, view.GoldHold ? IceNoteSkin.GoldCursor : holdColor,
-                        holdOpacity, opacityBlock);
                     double from = game.AutomaticHits ? (state == NoteState.Holding ? seconds : path.Start) : game.Judge.HoldFrontier(i);
                     double to = game.Judge.VisibleEnd(i, seconds);
-                    view.Trail.enabled = (state == NoteState.Pending || state == NoteState.Holding || tailAlpha > 0) && from < to;
-                    if (view.Trail.enabled) path.Draw(view.Trail, from, to, target);
+                    bool draw = (state == NoteState.Pending || state == NoteState.Holding || tailAlpha > 0) && from < to;
+                    if (view.Prism != null)
+                    {
+                        // Manual play keeps the unstruck tail through the catch-up window.
+                        float fade = Mathf.Clamp01((float)((path.End - seconds) / (.14 * game.NoteApproachSeconds)));
+                        float opacity = state == NoteState.Pending ? frame.Alpha : state == NoteState.Hit ? tailAlpha :
+                            manualHold ? Mathf.Max(.35f, fade) : fade;
+                        float contact = holdOpacity * Mathf.Clamp01((float)(seconds - view.Animation.HeadSeconds) / .032f);
+                        view.Prism.Draw(from, to, (float)(seconds - path.Start), (float)game.NoteApproachSeconds,
+                            draw ? opacity : 0, contact, opacityBlock);
+                    }
+                    else
+                    {
+                        float ribbonAlpha = state == NoteState.Pending ? frame.Alpha * .45f : state == NoteState.Hit ? tailAlpha * .75f : .75f;
+                        RhythmNoteVisuals.SetOpacity(view.Trail, view.GoldHold ? IceNoteSkin.GoldRibbon : holdColor,
+                            ribbonAlpha, opacityBlock);
+                        RhythmNoteVisuals.SetOpacity(view.HoldCursor, view.GoldHold ? IceNoteSkin.GoldCursor : holdColor,
+                            holdOpacity, opacityBlock);
+                        view.Trail.enabled = draw;
+                        if (draw) path.Draw(view.Trail, from, to, target);
+                    }
                 }
             }
             movementGuide?.Render(seconds, game.State, lesson != null || (unbounded && game.Map.Sphere == null));
@@ -495,6 +529,8 @@ namespace Freeman
 
         public void Dispose()
         {
+            foreach (var view in views) view.Prism?.Dispose();
+            holdSkin?.Dispose();
             skin?.Dispose();
             Object.Destroy(tap); Object.Destroy(flick);
             Object.Destroy(holdMaterial);

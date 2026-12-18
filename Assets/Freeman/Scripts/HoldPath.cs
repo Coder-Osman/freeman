@@ -8,6 +8,9 @@ namespace Freeman
     {
         readonly double[] times;
         readonly Vector3[] points;
+        // Read-only samples for the ice mesh. Keep authored knots and nonuniform time steps.
+        internal IReadOnlyList<Vector3> Points => points;
+        internal IReadOnlyList<double> Times => times;
         public readonly double Length;
         public double Start => times[0];
         public double End => times[times.Length - 1];
