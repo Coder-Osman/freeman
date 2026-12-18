@@ -1,0 +1,51 @@
+apply plugin: 'com.android.library'
+
+dependencies {
+    implementation fileTree(dir: 'libs', include: ['*.jar'])
+    implementation(name: 'tobservicelib-release', ext:'aar')
+    implementation(name: 'tob_api-release', ext:'aar')
+    implementation(name: 'capturelib-release', ext:'aar')
+    implementation(name: 'CameraRenderingPlugin', ext:'aar')
+    implementation(name: 'SpatialAdapterBackend', ext:'aar')
+    implementation(name: 'platformloader', ext:'aar')
+    implementation(name: 'PxrPlatform', ext:'aar')
+    implementation(name: 'LoaderForUnitySDK', ext:'aar')
+    implementation project(':unityLibrary:xrmanifest.androidlib')
+    implementation project(':unityLibrary:FreemanRoom.androidlib')
+}
+
+android {
+    namespace "com.unity3d.player"
+    compileSdk 36
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        consumerProguardFiles "proguard-unity.txt"
+        minSdk 29
+        targetSdk 36
+
+        ndk {
+            abiFilters "arm64-v8a"
+            debugSymbolLevel "none"
+        }
+    }
+
+    lint {
+        abortOnError false
+    }
+
+    androidResources {
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~"
+        noCompress = ['.unity3d', '.ress', '.resource', '.obb', '.bundle', '.unityexp'] + unityStreamingAssets.tokenize(', ')
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+}
