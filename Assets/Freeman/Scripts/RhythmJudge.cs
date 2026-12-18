@@ -129,7 +129,7 @@ namespace Freeman
         readonly double approachSeconds;
         HandSample previousLeft, previousRight;
         internal HoldPath Path(int index) => paths[index];
-        internal double HoldFrontier(int index) => candidates[index]?.Contact.Frontier ??
+        internal double HoldFrontier(int index) => paths[index].Flicks?.RibbonStart ?? candidates[index]?.Contact.Frontier ??
             (States[index] == NoteState.Holding ? contacts[index].Frontier : paths[index].Start);
         internal double VisibleEnd(int index, double seconds) => Math.Min(paths[index].End, seconds + approachSeconds);
         public bool LastContactWasRight(int index) => contacts[index].RightHand;
@@ -174,6 +174,16 @@ namespace Freeman
                         RightOnHold |= rightContact;
                     }
                 }
+                else if (States[i] == NoteState.Hit && paths[i]?.Flicks is HoldFlicks tail && !tail.Cleared &&
+                    seconds <= paths[i].End + HoldGraceSeconds)
+                {
+                    // The last group can score before the hand reaches its end.
+                    // Finish drawing that stroke without scoring or vibrating twice.
+                    double previous = contacts[i].LastSampleSeconds;
+                    tail.Touch(previousLeft, left, previous, seconds, approachSeconds);
+                    tail.Touch(previousRight, right, previous, seconds, approachSeconds);
+                    contacts[i].LastSampleSeconds = seconds;
+                }
                 else if (note.Hold.Length > 1 && candidates[i] is HeadCandidate candidate && !candidate.HoldEnd.HasValue)
                 {
                     var result = FollowHold(i, seconds, left, right, ref candidate.Contact, out _, out _);
@@ -214,9 +224,9 @@ namespace Freeman
             {
                 // The first contact spends the head. A closer timing sample
                 // cannot win it back or trigger a second head impulse.
-                chain.Start(hand, seconds, approachSeconds);
-                contacts[index] = new HoldContact { LastSampleSeconds = seconds, Frontier = chain.RibbonStart, RightHand = rightHand };
+                contacts[index].LastSampleSeconds = seconds;
                 HitHead(index, false, seconds, rightHand);
+                chain.Start(hand, seconds, approachSeconds);
                 if (chain.Complete) EndHold(index, Judgement.HoldComplete, seconds);
                 return;
             }
@@ -263,19 +273,17 @@ namespace Freeman
                     (candidates[i] is HeadCandidate prior && error >= prior.Error - TimingEpsilon)) continue;
 
                 var target = Map.WorldPosition(note, note.Beat, Reach, Stride);
-                if (paths[i] == null && !note.Swing.HasValue)
-                {
-                    if (TryTap(left, target, TapPredictionSeconds, out float dl)) leftTaps.Offer(i, error, dl);
-                    if (TryTap(right, target, TapPredictionSeconds, out float dr)) rightTaps.Offer(i, error, dr);
-                    continue;
-                }
-
-                bool leftMatches = TryFlickOrHold(i, left, target, out float leftDistance);
-                bool rightMatches = TryFlickOrHold(i, right, target, out float rightDistance);
+                bool leftMatches = TryHead(note, left, target, out float leftDistance);
+                bool rightMatches = TryHead(note, right, target, out float rightDistance);
                 if (paths[i] != null)
                 {
                     if (leftMatches) leftHolds.Offer(i, error, leftDistance);
                     if (rightMatches) rightHolds.Offer(i, error, rightDistance);
+                }
+                else if (!note.Swing.HasValue)
+                {
+                    if (leftMatches) leftTaps.Offer(i, error, leftDistance);
+                    if (rightMatches) rightTaps.Offer(i, error, rightDistance);
                 }
                 else if (leftMatches || rightMatches)
                 {
@@ -308,20 +316,17 @@ namespace Freeman
             if (rightHit.HasValue) RememberHit(rightHit.Value.Index, rightHit.Value.Error, seconds, true, right);
         }
 
-        bool TryFlickOrHold(int index, HandSample hand, Vector3 target, out float distance)
+        // Hold heads have the same hit test as their standalone Tap or Flick.
+        // The overlapping body spheres are eligible only after this succeeds.
+        bool TryHead(Beatmap.Note note, HandSample hand, Vector3 target, out float distance)
         {
+            if (!note.Swing.HasValue) return TryTap(hand, target, TapPredictionSeconds, out distance);
             distance = float.PositiveInfinity;
             if (!hand.Tracked) return false;
             distance = DistanceToSegment(target, hand.Previous, hand.Position);
-            var note = Map.Notes[index];
-            if (note.Swing.HasValue)
-            {
-                if (distance > FlickHitRadius || hand.Velocity.magnitude < .3f) return false;
-                float minimumDirectionDot = Mathf.Cos(FlickDirectionToleranceDegrees * Mathf.Deg2Rad);
-                return Vector3.Dot(hand.Velocity.normalized, Map.WorldSwingDirection(note)) >= minimumDirectionDot;
-            }
-            if (paths[index].Flicks != null) return distance <= FlickHitRadius;
-            return distance <= HitRadius && (hand.Pressed || hand.Velocity.magnitude >= MinimumTapPredictionSpeed);
+            if (distance > FlickHitRadius || hand.Velocity.magnitude < .3f) return false;
+            float minimumDirectionDot = Mathf.Cos(FlickDirectionToleranceDegrees * Mathf.Deg2Rad);
+            return Vector3.Dot(hand.Velocity.normalized, Map.WorldSwingDirection(note)) >= minimumDirectionDot;
         }
 
         HoldContact BeginContact(int index, double seconds, bool rightHand)
@@ -342,6 +347,7 @@ namespace Freeman
             double deadline = path.End + HoldGraceSeconds;
             if (seconds > deadline + TimingEpsilon) return Judgement.HoldBreak;
             double previous = contact.LastSampleSeconds;
+            contact.LastSampleSeconds = seconds;
             bool continuous = seconds - previous < .1;
             if (path.Flicks is HoldFlicks chain)
             {
@@ -349,7 +355,6 @@ namespace Freeman
                 if (chain.Touch(previousRight, right, previous, seconds, approachSeconds)) contact.RightHand = true;
                 leftContact = chain.Near(left);
                 rightContact = chain.Near(right);
-                contact.Frontier = chain.RibbonStart;
                 if (chain.Complete) return Judgement.HoldComplete;
             }
             else
@@ -363,7 +368,6 @@ namespace Freeman
                 if (held && continuous) contact.Frontier += Math.Max(0, seconds - Math.Max(previous, path.Start));
                 if (contact.Frontier + TimingEpsilon >= path.End) return Judgement.HoldComplete;
             }
-            contact.LastSampleSeconds = seconds;
             return seconds + TimingEpsilon >= deadline ? Judgement.HoldBreak : (Judgement?)null;
         }
 

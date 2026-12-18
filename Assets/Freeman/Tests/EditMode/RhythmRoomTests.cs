@@ -1653,19 +1653,38 @@ namespace Freeman.Tests
             var chain = judge.Path(index).Flicks;
             var firstStep = chain.Center(1);
             double start = map.BeatToSeconds(hold.Beat), end = map.BeatToSeconds(hold.EndBeat);
-            judge.Step(start, new HandSample(true, origin, origin, .02f, true), default);
+            judge.Step(start, RhythmTests.TapAt(origin), default);
+            Assert.That(chain.Consumed, Is.EqualTo(3));
+            var root = playfield.Find($"Note {index} {(hold.RightHand ? "R" : "L")}");
+            var bright = root.Find("Hold ribbon").GetComponent<LineRenderer>();
+            stage.Render(default, default, start);
+            Assert.IsTrue(bright.enabled);
+            Assert.That(Vector3.Distance(bright.GetPosition(0), firstStep - origin), Is.LessThan(.005f));
             judge.Step(start + .04, new HandSample(true, firstStep, origin, .04f), default);
             judge.Step(end + .1, default, default);
             stage.Render(default, default, end + .1);
             Assert.AreEqual(NoteState.Holding, judge.States[index]);
-            var root = playfield.Find($"Note {index} {(hold.RightHand ? "R" : "L")}");
             Assert.That(root.gameObject.activeSelf, Is.True);
-            var bright = root.Find("Hold ribbon").GetComponent<LineRenderer>();
             Assert.That(root.Find("Covered ribbon"), Is.Null);
             Assert.That(bright.enabled, Is.True);
             Assert.That(chain.Consumed, Is.EqualTo(4));
-            Assert.That(Vector3.Distance(bright.GetPosition(0), chain.Center(chain.Consumed) - origin), Is.LessThan(.005f));
+            Assert.That(Vector3.Distance(bright.GetPosition(0), chain.Center(2) - origin), Is.LessThan(.005f));
             Assert.That(Vector3.Distance(root.Find("Hold cursor").localPosition, Point(hold.EndBeat) - origin), Is.LessThan(.005f));
+
+            // Leave the last two points credited but untouched. They must remain
+            // drawable even after the score event and the cursor's normal fade.
+            for (int k = 2; k <= chain.Count - 3; k++)
+                judge.Step(end + .1 + .1 * k / chain.Count, new HandSample(true, chain.Center(k), chain.Center(k), 0), default);
+            stage.Render(default, default, end + .2);
+            Assert.AreEqual(NoteState.Hit, judge.States[index]);
+            Assert.IsFalse(chain.Cleared);
+            Assert.IsTrue(root.gameObject.activeInHierarchy && bright.enabled);
+            Assert.That(Vector3.Distance(bright.GetPosition(0), chain.Center(chain.Count - 2) - origin), Is.LessThan(.005f));
+            var tail = chain.Center(chain.Count - 1);
+            judge.Step(end + .21, default, new HandSample(true, tail, tail, .01f));
+            stage.Render(default, default, end + .21);
+            Assert.IsTrue(chain.Cleared);
+            Assert.IsFalse(root.gameObject.activeInHierarchy && bright.enabled);
         }
 
         static void VerifySettingsView(Camera camera, RectTransform panel, RectTransform poster)

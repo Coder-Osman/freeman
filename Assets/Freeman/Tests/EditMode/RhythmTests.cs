@@ -13,6 +13,8 @@ namespace Freeman.Tests
             Beatmap.Parse(Song, "{\"ar\":600,\"trail\":" + trail + ",\"notes\":" + notes + "}");
         static Beatmap Single(string extra = "") => Parse("[{\"t\":0,\"x\":0,\"y\":0,\"rh\":false" + extra + "}]");
         static HandSample At(Vector3 p, bool pressed = true) => new HandSample(true, p, p, .02f, pressed);
+        internal static HandSample TapAt(Vector3 target) =>
+            new HandSample(true, target, target - Vector3.up * .02f, .02f);
         static HandSample TapApproach(Vector3 target)
         {
             const float speed = 1.2f;
@@ -644,6 +646,94 @@ namespace Freeman.Tests
             Assert.AreEqual(2000,j.Score); Assert.AreEqual(2,j.Combo);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void MissingOrInvalidHeadNeverUnlocksTheMovingHold(bool directional)
+        {
+            var map = Single((directional ? ",\"swing\":0" : "") + ",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f, approachSeconds: 2);
+            var chain = judge.Path(0).Flicks;
+            var head = chain.Center(0);
+            double start = map.BeatToSeconds(0);
+            judge.Step(start - .06, At(head, false), Off);
+            judge.Step(start - .04, Off, At(head, true));
+            // Wrong Flick direction, or a Tap 20 cm off-axis inside the body sphere.
+            var point = directional ? head : head + Vector3.right * .2f;
+            judge.Step(start, new HandSample(true, point, point + Vector3.up * .02f, .02f), Off);
+            judge.Step(start + .06, At(chain.Center(3), false), Off);
+            Assert.AreEqual(NoteState.Pending, judge.States[0]);
+            Assert.Zero(chain.Consumed);
+            Assert.AreEqual(start, judge.HoldFrontier(0));
+            judge.Step(start + .11, TapAt(head), Off);
+            for (int i = 1; i < chain.Count; i++)
+                judge.Step(start + .12 + i * .01, At(chain.Center(i), false), Off);
+            Assert.AreEqual(NoteState.Miss, judge.States[0]);
+            Assert.Zero(chain.Consumed);
+            Assert.Zero(judge.Score);
+            Assert.Zero(judge.Combo);
+            Assert.AreEqual(1, judge.HoldMiss);
+            Assert.Zero(judge.HoldsBroken);
+        }
+
+        [TestCase(0f, false)]
+        [TestCase(.25f, true)]
+        public void MovingHoldTapHeadUsesTheConfiguredTapPrediction(float prediction, bool valid)
+        {
+            var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f, tapPredictionSeconds: prediction);
+            var chain = judge.Path(0).Flicks;
+            judge.Step(map.BeatToSeconds(0), TapApproach(chain.Center(0)), Off);
+            Assert.AreEqual(valid ? NoteState.Holding : NoteState.Pending, judge.States[0]);
+            Assert.AreEqual(valid ? 3 : 0, chain.Consumed);
+            Assert.AreEqual(valid, chain.Struck(0));
+            Assert.IsFalse(chain.Struck(1));
+        }
+
+        [Test] public void MovingHoldFlickRequiresValidDirectionBeforeTracingEvenOnTheSameStroke()
+        {
+            var map = Single(",\"swing\":0,\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f, approachSeconds: 2);
+            var chain = judge.Path(0).Flicks;
+            var head = chain.Center(0);
+            double start = map.BeatToSeconds(0);
+            judge.Step(start - .05, new HandSample(true, chain.Center(4), head, .02f), Off);
+            Assert.Zero(chain.Consumed);
+            judge.Step(start, Off, TapAt(head));
+            Assert.AreEqual(NoteState.Holding, judge.States[0]);
+            Assert.AreEqual(3, chain.Consumed);
+            Assert.IsTrue(judge.LastContactWasRight(0));
+            Assert.AreEqual(1, judge.Combo);
+        }
+
+        [Test] public void CreditedTailRemainsPlayableWithoutAnotherScoreComboOrImpulse()
+        {
+            var map = Single(",\"hold\":[{\"t\":4,\"x\":8,\"y\":0}]");
+            var judge = new RhythmJudge(map, .7f, approachSeconds: 2);
+            var chain = judge.Path(0).Flicks;
+            Assert.AreEqual(3, chain.Count);
+            var events = new System.Collections.Generic.List<Judgement>();
+            judge.Judged += (_, result) => events.Add(result);
+            double start = map.BeatToSeconds(0);
+            judge.Step(start, TapAt(chain.Center(0)), Off);
+            Assert.AreEqual(NoteState.Hit, judge.States[0]);
+            Assert.IsTrue(chain.Complete);
+            Assert.IsFalse(chain.Cleared);
+            double visible = judge.HoldFrontier(0);
+            judge.Step(start + .02, Off, At(chain.Center(1), false));
+            Assert.IsTrue(chain.Struck(1));
+            Assert.Greater(judge.HoldFrontier(0), visible);
+            Assert.Less(judge.HoldFrontier(0), judge.Path(0).End);
+            judge.Step(start + .04, Off, At(chain.Center(2), false));
+            Assert.IsTrue(chain.Cleared);
+            Assert.AreEqual(judge.Path(0).End, judge.HoldFrontier(0));
+            Assert.AreEqual(1, judge.HoldPerfect);
+            Assert.AreEqual(1, judge.Combo);
+            Assert.AreEqual(1500, judge.Score);
+            Assert.IsFalse(judge.LastContactWasRight(0));
+            Assert.IsFalse(judge.LeftOnHold || judge.RightOnHold);
+            CollectionAssert.AreEqual(new[] { Judgement.HoldStart, Judgement.HoldComplete }, events);
+        }
+
         [Test] public void HoldFlicksCarrySpacingAroundCornersAndIncludeTheExactTail()
         {
             var corner = Vector3.right * .07f;
@@ -664,13 +754,16 @@ namespace Freeman.Tests
             Assert.IsFalse(chain.TryStrike(1));
             Assert.IsTrue(chain.TryStrike(0));
             Assert.AreEqual(3, chain.Consumed);
+            Assert.That(chain.RibbonStart, Is.EqualTo(1d / 9).Within(1e-6));
             Assert.IsFalse(chain.TryStrike(0));
             Assert.IsTrue(chain.Struck(0));
             Assert.IsFalse(chain.Struck(1));
             Assert.IsFalse(chain.TryStrike(4));
             Assert.IsTrue(chain.TryStrike(2));
+            Assert.That(chain.RibbonStart, Is.EqualTo(3d / 9).Within(1e-6));
             Assert.AreEqual(5, chain.Consumed);
-            Assert.IsTrue(chain.TryStrike(1)); // Earlier contact cannot retract or add to the prefix.
+            Assert.IsFalse(chain.TryStrike(1), "A skipped, earlier contact cannot play again");
+            Assert.IsFalse(chain.Struck(1), "Cleared by a later strike, not directly hit");
             Assert.AreEqual(5, chain.Consumed);
             Assert.IsFalse(chain.TryStrike(2));
             Assert.IsTrue(chain.TryStrike(5));
@@ -680,6 +773,11 @@ namespace Freeman.Tests
             Assert.AreEqual(10, chain.Consumed);
             Assert.IsTrue(chain.Complete);
             Assert.IsFalse(chain.Struck(9));
+            Assert.IsFalse(chain.Cleared);
+            Assert.Less(chain.RibbonStart, 1);
+            Assert.IsTrue(chain.TryStrike(9));
+            Assert.IsTrue(chain.Cleared);
+            Assert.AreEqual(1, chain.RibbonStart);
         }
 
         [TestCase(.12f)] [TestCase(.25f)] [TestCase(.5f)]
@@ -691,12 +789,13 @@ namespace Freeman.Tests
             Assert.That(chain.Count, Is.EqualTo(1 + Math.Ceiling(judge.Path(0).Length * 6 / radius)));
             Assert.That(Vector3.Distance(chain.Center(0), chain.Center(1)), Is.EqualTo(radius / 6).Within(1e-5f));
             double time = map.BeatToSeconds(0);
-            judge.Step(time, At(chain.Center(0) + Vector3.up * (radius + .001f), false), Off);
-            Assert.AreEqual(0, chain.Consumed);
-            var touch = At(chain.Center(0) + Vector3.up * (radius - .001f), false);
-            judge.Step(time + .01, touch, Off);
-            judge.Step(time + .02, touch, Off);
+            judge.Step(time, TapAt(chain.Center(0)), Off);
             Assert.AreEqual(3, chain.Consumed);
+            judge.Step(time + .01, Off, At(chain.Center(1) + Vector3.up * (radius + .001f), false));
+            Assert.AreEqual(3, chain.Consumed);
+            judge.Step(time + .02, Off, At(chain.Center(1) + Vector3.up * (radius - .001f), false));
+            Assert.IsTrue(chain.Struck(1));
+            Assert.AreEqual(4, chain.Consumed);
             Assert.AreEqual(0, judge.Perfect);
             Assert.AreEqual(0, judge.Score);
         }
@@ -707,7 +806,7 @@ namespace Freeman.Tests
             var judge = new RhythmJudge(map, .7f, approachSeconds: 1);
             var chain = judge.Path(0).Flicks;
             double time = map.BeatToSeconds(0) + .09;
-            judge.Step(time, At(chain.Center(0), false), Off);
+            judge.Step(time, TapAt(chain.Center(0)), Off);
             Assert.AreEqual(3, chain.Consumed);
             Assert.Zero(judge.HoldPerfect + judge.HoldGood + judge.HoldMiss);
             Assert.Zero(judge.Score);
@@ -729,7 +828,8 @@ namespace Freeman.Tests
             var judge = new RhythmJudge(map, .7f, approachSeconds: 2);
             var chain = judge.Path(0).Flicks;
             double time = map.BeatToSeconds(0);
-            for (int i = 0; i <= chain.Count - 4; i++)
+            judge.Step(time, TapAt(chain.Center(0)), Off);
+            for (int i = 1; i <= chain.Count - 4; i++)
                 judge.Step(time + i * .01, At(chain.Center(i), false), Off);
             Assert.AreEqual(chain.Count - 1, chain.Consumed);
             Assert.Less(judge.HoldFrontier(0), judge.Path(0).End);
@@ -739,9 +839,9 @@ namespace Freeman.Tests
             Assert.AreEqual(1, judge.HoldPerfect);
         }
 
-        [Test] public void FastStrokeCanCrossHeadAndTailInOneTrackedFrame()
+        [Test] public void FastStrokeCanCrossFlickHeadAndTailInOneTrackedFrame()
         {
-            var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
+            var map = Single(",\"swing\":90,\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
             var judge = new RhythmJudge(map, .7f, approachSeconds: 2);
             var chain = judge.Path(0).Flicks;
             var head = chain.Center(0);
@@ -758,7 +858,7 @@ namespace Freeman.Tests
             var judge = new RhythmJudge(map, .7f);
             var chain = judge.Path(0).Flicks;
             Assert.That(chain.Count, Is.InRange(2, 3));
-            judge.Step(map.BeatToSeconds(0), At(chain.Center(0), false), Off);
+            judge.Step(map.BeatToSeconds(0), TapAt(chain.Center(0)), Off);
             Assert.IsTrue(chain.Complete);
             Assert.AreEqual(1, judge.HoldPerfect);
             Assert.AreEqual(1, judge.HoldsCompleted);
@@ -767,7 +867,8 @@ namespace Freeman.Tests
         [Test] public void HoldMustBeFollowedAndAwardsCompletionOnce()
         {
             var m = Single(",\"hold\":[{\"t\":1,\"x\":0,\"y\":30}]"); var j = new RhythmJudge(m,.7f);
-            for (int i=0;i<=14;i++) { double time=.38+i*.02, beat=m.SecondsToBeat(time); j.Step(time,At(m.Position(m.Notes[0],beat,beat,.7f)),Off); }
+            j.Step(.38, TapAt(m.WorldPosition(m.Notes[0], 0, .7f)), Off);
+            for (int i=1;i<=14;i++) { double time=.38+i*.02, beat=m.SecondsToBeat(time); j.Step(time,At(m.Position(m.Notes[0],beat,beat,.7f)),Off); }
             Assert.AreEqual(1,j.HoldsCompleted); Assert.AreEqual(1500,j.Score); Assert.AreEqual(0,j.HoldsBroken);
         }
 
@@ -782,7 +883,7 @@ namespace Freeman.Tests
             var judge = new RhythmJudge(map, .7f, flickHitRadius: radius, approachSeconds: 1);
             double start = map.BeatToSeconds(0);
             Vector3 Point(double ratio) => map.WorldPosition(map.Notes[0], 4 * ratio, .7f);
-            judge.Step(start, At(Point(0)), Off);
+            judge.Step(start, TapAt(Point(0)), Off);
             judge.Step(start + .03, At(Point(fraction), false), Off);
             Assert.AreEqual(first ? 1 : 0, judge.HoldsCompleted);
             var chain = judge.Path(0).Flicks;
@@ -806,7 +907,7 @@ namespace Freeman.Tests
             var map = Single(",\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]");
             var judge = new RhythmJudge(map, .7f, approachSeconds: .12);
             var start = map.BeatToSeconds(0);
-            judge.Step(start, At(map.WorldPosition(map.Notes[0], 0, .7f)), Off);
+            judge.Step(start, TapAt(map.WorldPosition(map.Notes[0], 0, .7f)), Off);
             for (int frame = 1; frame <= 131; frame++)
                 judge.Step(start + frame * .01, At(map.WorldPosition(map.Notes[0], 4, .7f), false), Off);
             Assert.AreEqual(1, judge.HoldsBroken);
@@ -820,7 +921,7 @@ namespace Freeman.Tests
             var judge = new RhythmJudge(map, .7f);
             var head = map.WorldPosition(map.Notes[0], 0, .7f);
             var tail = map.WorldPosition(map.Notes[0], 4, .7f);
-            judge.Step(map.BeatToSeconds(0), At(head), Off);
+            judge.Step(map.BeatToSeconds(0), TapAt(head), Off);
             double finish = map.BeatToSeconds(4) + delay;
             judge.Step(finish - .04, At(head, false), Off);
             judge.Step(finish, At(tail, false), Off);
@@ -833,7 +934,7 @@ namespace Freeman.Tests
             var judge = new RhythmJudge(map, .7f, flickHitRadius: .05f, approachSeconds: 1);
             double start = map.BeatToSeconds(0);
             Vector3 Point(double ratio) => map.WorldPosition(map.Notes[0], 4 * ratio, .7f);
-            judge.Step(start, At(Point(0)), Off);
+            judge.Step(start, TapAt(Point(0)), Off);
             judge.Step(start + .01, At(Point(.15)), Off);
             judge.Step(start + .02, Off, At(Point(.4)));
             judge.Step(start + .03, Off, At(Point(.5)));
@@ -851,7 +952,7 @@ namespace Freeman.Tests
             var judge = new RhythmJudge(map, .7f, flickHitRadius: .05f, approachSeconds: 1);
             double start = map.BeatToSeconds(0);
             Vector3 Point(double ratio) => map.WorldPosition(map.Notes[0], 4 * ratio, .7f);
-            judge.Step(start, At(Point(0)), Off);
+            judge.Step(start, TapAt(Point(0)), Off);
             judge.Step(start + .01, At(Point(.20)), Off);
             judge.Step(start + .02, Off, At(Point(.75)));
             judge.Step(start + .03, Off, At(Point(1)));
@@ -871,7 +972,7 @@ namespace Freeman.Tests
             var judge = new RhythmJudge(map, .7f, null, null, null, null, holdRadius);
             var target = map.WorldPosition(map.Notes[0], map.Notes[0].Beat, .7f);
 
-            judge.Step(map.BeatToSeconds(map.Notes[0].Beat), At(target), Off);
+            judge.Step(map.BeatToSeconds(map.Notes[0].Beat), TapAt(target), Off);
             double end = map.BeatToSeconds(map.Notes[0].EndBeat);
             for (int frame = 1; frame <= 50; frame++)
                 judge.Step(map.BeatToSeconds(map.Notes[0].Beat) + frame * .02, At(target + Vector3.right * .25f), Off);
@@ -890,7 +991,7 @@ namespace Freeman.Tests
             double step = (endSeconds - startSeconds) / 20;
             var target = map.WorldPosition(map.Notes[0], map.Notes[0].Beat, .7f);
 
-            judge.Step(startSeconds, At(target), Off);
+            judge.Step(startSeconds, TapAt(target), Off);
             for (int index = 1; index <= 20; index++)
             {
                 double seconds = index == 20 ? endSeconds : startSeconds + step * index;
@@ -916,7 +1017,7 @@ namespace Freeman.Tests
             double step = (endSeconds - startSeconds) / 20;
             var target = map.WorldPosition(map.Notes[0], map.Notes[0].Beat, .7f);
 
-            judge.Step(startSeconds, At(target), Off);
+            judge.Step(startSeconds, TapAt(target), Off);
             for (int index = 1; index <= 20; index++)
             {
                 double seconds = index == 20 ? endSeconds : startSeconds + step * index;
@@ -944,7 +1045,7 @@ namespace Freeman.Tests
             var target = Vector3.forward * .7f;
             var events = new System.Collections.Generic.List<(Judgement Result, double Seconds, bool Right)>();
             judge.Judged += (index, result) => events.Add((result, judge.JudgementSeconds, judge.LastContactWasRight(index)));
-            judge.Step(beatTime - .05, At(target), Off);
+            judge.Step(beatTime - .05, TapAt(target), Off);
             judge.Step(beatTime, Off, At(target, false));
             judge.Step(tailTime, Off, At(target, false));
             Assert.IsEmpty(events);
@@ -957,7 +1058,7 @@ namespace Freeman.Tests
         [Test] public void LostTrackingBreaksHoldAndCombo()
         {
             var m=Single(",\"hold\":[{\"t\":2,\"x\":0,\"y\":0}]");var j=new RhythmJudge(m,.7f);
-            j.Step(.38,At(Vector3.forward*.7f),Off);j.Step(.52,Off,Off);
+            j.Step(.38,TapAt(Vector3.forward*.7f),Off);j.Step(.52,Off,Off);
             Assert.AreEqual(NoteState.Holding,j.States[0]);Assert.AreEqual(0,j.HoldsBroken);
             j.Step(m.BeatToSeconds(m.Notes[0].EndBeat) + RhythmJudge.HoldGraceSeconds,Off,Off);
             Assert.AreEqual(1,j.HoldsBroken);Assert.AreEqual(0,j.Combo);Assert.AreEqual(0,j.HoldsCompleted);
@@ -1020,7 +1121,9 @@ namespace Freeman.Tests
                     if(index>=0)
                     {
                         var note = m.Notes[index];
-                        hands[h] = note.Hold.Length > 1 ? At(m.Position(note,beat,beat,.7f)) : TapApproach(m.WorldPosition(note,note.Beat,.7f));
+                        var point = m.Position(note, beat, beat, .7f);
+                        hands[h] = note.Hold.Length <= 1 ? TapApproach(m.WorldPosition(note, note.Beat, .7f)) :
+                            j.States[index] == NoteState.Pending ? TapAt(point) : At(point);
                     }
                 }
                 j.Step(seconds,hands[0],hands[1]);
@@ -1054,7 +1157,10 @@ namespace Freeman.Tests
             var m = Parse("[{\"t\":0,\"x\":0,\"y\":0,\"hold\":[{\"t\":4,\"x\":0,\"y\":0}]}]",
                 "[{\"t\":0,\"v\":1},{\"t\":8}]");
             var standing = new RhythmJudge(m,.7f); var walking = new RhythmJudge(m,.7f);
-            for(int i=0;i<=135;i++)
+            var hit = TapAt(Vector3.forward * .7f);
+            standing.Step(.38, hit, Off);
+            walking.Step(.38, hit, Off);
+            for(int i=1;i<=135;i++)
             {
                 double time=.38+i*.01,beat=m.SecondsToBeat(time);
                 standing.Step(time,At(Vector3.forward*.7f),Off);

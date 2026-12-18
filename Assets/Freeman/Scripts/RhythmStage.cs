@@ -370,7 +370,12 @@ namespace Freeman
                 bool manualHold = state == NoteState.Holding && !game.AutomaticHits;
                 if (manualHold) holdOpacity = Mathf.Max(holdOpacity, .35f);
                 bool holdCursor = RhythmNoteVisuals.ShowHoldCursor(note,state) && holdOpacity > 0;
-                bool visible = active && (frame.Visible || holdCursor || manualHold);
+                var path = game.Judge.Path(i);
+                // Credited points remain on the ribbon until the hand crosses them.
+                // An untouched tail fades out during the existing catch-up window.
+                float tailAlpha = !game.AutomaticHits && state == NoteState.Hit && path?.Flicks is { Cleared: false }
+                    ? Mathf.Clamp01((float)(1 - (seconds - path.End) / RhythmJudge.HoldGraceSeconds)) : 0;
+                bool visible = active && (frame.Visible || holdCursor || manualHold || tailAlpha > 0);
                 view.Root.gameObject.SetActive(visible);
                 if (!visible) continue;
                 view.Head.Draw(frame, opacityBlock);
@@ -389,14 +394,14 @@ namespace Freeman
                         autoHands[note.RightHand ? 1 : 0].localPosition = target + view.HoldCursor.transform.localPosition;
                     // A nondirectional circle faces the viewer; no old flick arrow rotates here.
                     view.HoldCursor.transform.rotation = game.head.rotation;
+                    float ribbonAlpha = state == NoteState.Pending ? frame.Alpha * .45f : state == NoteState.Hit ? tailAlpha * .75f : .75f;
                     RhythmNoteVisuals.SetOpacity(view.Trail, view.GoldHold ? IceNoteSkin.GoldRibbon : holdColor,
-                        state == NoteState.Pending ? frame.Alpha * .45f : .75f, opacityBlock);
+                        ribbonAlpha, opacityBlock);
                     RhythmNoteVisuals.SetOpacity(view.HoldCursor, view.GoldHold ? IceNoteSkin.GoldCursor : holdColor,
                         holdOpacity, opacityBlock);
-                    var path = game.Judge.Path(i);
                     double from = game.AutomaticHits ? (state == NoteState.Holding ? seconds : path.Start) : game.Judge.HoldFrontier(i);
                     double to = game.Judge.VisibleEnd(i, seconds);
-                    view.Trail.enabled = (state == NoteState.Pending || state == NoteState.Holding) && from < to;
+                    view.Trail.enabled = (state == NoteState.Pending || state == NoteState.Holding || tailAlpha > 0) && from < to;
                     if (holdCursor) corridor?.Protect(target + view.HoldCursor.transform.localPosition, view.Head.DisplayRadius * 1.35f);
                     if (view.Trail.enabled)
                     {

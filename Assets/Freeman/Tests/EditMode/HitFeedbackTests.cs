@@ -100,7 +100,7 @@ namespace Freeman.Tests
             {
                 seconds = map.BeatToSeconds(note.Beat) + frame * .02;
                 var position = map.WorldPosition(note, map.SecondsToBeat(seconds), .7f);
-                var contact = new HandSample(true, position, position, .02f, true);
+                var contact = frame == 0 ? RhythmTests.TapAt(position) : new HandSample(true, position, position, .02f);
                 bool right = frame < 25 ? !chartRight : chartRight;
                 judge.Step(seconds, !right || frame == 24 ? contact : default, right || frame == 24 ? contact : default);
                 feedback.FlushHaptics();
@@ -118,7 +118,7 @@ namespace Freeman.Tests
             var judge = new RhythmJudge(map, .7f);
             double beatTime = map.BeatToSeconds(note.Beat);
             var position = map.WorldPosition(note, note.Beat, .7f);
-            var hand = new HandSample(true, position, position, .02f);
+            var hand = RhythmTests.TapAt(position);
             judge.Judged += (index, result) => feedback.OnJudged(index, result, judge.JudgementSeconds, judge.LastContactWasRight(index));
             judge.Step(beatTime - .045, hand, default);
             feedback.FlushHaptics();
@@ -142,7 +142,7 @@ namespace Freeman.Tests
             {
                 double seconds = beatTime + offset;
                 var target = map.WorldPosition(note, map.SecondsToBeat(beatTime + (pathOffset ?? offset)), judge.Reach);
-                var hand = new HandSample(true, target, target, .02f, pressed);
+                var hand = offset == 0 ? RhythmTests.TapAt(target) : new HandSample(true, target, target, .02f, pressed);
                 judge.Step(seconds, left ? hand : default, right ? hand : default);
                 feedback.FlushHaptics(seconds, judge.LeftOnHold, judge.RightOnHold);
             }

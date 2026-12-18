@@ -59,8 +59,8 @@ namespace Freeman
         }
     }
 
-    // One compact chain per moving Hold. Consumed is a prefix length, while
-    // struck records only actual contacts, including those inside that prefix.
+    // Consumed counts points credited for scoring. firstLive tracks the point
+    // after the last physical strike. Only that strike trims the ribbon.
     internal sealed class HoldFlicks
     {
         readonly Vector3[] centers;
@@ -71,9 +71,10 @@ namespace Freeman
         public int Count => centers.Length;
         public int Consumed { get; private set; }
         public bool Complete => Consumed == Count;
-        // Keep a short cap visible when only the very last ball remains.
-        public double RibbonStart => Complete ? times[Count - 1] : Consumed == Count - 1
-            ? (times[Count - 2] + times[Count - 1]) * .5 : times[Consumed];
+        public bool Cleared => firstLive == Count;
+        // Keep a short cap visible when the final point has not been struck.
+        public double RibbonStart => Cleared ? times[Count - 1] : firstLive == Count - 1
+            ? (times[Count - 2] + times[Count - 1]) * .5 : times[firstLive];
         internal Vector3 Center(int index) => centers[index];
         internal bool Struck(int index) => struck[index];
 
@@ -110,19 +111,19 @@ namespace Freeman
 
         internal bool TryStrike(int index)
         {
-            if (index < firstLive || index > Consumed || Complete || struck[index]) return false;
+            if (index < firstLive || index > Consumed || index >= Count) return false;
             struck[index] = true;
             Consumed = Math.Min(Count, Math.Max(Consumed, index + 3));
-            while (firstLive < Count && struck[firstLive]) firstLive++;
+            firstLive = index + 1;
             return true;
         }
 
         public void Start(HandSample hand, double seconds, double lead)
         {
-            TryStrike(0);
+            if (!TryStrike(0)) return;
             // A single frame may contain both the head and the rest of a stroke.
             Vector3 span = hand.Position - hand.Previous;
-            if (Complete || hand.DeltaSeconds <= 0 || hand.DeltaSeconds >= .1f || span.sqrMagnitude < 1e-12f) return;
+            if (Cleared || hand.DeltaSeconds <= 0 || hand.DeltaSeconds >= .1f || span.sqrMagnitude < 1e-12f) return;
             float t = Mathf.Clamp01(Vector3.Dot(centers[0] - hand.Previous, span) / span.sqrMagnitude);
             Vector3 point = hand.Previous + t * span;
             Touch(new HandSample(true, point, point, 0), hand, seconds - (1 - t) * hand.DeltaSeconds, seconds, lead);
@@ -130,14 +131,14 @@ namespace Freeman
 
         public void PlayUntil(double seconds)
         {
-            while (!Complete && times[Consumed] <= seconds) TryStrike(Consumed);
+            while (!Cleared && times[firstLive] <= seconds) TryStrike(firstLive);
         }
 
         // Resolve closest approaches in travel order so a fast stroke can
         // cross several balls, but a single resting contact cannot cascade.
         public bool Touch(HandSample previous, HandSample hand, double start, double end, double lead)
         {
-            if (!hand.Tracked || Complete) return false;
+            if (!hand.Tracked || firstLive == 0 || Cleared) return false;
             bool sweep = previous.Tracked && hand.DeltaSeconds > 0 && hand.DeltaSeconds < .1f &&
                 end > start && end - start < .1;
             Vector3 origin = sweep ? previous.Position : hand.Position;
@@ -147,13 +148,12 @@ namespace Freeman
 
             int before = Consumed;
             float after = 0;
-            while (!Complete && after < 1)
+            while (!Cleared && after < 1)
             {
                 int best = -1;
                 float earliest = 1, nearest = float.PositiveInfinity;
-                for (int i = firstLive; i <= Consumed && times[i] <= end + lead; i++)
+                for (int i = firstLive; i < Count && i <= Consumed && times[i] <= end + lead; i++)
                 {
-                    if (struck[i]) continue;
                     Vector3 delta = centers[i] - origin;
                     float t = squared > 1e-12f ? Vector3.Dot(delta, motion) / squared : 1;
                     if (t > 1)
@@ -174,6 +174,8 @@ namespace Freeman
                 TryStrike(best);
                 after = earliest;
             }
+            // Only new credit can transfer the scoring hand. Tail-only strikes
+            // still advance firstLive after the Perfect has been earned.
             return Consumed > before;
         }
 
