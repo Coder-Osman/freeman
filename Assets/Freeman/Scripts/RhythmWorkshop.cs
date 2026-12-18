@@ -245,7 +245,11 @@ namespace Freeman
             else dragElapsed = 0;
 
             var position = scene.InverseTransformPoint(game.rightController.TransformPoint(Vector3.forward * TipOffset));
-            bool canEdit = right.Tracked && inArea && HasMusic && !busy;
+            bool canEdit = right.Tracked && inArea && HasMusic && !busy &&
+                !panel.Dragging && !wasAdjustingTime && !panel.ShowingProject;
+            if (canEdit && !playing && tool is Tool.Tap or Tool.Flick or Tool.Hold or Tool.Move or Tool.Point)
+                position = Stabilize(position);
+            else sampleCount = 0;
             Quaternion facing = Quaternion.identity;
             if (panel.ShowingSphere) canEdit = false;
             else if (canEdit && !ProjectToSurface(ref position, out facing))
@@ -429,6 +433,7 @@ namespace Freeman
             if (!HasMusic || busy) return;
             Pause();
             time = Math.Max(0, Math.Min(Duration, where));
+            sampleCount = 0;
             if (message == HandsFull || message.StartsWith("长条中途")) message = "";
             if (time < viewStart || time > viewStart + ViewLength) CenterView();
             dirty = true;
@@ -916,6 +921,7 @@ namespace Freeman
             pendingHold = deleteCandidate = null;
             drawing.Clear();
             tool = next;
+            sampleCount = 0;
             var cursor = next switch
             {
                 Tool.Tap or Tool.AttachTap => WorkshopIcons.Blue,

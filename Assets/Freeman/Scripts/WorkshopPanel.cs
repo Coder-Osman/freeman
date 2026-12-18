@@ -23,6 +23,7 @@ namespace Freeman
     {
         public enum Section { Notes, Path, Project, Sphere }
         internal Action<Section> OnSection;
+        internal bool ShowingProject => currentSection == Section.Project;
         internal bool ShowingSphere => currentSection == Section.Sphere;
         readonly List<RectTransform> keys = new List<RectTransform>();
         WorkshopSphere track;
