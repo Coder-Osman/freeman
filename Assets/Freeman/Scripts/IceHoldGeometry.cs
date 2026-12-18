@@ -34,7 +34,7 @@ namespace Freeman
         }
 
         readonly Section[] sections;
-        readonly float radius;
+        readonly float radius, bevelLength;
         public float Length => sections[sections.Length - 1].Distance;
 
         public IceHoldGeometry(IReadOnlyList<Vector3> points, IReadOnlyList<double> times, Vector3 normal, float radius)
@@ -117,6 +117,20 @@ namespace Freeman
                 result.Add(tip);
             }
             result.Add(samples[samples.Length - 1]);
+            // Keep the first third of the taper, anchored to the authored end.
+            // A short last arm must finish its bend before the bevel starts.
+            float lastRun = length - samples[joints[joints.Count - 2].Last].Distance;
+            bevelLength = Mathf.Min(2 * radius, Mathf.Min(.45f * length, .8f * lastRun)) / 3f;
+            float shoulder = length - bevelLength;
+            for (int i = result.Count - 1; i > 0; i--)
+            {
+                var a = result[i - 1];
+                var b = result[i];
+                if (a.Distance > shoulder) continue;
+                if (a.Distance + 1e-6f < shoulder && shoulder + 1e-6f < b.Distance)
+                    result.Insert(i, Section.Between(a, b, (shoulder - a.Distance) / (b.Distance - a.Distance)));
+                break;
+            }
             sections = result.ToArray();
         }
 
@@ -250,23 +264,29 @@ namespace Freeman
             readonly List<int> indices = new List<int>(1200);
             const int Stride = 5; // fourth face ends at a duplicate of the first corner
 
-            void Vertex(Section s, float radius, Vector3 offset, Vector3 tangent, int face, int scale)
+            void Vertex(Section s, float radius, Vector3 offset, Vector3 tangent, int face, float scale)
             {
+                offset *= scale;
                 vertices.Add(s.Center + offset * radius);
                 radial.Add(offset);
                 axes.Add(tangent);
                 section.Add(new Vector3(s.Distance / radius, scale, face));
             }
 
-            void Ring(Section s, float radius)
+            void Ring(Section s, IceHoldGeometry path)
             {
+                float radius = path.radius;
+                // The original slope takes two radii to reach a point. Stop at
+                // 2/3 width, or wider when the last arm limits the bevel.
+                float inset = Mathf.Max(0, path.bevelLength - (path.Length - s.Distance)) * .5f;
+                float scale = 1 - inset / radius;
                 int first = vertices.Count;
                 var tangent = Vector3.Cross(s.Side, s.Up).normalized;
-                Vertex(s, radius, s.Side, tangent, 0, 1);
-                Vertex(s, radius, s.Up * .83f, tangent, 1, 1);
-                Vertex(s, radius, -s.Side, tangent, 2, 1);
-                Vertex(s, radius, s.Up * -.83f, tangent, 3, 1);
-                Vertex(s, radius, s.Side, tangent, 4, 1);
+                Vertex(s, radius, s.Side, tangent, 0, scale);
+                Vertex(s, radius, s.Up * .83f, tangent, 1, scale);
+                Vertex(s, radius, -s.Side, tangent, 2, scale);
+                Vertex(s, radius, s.Up * -.83f, tangent, 3, scale);
+                Vertex(s, radius, s.Side, tangent, 4, scale);
                 for (int i = first; i < first + 4; i++)
                 {
                     if (first == 1) Triangle(0, i + 1, i);
@@ -299,16 +319,16 @@ namespace Freeman
                 section.Clear();
                 indices.Clear();
                 Vertex(a, radius, Vector3.zero, Vector3.zero, 0, 0);
-                Ring(a, radius);
+                Ring(a, path);
                 float distance = a.Distance;
                 for (int i = first + 1; i <= last; i++)
                 {
                     var s = path.sections[i];
                     if (s.Distance - distance < 1e-6f || b.Distance - s.Distance < 1e-6f) continue;
-                    Ring(s, radius);
+                    Ring(s, path);
                     distance = s.Distance;
                 }
-                Ring(b, radius);
+                Ring(b, path);
                 int end = vertices.Count;
                 Vertex(b, radius, Vector3.zero, Vector3.zero, 0, 0);
                 for (int i = end - Stride; i < end - 1; i++) Triangle(i, i + 1, end);
