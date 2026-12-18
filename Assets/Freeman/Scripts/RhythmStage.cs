@@ -36,6 +36,10 @@ namespace Freeman
         readonly MovementGuide movementGuide;
         readonly ChartHandPath[] autoPaths;
         readonly Transform[] autoHands;
+        readonly Transform actor;
+        readonly TutorialFigure performer;
+        float walked;
+        double lastActorBeat = double.NaN;
         readonly Material handMaterial;
         Vector3 viewingPosition;
         float viewingYaw;
@@ -88,6 +92,12 @@ namespace Freeman
             flick = RhythmNoteVisuals.TransparentMaterial(game.rightMaterial);
             holdMaterial = RhythmNoteVisuals.TransparentMaterial(game.neutralMaterial);
             holdMaterial.SetColor(BaseColor,holdColor);
+            if (game.ThirdPerson)
+            {
+                actor = new GameObject("Auto player").transform;
+                actor.SetParent(Root, false);
+                performer = new TutorialFigure(actor, holdMaterial, .82f, faceForward: true);
+            }
             for (int index = 0; index < tapPredictionRays.Length; index++)
             {
                 var rayColor = index == 0 ? new Color32(136,255,204,220) : new Color32(255,204,136,220);
@@ -233,6 +243,8 @@ namespace Freeman
 
         public void ResetAnimations()
         {
+            walked = 0;
+            lastActorBeat = double.NaN;
             resultsPanel.SetActive(false);
             prompts.gameObject.SetActive(true);
             foreach (var view in views)
@@ -278,6 +290,34 @@ namespace Freeman
                 autoHands[i].localPosition = position;
                 autoHands[i].gameObject.SetActive(active && visible);
             }
+        }
+
+        void RenderPerformer(double beat, bool active)
+        {
+            var pose = game.Map.TrailAt(beat);
+            var center = pose.Position(game.Stride) + Vector3.down * .14f;
+            if (beat > lastActorBeat) walked += Vector3.Distance(center, actor.localPosition);
+            else if (beat < lastActorBeat) walked = 0;
+            lastActorBeat = beat;
+            var rotation = Quaternion.Euler(0, (float)pose.Heading, 0);
+            actor.SetLocalPositionAndRotation(center, rotation);
+            actor.gameObject.SetActive(active);
+            if (!active) return;
+
+            Vector3 Hand(int i)
+            {
+                var target = autoHands[i].localPosition - center;
+                if (!autoHands[i].gameObject.activeSelf) return performer.Rest(2 * i - 1);
+                // During long rests the hand spline can span several steps.
+                // Avoid stretching the arms across the room between strikes.
+                target = Vector3.ClampMagnitude(target, game.reach + .23f);
+                autoHands[i].localPosition = center + target;
+                return Quaternion.Inverse(rotation) * target;
+            }
+
+            float distance = RhythmRoomArea.Horizontal(game.head.position - actor.position).magnitude;
+            performer.Pose(Vector3.zero, walked, floorY - actor.position.y, Hand(0), Hand(1),
+                Mathf.SmoothStep(0, .90f, Mathf.InverseLerp(.18f, .58f, distance)));
         }
 
         public void Place(Pose pose, RhythmRoomArea room)
@@ -404,6 +444,7 @@ namespace Freeman
                     if (view.Trail.enabled) path.Draw(view.Trail, from, to, target);
                 }
             }
+            if (actor) RenderPerformer(beat, active);
             movementGuide?.Render(seconds, game.State, lesson != null || (unbounded && game.Map.Sphere == null));
             var judge = game.Judge;
             if (game.State == SessionState.Finished)

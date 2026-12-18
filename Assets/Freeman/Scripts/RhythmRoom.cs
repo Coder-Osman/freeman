@@ -359,7 +359,7 @@ namespace Freeman
         {
             if (applicationPaused) return;
             bool calibrating = !atHome && !locked && !WorkshopActive;
-            int weight = atHome || game.AutoPlaying ? 0 : calibrating ? 100 : realityWeight;
+            int weight = atHome || (game.AutoPlaying && !game.ThirdPerson) ? 0 : calibrating ? 100 : realityWeight;
             bool request = weight > 0;
             bool accepted = setPassthrough(request);
             bool available = !request || accepted;
@@ -1109,8 +1109,17 @@ namespace Freeman
             var chart = song.Current;
             var mode = song.AutoMenu.Mode;
             float stride = Metres(mode.Enabled && stepValue == 0 ? DefaultStep : stepValue);
+            var field = area;
+            var anchor = song.Anchor;
+            if (mode.Enabled && mode.ThirdPerson)
+            {
+                // Give the observer a view of the performer from the start.
+                var preferred = anchor + RhythmRoomArea.Horizontal(song.Facing * Vector3.forward) * 1.7f;
+                var bounds = RhythmRoomArea.Footprint(chart.Map, stride, Metres(reachStep), game.countdownSeconds);
+                if (field.TryFitAnchor(bounds, preferred, Vector2.zero, out var fitted)) anchor = fitted;
+            }
             if (!game.StartRoomChart(chart.Map, song.Music, $"{song.Title}  /  {chart.Level}", stride, Metres(reachStep),
-                area, song.Anchor, eyeHeight, song.ApproachSeconds(chart), options: mode))
+                field, anchor, eyeHeight, song.ApproachSeconds(chart), options: mode))
             {
                 notice = "正在加载音频    A 重试";
                 song.Actions.text = notice;

@@ -3,12 +3,15 @@ using UnityEngine.UI;
 
 namespace Freeman
 {
+    // The master switch always supplies translation. Spectating uses a separate
+    // automatic performer and leaves the two first-person switches off.
     internal struct AutoPlayOptions
     {
-        internal enum Switch { Master, Turn, Hit }
+        internal enum Switch { Master, Turn, Hit, ThirdPerson }
         public bool Enabled { get; private set; }
         public bool Turn { get; private set; }
         public bool Hit { get; private set; }
+        public bool ThirdPerson { get; private set; }
 
         public AutoPlayOptions(bool turn, bool hit) : this() { Turn = turn; Hit = hit; }
 
@@ -17,24 +20,30 @@ namespace Freeman
             Switch.Master => Enabled,
             Switch.Turn => Turn,
             Switch.Hit => Hit,
+            Switch.ThirdPerson => ThirdPerson,
             _ => false
         };
 
         public void Set(Switch control, bool on)
         {
+            if (on && (control == Switch.Turn || control == Switch.Hit)) ThirdPerson = false;
             switch (control)
             {
                 case Switch.Master: Enabled = on; break;
                 case Switch.Turn: Turn = on; break;
                 case Switch.Hit: Hit = on; break;
+                case Switch.ThirdPerson:
+                    ThirdPerson = on;
+                    if (on) Turn = Hit = false;
+                    break;
             }
         }
     }
 
     internal sealed class AutoPlayMenu : RoomCard
     {
-        readonly Image[] rows = new Image[3], tracks = new Image[3], knobs = new Image[3];
-        readonly Text[] labels = new Text[3];
+        readonly Image[] rows = new Image[4], tracks = new Image[4], knobs = new Image[4];
+        readonly Text[] labels = new Text[4];
         readonly CanvasGroup options;
         readonly RectTransform drawer;
         bool expanded;
@@ -56,13 +65,14 @@ namespace Freeman
         internal AutoPlayMenu(RectTransform poster, Font font)
             : base(Group("Auto Play", poster, 1040, 740), font)
         {
-            drawer = Group("Options", root, 232, 144);
+            drawer = Group("Options", root, 232, 210);
             options = drawer.gameObject.AddComponent<CanvasGroup>();
-            var background = Tile("Panel", 0, 0, 232, 144, Dark);
+            var background = Tile("Panel", 0, 0, 232, 210, Dark);
             background.rectTransform.SetParent(drawer, false);
             Add(0, "Master", "Auto Play", root, 145, -327, 192, 52);
-            Add(1, "Turn", "自动转向", drawer, 0, 33, 212, 60);
-            Add(2, "Hit", "自动打击", drawer, 0, -33, 212, 60);
+            Add(1, "Turn", "自动转向", drawer, 0, 66, 212, 60);
+            Add(2, "Hit", "自动打击", drawer, 0, 0, 212, 60);
+            Add(3, "Third person", "第三人称", drawer, 0, -66, 212, 60);
             Draw();
             Hide();
         }
@@ -88,6 +98,7 @@ namespace Freeman
             Paint(0, mode.Enabled);
             Paint(1, mode.Turn);
             Paint(2, mode.Hit);
+            Paint(3, mode.ThirdPerson);
         }
 
         void Paint(int i, bool on)
@@ -112,8 +123,8 @@ namespace Freeman
             root.gameObject.SetActive(false);
         }
 
-        // Keep the gap between the poster and both rows traversable.
-        // No part of that gap is a start button or a third option.
+        // Keep the gap between the poster and all three rows traversable.
+        // No part of that gap is a start button or a fourth option.
         internal bool Look(Vector2 point, double now)
         {
             var button = rows[0].rectTransform;

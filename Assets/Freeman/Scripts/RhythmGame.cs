@@ -50,9 +50,10 @@ namespace Freeman
         public bool RecordingAutoplay => recordingTrack != null;
         AutoPlayOptions autoPlay;
         internal bool AutoPlaying => autoPlay.Enabled;
+        internal bool ThirdPerson => AutoPlaying && autoPlay.ThirdPerson;
         internal bool AutomaticTurn => AutoPlaying && autoPlay.Turn;
         internal bool TutorialPlaying { get; private set; }
-        internal bool AutomaticHits => RecordingAutoplay || (AutoPlaying && autoPlay.Hit);
+        internal bool AutomaticHits => RecordingAutoplay || ThirdPerson || (AutoPlaying && autoPlay.Hit);
         public double? RecordingFrameSeconds { get; set; }
         public double SongSeconds => State == SessionState.Playing ? (RecordingFrameSeconds ?? (AudioSettings.dspTime - dspStart)) : frozenSeconds;
         public double VisualSongSeconds => stage != null ? stage.RenderSeconds : SongSeconds;
@@ -266,7 +267,7 @@ namespace Freeman
             autoPlay = options;
             TutorialPlaying = tutorial;
             LoadChart(map, clip, tutorial ? null : approachSeconds);
-            if (!AutoPlaying) stage.Place(area.PlayfieldPose(map, anchor, stride, eyeHeight), area);
+            if (!AutoPlaying || ThirdPerson) stage.Place(area.PlayfieldPose(map, anchor, stride, eyeHeight), area);
             ScheduleSong();
             return true;
         }
@@ -294,7 +295,7 @@ namespace Freeman
         {
             hitAudioSource.Stop();
             audioSource.Stop();
-            if (AutoPlaying) stage.Recenter();
+            if (AutoPlaying && !ThirdPerson) stage.Recenter();
             ResetJudge();
             dspStart = AudioSettings.dspTime + countdownSeconds;
             ScheduleAudio(0, dspStart);
@@ -387,7 +388,7 @@ namespace Freeman
 
             if (stage == null) return;
             double time = SongSeconds;
-            if (AutoPlaying) stage.FollowPlayer(Map.SecondsToBeat(time));
+            if (AutoPlaying && !ThirdPerson) stage.FollowPlayer(Map.SecondsToBeat(time));
             if (AutoPlaying && AutomaticHits)
             {
                 LeftTracked = RightTracked = false;

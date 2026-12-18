@@ -120,6 +120,90 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
+        public IEnumerator PosterSwitchesKeepTheStageFixedForAWalkingSpectator()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var game = RhythmRoomTests.CreateRoomGame();
+            var room = (RhythmRoom)typeof(RhythmGame).GetField("room", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(game);
+            var head = game.head;
+            head.position = Vector3.up * 1.65f;
+            var poster = OpenPoster(game, room);
+            var controls = poster.Find("Auto Play");
+            var drawer = controls.Find("Options");
+            bool On(string name) => controls.Find(name + "/Switch/Knob").localPosition.x > 0;
+            void Toggle(string control) => Press(room, head, poster, control);
+            void Check(bool turn, bool hit, bool third)
+            {
+                Assert.IsTrue(drawer.gameObject.activeInHierarchy);
+                Assert.AreEqual(turn, On("Options/Turn"));
+                Assert.AreEqual(hit, On("Options/Hit"));
+                Assert.AreEqual(third, On("Options/Third person"));
+            }
+            Assert.IsFalse(On("Master"));
+            Toggle("Master");
+            Check(true, true, false);
+            Toggle("Master");
+            Assert.IsFalse(drawer.gameObject.activeSelf);
+            Toggle("Master");
+            head.LookAt(controls.TransformPoint(new Vector3(248, -259, 0)));
+            Assert.IsFalse(room.Update(true, false, false, default), "The gap must not start the song.");
+            Check(true, true, false);
+            Toggle("Options/Third person");
+            Check(false, false, true);
+            Toggle("Options/Hit");
+            Check(false, true, false);
+            Toggle("Options/Third person");
+            Toggle("Options/Turn");
+            Check(true, false, false);
+            Toggle("Options/Third person");
+            Check(false, false, true);
+            head.LookAt(poster);
+            room.Update(false, false, false, default);
+            Assert.IsFalse(drawer.gameObject.activeSelf);
+            Assert.IsTrue(On("Master"));
+            head.LookAt(controls.Find("Master"));
+            room.Update(false, false, false, default);
+            Check(false, false, true);
+            head.LookAt(poster);
+            Assert.IsTrue(room.Update(true, false, false, default));
+            Assert.IsTrue(game.ThirdPerson && game.AutomaticHits);
+            var field = game.transform.Find("Freeman Playfield (Runtime)");
+            var actor = field.Find("Auto player");
+            var original = new Pose(field.position, field.rotation);
+            void Render(double beat)
+            {
+                game.RecordingFrameSeconds = game.Map.BeatToSeconds(beat);
+                game.SendMessage("LateUpdate");
+                Assert.AreEqual(original.position, field.position);
+                Assert.AreEqual(original.rotation, field.rotation);
+                Assert.That(RhythmRoomArea.Horizontal(actor.localPosition),
+                    Is.EqualTo(RhythmRoomArea.Horizontal(game.Map.TrailPosition(beat, game.Stride))));
+            }
+            Render(0);
+            var start = actor.position;
+            Assert.IsTrue(actor.Find("Performer/Head").gameObject.activeInHierarchy);
+            head.SetPositionAndRotation(head.position + Vector3.right * 1.2f, Quaternion.Euler(-15, 131, 0));
+            var spectator = new Pose(head.position, head.rotation);
+            Render(16);
+            var facing = actor.rotation;
+            Assert.Greater(Vector3.Distance(start, actor.position), .1f);
+            Render(17);
+            Assert.That(Quaternion.Angle(facing, actor.rotation), Is.EqualTo(45).Within(.01));
+            Assert.AreEqual(spectator.position, head.position);
+            Assert.AreEqual(spectator.rotation, head.rotation);
+            var hold = game.Map.Notes.Single(n => n.Beat == 16 && !n.RightHand);
+            var expected = field.TransformPoint(game.Map.WorldPosition(hold, 17, game.reach, game.Stride));
+            Assert.Less(Vector3.Distance(expected, actor.Find("Performer/Screen left hand").position), .001f);
+            Assert.Greater(game.Judge.Perfect, 0);
+            Assert.Zero(game.Judge.Misses);
+            room.Update(false, true, false, default);
+            Assert.IsTrue(room.InLobby);
+            Assert.IsFalse(game.ThirdPerson || game.AutomaticHits || game.AutoPlaying);
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
         public IEnumerator ManualStrikesWithAndWithoutAutomaticTurning()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -146,7 +230,7 @@ namespace Freeman.Tests
                 Assert.True(room.Update(true, false, false, default));
                 Assert.True(game.AutoPlaying);
                 Assert.AreEqual(turn, game.AutomaticTurn);
-                Assert.False(game.AutomaticHits);
+                Assert.False(game.ThirdPerson || game.AutomaticHits);
                 var field = game.transform.Find("Freeman Playfield (Runtime)");
                 Assert.IsNull(field.Find("Auto player"));
                 Assert.IsNull(field.Find("Auto left hand"));
@@ -190,7 +274,7 @@ namespace Freeman.Tests
             Press(room, head, poster, "Master");
             head.LookAt(poster);
             Assert.IsTrue(room.Update(true, false, false, default));
-            Assert.IsFalse(game.AutoPlaying || game.AutomaticHits);
+            Assert.IsFalse(game.AutoPlaying || game.AutomaticHits || game.ThirdPerson);
             yield return new ExitPlayMode();
         }
 
