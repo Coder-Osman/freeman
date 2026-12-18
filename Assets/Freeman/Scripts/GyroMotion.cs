@@ -11,7 +11,9 @@ namespace Freeman
         const float ApproachSeconds = 2.45f;
         public const float Contact = ApproachSeconds / TravelSpeed;
         const float SpinHz = 3.47f, PrecessionHz = .79f, Tilt = 32 * Deg2Rad;
-        const float EntryHeight = .655f, ApexHeight = .84f;
+        // Start with the tip just inside the top of the results view. Only the
+        // first straight descent changes; the lift, strike and orbit keep their timing.
+        const float EntryHeight = 1.30f, ApexHeight = .84f;
         const float FallDuration = .375f; // 0.25 s at the current travel speed.
         const float ApexTime = ApproachSeconds - FallDuration;
         // Stretch only the rising half of the parabola. Both sides meet at zero velocity.

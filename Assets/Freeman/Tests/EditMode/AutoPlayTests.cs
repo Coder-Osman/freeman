@@ -471,7 +471,8 @@ namespace Freeman.Tests
             float lift=apex-2*fall*Mathf.Sqrt(.5f);
             float peak=Height(apex);
             Assert.AreEqual(152.88f,peak,.001f);
-            Assert.Greater(peak,Height(0));
+            Assert.Greater(Height(0),peak);
+            Assert.Greater(Height(0)-Height(.25f),35f,"The opening drop must be visible in the first quarter second");
             Assert.Less(Height(lift),Height(0));
             Assert.AreEqual(.5f*peak,Height(lift),.001f);
             Assert.AreEqual(.5f*(Height(0)+Height(lift)),Height(.5f*lift),.001f);
@@ -630,7 +631,7 @@ namespace Freeman.Tests
                 Assert.AreEqual(120f,Vector3.Angle(spokes[i],spokes[(i+1)%3]),.01f);
             Assert.AreEqual(2,wheel.Cast<Transform>().Count(t=>t.name=="Spin index"));
             float entryY = gyro.localPosition.y;
-            Assert.Greater(entryY-GyroMotion.Rest.y,110);
+            Assert.Greater(entryY-GyroMotion.Rest.y,220);
             var centre=results.localPosition;
             var rest=results.localRotation;
             var rule=results.Find("Stats rule");
@@ -651,11 +652,18 @@ namespace Freeman.Tests
                     Assert.Less(step,0);
                     if (i>1) Assert.AreEqual(prevStep,step,.001f);
                 }
+                // Frame 62 spans both slopes. The higher entry makes the net
+                // motion in that frame downward even though lift has begun.
+                else if (i==62)
+                {
+                    Assert.Less(step,0);
+                    Assert.Greater(height-GyroMotion.Rest.y,76.44f);
+                }
                 else
                 {
                     if (i<=83) Assert.Greater(step,0);
                     else Assert.Less(step,0);
-                    // Frame 62 straddles the impulse. On both sides of the apex velocity decreases.
+                    // On both sides of the apex velocity decreases.
                     if (i>=64) Assert.Less(step,prevStep);
                 }
                 Assert.GreaterOrEqual(height,GyroMotion.Rest.y-.001f);
@@ -722,10 +730,24 @@ namespace Freeman.Tests
             Assert.Greater(Vertices(results,"TAP row").Length,restingRow.Length);
             Assert.Greater(Vertices(results,"Stats rule").Length,restingRule.Length);
             CollectionAssert.AreNotEqual(restingCover,Vertices(results,"Song jacket"));
+
+            // The digit spacing must already be closing as the board comes to rest.
+            // A delayed reset can satisfy a final-position check while snapping on the way home.
             stage.AnimateResults(contact+1);
             Assert.AreEqual(centre,results.localPosition);
             Assert.AreEqual(rest,results.localRotation);
-            CollectionAssert.AreNotEqual(restingScore,Vertices(results),"Digits continue to swing after the frame settles");
+            var settling=Vertices(results);
+            CollectionAssert.AreNotEqual(restingScore,settling,"Digits continue to swing after the frame settles");
+            float remaining=settling.Zip(restingScore,Vector3.Distance).Max();
+            Assert.Less(remaining,18f,"Most of the displacement should be gone by one second");
+            for (int i=61;i<=120;i++)
+            {
+                stage.AnimateResults(contact+i/60.0);
+                var next=Vertices(results);
+                float step=next.Zip(settling,Vector3.Distance).Max();
+                Assert.Less(step,1f,"Sudden score movement after one second at frame "+i);
+                settling=next;
+            }
             stage.AnimateResults(contact+.43);
             CollectionAssert.AreEqual(separated,Vertices(results),"Seeking must reproduce the same poses");
             stage.AnimateResults(contact+.055);

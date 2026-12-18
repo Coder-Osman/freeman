@@ -49,6 +49,14 @@ namespace Freeman
             graphic.SetVerticesDirty();
         }
 
+        // Critically damped return from the peak, with zero initial velocity.
+        // Only the subpixel tail needs a smooth cutoff before mesh updates stop.
+        static float Settle(float time, float peak)
+        {
+            float x=7.5f*Max(0,time-peak);
+            return (1+x)*Exp(-x)*SmoothStep(0,1,(Duration-time)/.22f);
+        }
+
         // A short throw away from the impact gives way to gravity and a damped swing
         // about an upper fastener. Each digit has its own period, tilt and hanging height.
         Matrix4x4 Pose(Vector3 centre, float height, int index, int glyphs=1)
@@ -69,7 +77,7 @@ namespace Freeman
             float throwUp=Sin(PI*Clamp01(age/span));
             float hang=SmoothStep(0,1,(age-.10f)/.26f);
             float sway=Sin((13.5f+2.8f*variation)*age)*Exp(-1.25f*age);
-            float recovery=SmoothStep(0,1,(Duration-age)/.59f);
+            float recovery=Settle(age,.36f);
             float loose=SmoothStep(0,1,age/.115f)*recovery;
             float cant=sign*(.39f*hang+.92f*sway)*recovery;
             float amplitude=score ? 1 : kind==Kind.Count ? Min(.47f,height*.017f+.045f) : kind==Kind.Jacket ? .65f : .40f;
@@ -97,7 +105,7 @@ namespace Freeman
                 {
                     // Let the wave lift digits in turn. Spread the row together once
                     // the wave has cleared it so one zero cannot run into the next.
-                    float open=SmoothStep(0,1,(elapsed-.27f)/.15f)*SmoothStep(0,1,(1.64f-elapsed)/.46f);
+                    float open=SmoothStep(0,1,(elapsed-.27f)/.15f)*Settle(elapsed,.42f);
                     shift.x=(19+index*8.6f)*open;
                     shift.z*=.42f;
                     width=1-.09f*loose;
