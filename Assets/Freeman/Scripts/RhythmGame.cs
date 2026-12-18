@@ -352,6 +352,9 @@ namespace Freeman
         void LateUpdate()
         {
             if (State == SessionState.Error) return;
+            // The room, workshop and tutorial menus can consume a finished frame
+            // before AdvanceStage. The reveal must not depend on the frozen DSP clock.
+            if (State == SessionState.Finished) stage?.AnimateResults(Time.unscaledTimeAsDouble);
             if (UsesRoom)
             {
                 if (openAutoPlay.WasPressedThisFrame() && room.ModeShortcut()) return;

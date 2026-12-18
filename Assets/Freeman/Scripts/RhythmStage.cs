@@ -30,7 +30,10 @@ namespace Freeman
         bool ChineseResults => game.AutoPlaying || game.TutorialPlaying;
         readonly PlayfieldWalls walls;
         readonly GameObject resultsPanel;
-        readonly Text resultSong, resultScore, resultMeta, resultHoldStatus;
+        readonly Text resultSong, resultScore, resultCombo, resultMeta, resultNotes, resultHoldStatus;
+        readonly RankAssets ranks = new RankAssets();
+        readonly RankWord resultGrade;
+        double resultStart;
         readonly Text[,] resultCells = new Text[3, 4];
         readonly Transform prompts;
         readonly MovementCorridor corridor;
@@ -64,7 +67,7 @@ namespace Freeman
             Root = new GameObject("Freeman Playfield (Runtime)").transform;
             Root.SetParent(owner.transform, false);
             floor = MakePrimitive("Ground reference grid", PrimitiveType.Plane, game.floorMaterial, Root);
-            walls = new PlayfieldWalls(Root);
+            walls = new PlayfieldWalls(Root, ranks: ranks);
             // V2 keys are metres already. The room pose keeps zero grid stride.
             if (game.Map.Sphere?.Keys.Count > 1)
                 corridor = new MovementCorridor(Root, game.Map, 1, game.reach, game.NoteApproachSeconds);
@@ -175,39 +178,62 @@ namespace Freeman
             var backgroundImage = background.GetComponent<Image>();
             backgroundImage.color = new Color(.025f, .045f, .075f, .94f);
             backgroundImage.raycastTarget = false;
-            var heading = MakeResultText("Result heading", resultsRect, 0, 296, 900, 44, new Color(.46f,.95f,.81f));
+            void Bar(string name, float x, float y, float width, float height, Color tint)
+            {
+                var bar = new GameObject(name, typeof(RectTransform), typeof(Image));
+                bar.transform.SetParent(resultsRect, false);
+                var barRect = bar.GetComponent<RectTransform>();
+                barRect.sizeDelta = new Vector2(width, height);
+                barRect.anchoredPosition = new Vector2(x, y);
+                var image = bar.GetComponent<Image>();
+                image.color = tint;
+                image.raycastTarget = false;
+            }
+
+            var mint = new Color(.46f, .95f, .81f);
+            var silver = new Color(.75f, .84f, .96f);
+            var rule = new Color(.39f, .56f, .73f, .3f);
+            Bar("Top edge", 0, 359, 930, 2, mint);
+            Bar("Song rule", 0, 225, 930, 2, rule);
+            Bar("Stats rule", 0, 16, 930, 2, rule);
+            Bar("Controls rule", 0, -282, 930, 2, rule);
+            var heading = MakeResultText("Result heading", resultsRect, -140, 307, 640, 38, mint, TextAnchor.MiddleLeft);
             heading.text = "CHART COMPLETE";
-            resultSong = MakeResultText("Song and difficulty", resultsRect, 0, 240, 900, 26, Color.white);
-            resultScore = MakeResultText("Final score", resultsRect, 0, 170, 900, 50, Color.white);
-            resultMeta = MakeResultText("Run summary", resultsRect, 0, 112, 900, 24, new Color(.75f,.82f,.9f));
-            MakeResultText("Type heading", resultsRect, -335, 32, 250, 22, new Color(.7f,.78f,.86f), TextAnchor.MiddleLeft).text = ChineseResults ? "音符类型" : "NOTE TYPE";
-            MakeResultText("Perfect heading", resultsRect, -90, 32, 210, 22, new Color(.46f,.95f,.81f)).text = ChineseResults ? "完美" : "PERFECT";
-            MakeResultText("Good heading", resultsRect, 150, 32, 210, 22, new Color(1,.78f,.38f)).text = ChineseResults ? "良好" : "GOOD";
-            MakeResultText("Miss heading", resultsRect, 370, 32, 180, 22, new Color(1,.43f,.47f)).text = ChineseResults ? "漏击" : "MISS";
+            resultMeta = MakeResultText("Run summary", resultsRect, 295, 307, 330, 26, mint, TextAnchor.MiddleRight);
+            resultSong = MakeResultText("Song and difficulty", resultsRect, 0, 253, 920, 26, Color.white, TextAnchor.MiddleLeft);
+            resultSong.resizeTextForBestFit = true;
+            resultSong.resizeTextMinSize = 15;
+            resultSong.resizeTextMaxSize = 26;
+            resultGrade = new RankWord(ranks, resultsRect, "Final grade", new Vector2(-227, 118), 367, 153);
+            MakeResultText("Score label", resultsRect, 199, 201, 390, 22, silver).text = "SCORE";
+            resultScore = MakeResultText("Final score", resultsRect, 199, 144, 425, 84, Color.white);
+            MakeResultText("Combo label", resultsRect, 84, 84, 220, 20, mint).text = "MAX COMBO";
+            MakeResultText("Notes label", resultsRect, 314, 84, 220, 20, silver).text = "NOTES";
+            resultCombo = MakeResultText("Max combo", resultsRect, 84, 48, 220, 40, mint);
+            resultNotes = MakeResultText("Total notes", resultsRect, 314, 48, 220, 40, Color.white);
+            resultScore.horizontalOverflow = resultCombo.horizontalOverflow = HorizontalWrapMode.Overflow;
+            MakeResultText("Type heading", resultsRect, -319, -12, 250, 22, new Color(.7f,.78f,.86f), TextAnchor.MiddleLeft).text = ChineseResults ? "音符类型" : "NOTE TYPE";
+            MakeResultText("Perfect heading", resultsRect, -90, -12, 210, 22, new Color(.46f,.95f,.81f)).text = ChineseResults ? "完美" : "PERFECT";
+            MakeResultText("Good heading", resultsRect, 150, -12, 210, 22, new Color(1,.78f,.38f)).text = ChineseResults ? "良好" : "GOOD";
+            MakeResultText("Miss heading", resultsRect, 370, -12, 180, 22, new Color(1,.43f,.47f)).text = ChineseResults ? "漏击" : "MISS";
             string[] rowLabels = { "TAP", "FLICK", "HOLD" };
             Color[] rowColors = { new Color(.45f,.76f,1), new Color(1,.48f,.42f), new Color(.83f,.86f,.92f) };
             for (int row = 0; row < rowLabels.Length; row++)
             {
-                float y = -42 - row * 68;
-                var strip = new GameObject(rowLabels[row] + " row", typeof(RectTransform), typeof(Image));
-                strip.transform.SetParent(resultsRect, false);
-                var stripRect = strip.GetComponent<RectTransform>();
-                stripRect.sizeDelta = new Vector2(930, 58);
-                stripRect.anchoredPosition = new Vector2(0, y);
-                var stripImage = strip.GetComponent<Image>();
-                stripImage.color = new Color(rowColors[row].r, rowColors[row].g, rowColors[row].b, .11f);
-                stripImage.raycastTarget = false;
-                resultCells[row, 0] = MakeResultText(rowLabels[row] + " label", resultsRect, -335, y, 250, 25, rowColors[row], TextAnchor.MiddleLeft);
+                float y = -63 - row * 61;
+                Bar(rowLabels[row] + " row", 0, y, 930, 53, new Color(.145f, .21f, .30f, .32f));
+                Bar(rowLabels[row] + " accent", -463, y, 4, 53, rowColors[row]);
+                resultCells[row, 0] = MakeResultText(rowLabels[row] + " label", resultsRect, -319, y, 250, 25, rowColors[row], TextAnchor.MiddleLeft);
                 resultCells[row, 0].text = row == 2 ? "HOLD (HEAD)" : rowLabels[row];
                 resultCells[row, 1] = MakeResultText(rowLabels[row] + " perfect", resultsRect, -90, y, 210, 25, new Color(.46f,.95f,.81f));
                 resultCells[row, 2] = MakeResultText(rowLabels[row] + " good", resultsRect, 150, y, 210, 25, new Color(1,.78f,.38f));
                 resultCells[row, 3] = MakeResultText(rowLabels[row] + " miss", resultsRect, 370, y, 180, 25, new Color(1,.43f,.47f));
             }
-            resultHoldStatus = MakeResultText("Hold path summary", resultsRect, 0, -258, 900, 23, new Color(.83f,.86f,.92f));
+            resultHoldStatus = MakeResultText("Hold path summary", resultsRect, 0, -248, 900, 23, new Color(.83f,.86f,.92f));
             var resultActions = MakeResultText("Result actions", resultsRect, 0, -320, 900, 22, new Color(.68f,.78f,.88f));
             resultActions.text = game.UsesRoom ? "A AT START MARK: REPLAY     /     B: SONG SELECT" : "ENTER / A: REPLAY";
             // Built-in songs also have CJK titles in the HUD, pause and results views.
-            title.font = resultSong.font = songFont;
+            title.font = resultSong.font = resultScore.font = resultCombo.font = resultNotes.font = songFont;
             resultSong.supportRichText = title.supportRichText = false;
             if (ChineseResults || game.Map.AudioEnd.HasValue)
             {
@@ -343,8 +369,9 @@ namespace Freeman
                 captionGroup.alpha = playing && lesson != null ? CaptionOpacity * lesson.Opacity(beat) : 0;
                 if (lesson != null) caption.text = lesson.Caption(beat);
             }
+            if (active) ranks.SetTime(seconds);
             walls.Render(game.State, game.Judge, playing && !game.AutomaticHits && game.Feedback != "GET READY"
-                ? game.Feedback : "");
+                ? game.Feedback : "", seconds);
             if (game.State == SessionState.Finished && resultsPanel.activeSelf) return;
             for (int index = 0; index < tapPredictionRays.Length; index++)
             {
@@ -417,21 +444,27 @@ namespace Freeman
             {
                 prompts.gameObject.SetActive(false);
                 resultSong.text = game.UsesRoom ? game.DisplayTitle : $"{game.DisplayTitle}  /  {game.Map.Name}";
-                resultScore.text = $"{judge.Score:000000}";
-                resultMeta.text = ChineseResults ? $"最高连击  {judge.MaxCombo}     /     音符总数  {game.Map.Notes.Length}"
-                    : $"MAX COMBO  {judge.MaxCombo}     /     NOTES  {game.Map.Notes.Length}";
+                var result = judge.Result;
+                resultScore.text = result.PercentText;
+                resultCombo.text = judge.MaxCombo.ToString("00");
+                resultNotes.text = game.Map.Notes.Length.ToString();
+                bool fullCombo = judge.MaxCombo > 0 && judge.MaxCombo == game.Map.Notes.Length && judge.Misses == 0;
+                resultMeta.text = result.IsPerfect ? "ALL PERFECT" : fullCombo ? "FULL COMBO"
+                    : result.Hundredths < 0 ? "" : "−" + ChartScore.FormatPercent(10000 - result.Hundredths);
                 resultCells[0, 1].text = judge.TapPerfect.ToString();
                 resultCells[0, 2].text = judge.TapGood.ToString();
                 resultCells[0, 3].text = judge.TapMiss.ToString();
                 resultCells[1, 1].text = judge.FlickPerfect.ToString();
-                resultCells[1, 2].text = judge.FlickGood.ToString();
+                resultCells[1, 2].text = judge.FlickGood == 0 ? "—" : judge.FlickGood.ToString();
                 resultCells[1, 3].text = judge.FlickMiss.ToString();
                 resultCells[2, 1].text = judge.HoldPerfect.ToString();
-                resultCells[2, 2].text = judge.HoldGood.ToString();
+                resultCells[2, 2].text = judge.HoldGood == 0 ? "—" : judge.HoldGood.ToString();
                 resultCells[2, 3].text = judge.HoldMiss.ToString();
                 resultHoldStatus.text = ChineseResults ? $"长按完成  {judge.HoldsCompleted}     /     中断  {judge.HoldsBroken}"
                     : $"HOLD PATH   COMPLETE  {judge.HoldsCompleted}     /     BROKEN  {judge.HoldsBroken}";
                 resultsPanel.SetActive(true);
+                resultStart = Time.unscaledTimeAsDouble;
+                AnimateResults(resultStart);
                 return;
             }
             // Manual and workshop pauses share the room panel, including tracking warnings.
@@ -461,6 +494,14 @@ namespace Freeman
                 message.text = System.Math.Ceiling(-seconds).ToString();
                 hint.text = "";
             }
+        }
+
+        internal void AnimateResults(double now)
+        {
+            if (!resultsPanel.activeSelf) return;
+            float elapsed = Mathf.Max(0, (float)(now - resultStart));
+            ranks.SetTime(elapsed);
+            resultGrade.Show(game.Judge.Result.Grade, elapsed);
         }
 
         internal static Transform MakePrimitive(string name, PrimitiveType type, Material material, Transform parent)
@@ -512,6 +553,7 @@ namespace Freeman
             if (handMaterial) Object.Destroy(handMaterial);
             corridor?.Dispose();
             walls.Dispose();
+            ranks.Dispose();
             if (prompts != null) Object.Destroy(prompts.gameObject);
             if (resultsPanel != null) Object.Destroy(resultsPanel);
             if (Root != null) Object.Destroy(Root.gameObject);

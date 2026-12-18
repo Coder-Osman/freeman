@@ -16,13 +16,19 @@ namespace Freeman
         readonly Mesh[] curved = new Mesh[Count];
         readonly Renderer[] renderers = new Renderer[Count];
         readonly RectTransform[] boards = new RectTransform[Count];
+        readonly RankWord[] grades = new RankWord[Count];
+        readonly bool lobby;
         readonly Text[] scores = new Text[Count], combos = new Text[Count], feedback = new Text[Count];
         readonly MaterialPropertyBlock properties = new MaterialPropertyBlock();
-        int lastScore = -1, lastCombo = -1;
-        string lastFeedback;
+        int lastHundredths = int.MinValue, lastCombo = -1;
+        string lastFeedback, penalty;
+        double penaltyUntil;
+        int lastMisses;
+        RhythmJudge lastJudge;
 
-        public PlayfieldWalls(Transform parent, bool lobby = false)
+        public PlayfieldWalls(Transform parent, bool lobby = false, RankAssets ranks = null)
         {
+            this.lobby = lobby;
             root = new GameObject(lobby ? "Lobby walls" : "Playfield walls").transform;
             root.SetParent(parent, false);
             material = new Material(Resources.Load<Shader>("Freeman/WallGrid"));
@@ -41,7 +47,7 @@ namespace Freeman
                 renderers[i].sortingOrder = -2;
                 var board = boards[i] = new GameObject(lobby ? "Selection guide" : "Scoreboard", typeof(RectTransform), typeof(Canvas)).GetComponent<RectTransform>();
                 board.SetParent(wall, false);
-                board.sizeDelta = new Vector2(640, 210);
+                board.sizeDelta = lobby ? new Vector2(640, 210) : new Vector2(1000, 300);
                 var canvas = board.GetComponent<Canvas>();
                 canvas.renderMode = RenderMode.WorldSpace;
                 canvas.sortingOrder = -1;
@@ -51,11 +57,12 @@ namespace Freeman
                     Label("Controls", 0, -106, 24, ice).text = "B  设置      X  重新标定      Y  主菜单";
                     continue;
                 }
-                Label("Score label", -112, 56, 34, new Color(.61f, .81f, .96f)).text = "得 分";
-                Label("Combo label", 180, 62, 38, mint).text = "连 击";
-                scores[i] = Label("Score", -112, -16, 79, ice);
-                combos[i] = Label("Combo", 180, -16, 112, mint);
-                feedback[i] = Label("Judgement", 0, -106, 32, new Color(1, .84f, .46f));
+                grades[i] = new RankWord(ranks, board, "Grade", new Vector2(-323, 14), 227, 144);
+                Label("Score label", -6, 63, 30, new Color(.74f, .87f, 1)).text = "SCORE";
+                Label("Combo label", 339, 63, 30, mint).text = "COMBO";
+                scores[i] = Label("Score", -6, -14, 88, ice);
+                combos[i] = Label("Combo", 339, -14, 112, mint);
+                feedback[i] = Label("Judgement", 0, -115, 35, ice);
 
                 Text Label(string name, int x, int y, int size, Color color)
                 {
@@ -78,7 +85,7 @@ namespace Freeman
             {
                 float width = i % 2 == 0 ? area.width : area.height;
                 float depth = i % 2 == 0 ? area.height : area.width;
-                float size = Mathf.Min(Mathf.Max(depth * .00051f, .00145f), (width - 2 * radius) / 690);
+                float size = Mathf.Min(Mathf.Max(depth * .00051f, .00145f), Mathf.Max(.1f, width - 2 * radius) / (lobby ? 690 : 1000));
                 float level = eye + Mathf.Clamp(depth * .20f, .43f, 3f);
                 float height = level + Mathf.Max(.72f, size * 220);
                 if (radius > 0)
@@ -126,15 +133,33 @@ namespace Freeman
             curved[index].triangles = indices;
         }
 
-        public void Render(SessionState state, RhythmJudge judge, string judgement)
+        public void Render(SessionState state, RhythmJudge judge, string judgement, double seconds)
         {
             bool visible = state == SessionState.Playing || state == SessionState.Paused;
             if (visible != root.gameObject.activeSelf) root.gameObject.SetActive(visible);
             if (!visible) return;
-            if (lastScore != judge.Score)
+            var result = judge.LiveResult;
+            if (judge != lastJudge)
             {
-                lastScore = judge.Score;
-                Set(scores, lastScore.ToString("000000"));
+                lastJudge = judge;
+                lastHundredths = 10000;
+                lastMisses = 0;
+                penalty = null;
+                lastCombo = -1;
+            }
+            if (lastCombo < 0 || lastHundredths != result.Hundredths)
+            {
+                int delta = lastHundredths - result.Hundredths;
+                if (delta > 0 && result.Hundredths >= 0)
+                {
+                    string label = judge.Misses > lastMisses ? (judgement == "HOLD BREAK" ? judgement : "MISS") : "GOOD";
+                    penalty = label + "   −" + ChartScore.FormatPercent(delta);
+                    penaltyUntil = seconds + .67;
+                }
+                lastMisses = judge.Misses;
+                lastHundredths = result.Hundredths;
+                foreach (var word in grades) word.Show(result.Grade);
+                Set(scores, result.PercentText);
             }
             if (lastCombo != judge.Combo)
             {
@@ -142,13 +167,18 @@ namespace Freeman
                 string digits = lastCombo.ToString("00");
                 foreach (var combo in combos)
                 {
-                    combo.fontSize = Mathf.Min(112, 410 / digits.Length);
+                    combo.fontSize = Mathf.Min(112, 391 / digits.Length);
                     combo.text = digits;
                 }
             }
+            if (penalty != null && seconds < penaltyUntil && state == SessionState.Playing) judgement = penalty;
             if (lastFeedback != judgement)
             {
                 lastFeedback = judgement;
+                var color = judgement.StartsWith("GOOD", System.StringComparison.Ordinal) ? new Color(1, .81f, .43f)
+                    : judgement.StartsWith("MISS", System.StringComparison.Ordinal) || judgement.StartsWith("HOLD BREAK", System.StringComparison.Ordinal)
+                        ? new Color(1, .43f, .53f) : new Color(.45f, 1, .84f);
+                foreach (var label in feedback) label.color = color;
                 Set(feedback, judgement);
             }
         }

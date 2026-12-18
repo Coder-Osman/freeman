@@ -25,19 +25,19 @@ namespace Freeman.Tests
             {
                 var scores = new ScoreHistory(path);
                 var time = DateTime.UtcNow;
-                scores.Add("A","easy",1,100,4,time);
-                scores.Add("B","easy",2,400,5,time);
-                scores.Add("A","hard",1,800,6,time);
-                scores.Add("A","easy",2,300,2,time.AddMinutes(1));
+                scores.Add("A","easy",1,new ChartScore(100,1000),4,time);
+                scores.Add("B","easy",2,new ChartScore(400,1000),5,time);
+                scores.Add("A","hard",1,new ChartScore(800,1000),6,time);
+                scores.Add("A","easy",2,new ChartScore(300,1000),2,time.AddMinutes(1));
                 File.AppendAllText(Directory.GetFiles(path).Single(), "\n{\"truncated\":");
-                scores.Add("A","easy",1,200,5,time.AddMinutes(2));
+                scores.Add("A","easy",1,new ChartScore(200,1000),5,time.AddMinutes(2));
                 var disk = new ScoreHistory(path);
-                int[] Values(ScoreHistory.Order order) => disk.Read("A","easy",order).Select(e => e.score).ToArray();
+                int[] Values(ScoreHistory.Order order) => disk.Read("A","easy",order,1000).Select(e => e.score).ToArray();
                 Assert.That(Values(ScoreHistory.Order.Score), Is.EqualTo(new[] { 300, 200, 100 }));
                 Assert.That(Values(ScoreHistory.Order.Time), Is.EqualTo(new[] { 200, 300, 100 }));
                 Assert.That(Values(ScoreHistory.Order.Player), Is.EqualTo(new[] { 200, 300 }));
                 Assert.That(disk.ReadError, Is.True);
-                Assert.That(disk.Read("A","hard",ScoreHistory.Order.Score).Single().combo, Is.EqualTo(6));
+                Assert.That(disk.Read("A","hard",ScoreHistory.Order.Score,1000).Single().combo, Is.EqualTo(6));
             }
             finally { if (Directory.Exists(path)) Directory.Delete(path, true); }
         }
@@ -247,7 +247,7 @@ namespace Freeman.Tests
             var store = new ScoreHistory(path);
             typeof(RhythmRoom).GetField("scores", Private).SetValue(room, store);
             for (int i = 0; i < 7; i++)
-                store.Add("Gekkou","freedom",1,5000 + i,i, DateTime.UtcNow.AddMinutes(i));
+                store.Add("Gekkou","freedom",1,new ChartScore(9400 + 100 * i,10000),i, DateTime.UtcNow.AddMinutes(i));
             try
             {
                 void Tick(bool confirm = false) => room.Update(confirm, false, false, default);
@@ -357,7 +357,14 @@ namespace Freeman.Tests
                         Assert.That(history.Find("Edge").GetComponent<Image>().color.g, Is.GreaterThan(.9f));
                         Assert.That(settings.Find("Edge").GetComponent<Image>().color.g, Is.LessThan(.9f));
                         var record = history.Find("Cell 0 2").GetComponent<Text>();
-                        Assert.That(record.text, Is.EqualTo("005006"));
+                        var grade = history.Find("Cell 0 3").GetComponent<Text>();
+                        Assert.That(record.text, Is.EqualTo("100.00%"));
+                        Assert.That(grade.text, Is.EqualTo("牛"));
+                        for (int c = 0; c < 6; c++)
+                        {
+                            var cell = history.Find($"Cell 0 {c}").GetComponent<Text>();
+                            Assert.That(cell.preferredWidth, Is.LessThanOrEqualTo(cell.rectTransform.rect.width), cell.text);
+                        }
                         Assert.That(history.Find("Player").GetComponent<Text>().text, Does.Contain("02"));
                         room.Update(false, false, false, Vector2.right);
                         var rank = typeof(RhythmRoom).GetField("rankBoard", Private).GetValue(room);
@@ -369,9 +376,11 @@ namespace Freeman.Tests
                         var angle = history.rotation;
                         Elapse(.10);
                         Assert.That(Quaternion.Angle(angle,history.rotation), Is.GreaterThan(15));
-                        Assert.That(record.text, Is.EqualTo("005006"));
+                        Assert.That(record.text, Is.EqualTo("100.00%"));
                         Elapse(.24);
-                        Assert.That(record.text, Is.EqualTo("005000"));
+                        Assert.That(record.text, Is.EqualTo("94.00%"));
+                        Assert.That(grade.text, Is.EqualTo("AAA"));
+                        Assert.That(history.Find("Cell 1 5").GetComponent<Text>().enabled, Is.False);
                         Elapse(.4);
                         Assert.That(Quaternion.Angle(angle,history.rotation), Is.LessThan(.05f));
                         Assert.That(history.Find("Page").GetComponent<Text>().text, Does.Contain("2 / 2"));
@@ -387,12 +396,13 @@ namespace Freeman.Tests
                         Finish();
                         Assert.That(game.State, Is.EqualTo(SessionState.Finished));
                         Finish(); Tick(); Tick();
-                        var runs = new ScoreHistory(path).Read("Gekkou","freedom",ScoreHistory.Order.Time);
+                        var runs = new ScoreHistory(path).Read("Gekkou","freedom",ScoreHistory.Order.Time,game.Judge.MaxScore);
                         Assert.That(runs.Length, Is.EqualTo(8));
                         Assert.That(runs.Count(r => r.player == 2), Is.EqualTo(1));
+                        Assert.That(runs.Single(r => r.player == 2).maxScore, Is.EqualTo(game.Judge.MaxScore));
                         Tick(true);
                         Finish();
-                        Assert.That(store.Read("Gekkou","freedom",ScoreHistory.Order.Time).Length, Is.EqualTo(9));
+                        Assert.That(store.Read("Gekkou","freedom",ScoreHistory.Order.Time,game.Judge.MaxScore).Length, Is.EqualTo(9));
                         room.Update(false, true, false, default);
                         Stand(2.8f);
                         Stand(.59f);

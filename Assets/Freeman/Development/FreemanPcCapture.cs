@@ -185,7 +185,8 @@ namespace Freeman.Editor
             var title = Label(root, "Song", $"{game.Map.Title}  /  {chartName}", new Vector2(48, -60), new Vector2(600, 25), 16, new Color(.48f,.67f,.8f));
             var titleFont = Font.CreateDynamicFontFromOSFont(new[] { "Hiragino Sans", "Arial Unicode MS", "Meiryo", "Microsoft YaHei" }, 24);
             if (titleFont) title.font = titleFont;
-            score = Label(root, "Score", "000000", new Vector2(970, -25), new Vector2(260, 40), 30, Color.white, TextAnchor.MiddleRight);
+            score = Label(root, "Score", "100.00%", new Vector2(970, -25), new Vector2(260, 52), 28, Color.white, TextAnchor.MiddleRight);
+            score.font = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
             combo = Label(root, "Combo", "00 COMBO", new Vector2(980, -65), new Vector2(250, 30), 18, new Color(.3f,.9f,1), TextAnchor.MiddleRight);
             feedback = Label(root, "Feedback", "READY", new Vector2(390, -600), new Vector2(500, 50), 26, new Color(1,.85f,.55f), TextAnchor.MiddleCenter);
             detail = Label(root, "Detail", string.Empty, new Vector2(390, -651), new Vector2(500, 25), 13, new Color(.52f,.65f,.8f), TextAnchor.MiddleCenter);
@@ -204,7 +205,10 @@ namespace Freeman.Editor
         void Update()
         {
             if (game == null || score == null) return;
-            var j = game.Judge; score.text = j.Score.ToString("000000"); combo.text = j.Combo.ToString("00") + " COMBO";
+            var j = game.Judge;
+            var result = game.State == SessionState.Finished ? j.Result : j.LiveResult;
+            score.text = result.Grade + "  " + result.PercentText;
+            combo.text = j.Combo.ToString("00") + " COMBO";
             feedback.text = game.State == SessionState.Finished ? "CHART COMPLETE" : game.State == SessionState.Ready ? "GET READY"
                 : game.SongSeconds < game.Map.OffsetSeconds ? "READY  " + Math.Max(1, Math.Ceiling(game.Map.OffsetSeconds - game.SongSeconds)) : game.Feedback;
             detail.text = game.State == SessionState.Finished ? $"{j.Perfect} PERFECT   /   {j.Good} GOOD   /   {j.Misses} MISS   /   {j.HoldsCompleted} HOLDS"

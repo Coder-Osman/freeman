@@ -169,7 +169,7 @@ namespace Freeman.Tests
                         Assert.True(wall.Find("Grid").gameObject.activeInHierarchy);
                         var board = wall.Find("Scoreboard");
                         Assert.True(board.gameObject.activeInHierarchy);
-                        Assert.AreEqual(game.Judge.Score.ToString("000000"), board.Find("Score").GetComponent<Text>().text);
+                        Assert.AreEqual(game.Judge.LiveResult.PercentText, board.Find("Score").GetComponent<Text>().text);
                         Assert.AreEqual(game.Judge.Combo.ToString("00"), board.Find("Combo").GetComponent<Text>().text);
                     }
                 }
