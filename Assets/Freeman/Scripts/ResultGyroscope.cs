@@ -9,7 +9,9 @@ namespace Freeman
     internal sealed class ResultGyroscope : System.IDisposable
     {
         readonly Transform pivot, cradle, inner, flywheel;
-        readonly Transform wave, contact;
+        readonly Transform wave, contact, echo;
+        readonly Material echoBlue, echoGold;
+        const float EchoOffset=6, EchoSeconds=.19f, EchoAlpha=.075f;
         readonly Renderer reflection;
         readonly MaterialPropertyBlock footprint = new MaterialPropertyBlock();
         readonly Material blue, gold, pulse, radiance;
@@ -63,6 +65,28 @@ namespace Freeman
             mesh.SetUVs(0,uv);
             mesh.bounds=new Bounds(Vector3.zero,Vector3.one*(2*radius+1.4f));
             Part(ring,mesh,radiance).GetComponent<Renderer>().sortingOrder=11;
+        }
+
+        static Material EchoGlass(Material original)
+        {
+            var glass=new Material(original) { renderQueue=3002 };
+            glass.SetFloat("_DepthWrite",0);
+            return glass;
+        }
+
+        void ShowEcho(float age, float unit)
+        {
+            bool visible=age>=0 && age<EchoSeconds;
+            if (echo.gameObject.activeSelf!=visible) echo.gameObject.SetActive(visible);
+            if (!visible) return;
+            float opacity=EchoAlpha*SmoothStep(1,0,age/EchoSeconds);
+            var light=new Vector4(opacity,0,-1,0);
+            var centre=echo.TransformPoint(Vector3.up*2.76f);
+            var origin=new Vector4(centre.x,centre.y,centre.z,1/unit);
+            echoBlue.SetVector("_Centre",origin);
+            echoGold.SetVector("_Centre",origin);
+            echoBlue.SetVector("_Light",light);
+            echoGold.SetVector("_Light",light);
         }
 
         public ResultGyroscope(Transform panel)
@@ -125,6 +149,22 @@ namespace Freeman
             // The transparent lens is drawn last to keep the moving vanes visible.
             Part(tap,GyroGeometry.Lens(),gold).GetComponent<Renderer>().sortingOrder=13;
 
+            // Freeze the exact contact pose once. Share the original meshes, without
+            // a second halo, reflection or wave. A seek never depends on a previous frame.
+            GyroMotion.Sample(GyroMotion.Contact,pivot,cradle,inner,flywheel);
+            echo=Object.Instantiate(pivot,panel,false);
+            echo.name="Impact echo";
+            echo.localPosition+=Vector3.left*EchoOffset;
+            echoBlue=EchoGlass(blue);
+            echoGold=EchoGlass(gold);
+            foreach (var part in echo.GetComponentsInChildren<MeshRenderer>())
+            {
+                if (part.sharedMaterial==radiance) { part.enabled=false; continue; }
+                part.sharedMaterial=part.sharedMaterial==blue ? echoBlue : echoGold;
+                part.sortingOrder=11;
+            }
+            echo.gameObject.SetActive(false);
+
             // Project the physical contact point onto the panel for a centred player.
             var eye=panel.InverseTransformPoint(panel.parent.position);
             contact=RhythmStage.MakePrimitive("Tip reflection",PrimitiveType.Quad,pulse,panel);
@@ -162,6 +202,7 @@ namespace Freeman
             blue.SetVector("_Light",light);
             gold.SetVector("_Light",light);
             radiance.SetFloat("_Energy",opacity*(1+.35f*flash));
+            ShowEcho(age,unit);
             foreach (var piece in pieces) piece.Sample(age);
             float waveAge=age*ResultWave.PlaybackSpeed;
             bool active=waveAge>=0 && waveAge<ResultWave.Travel;
@@ -172,6 +213,7 @@ namespace Freeman
         public void Hide()
         {
             foreach (var piece in pieces) piece.Sample(-1);
+            echo.gameObject.SetActive(false);
             pivot.gameObject.SetActive(false);
             wave.gameObject.SetActive(false);
             contact.gameObject.SetActive(false);
@@ -180,6 +222,7 @@ namespace Freeman
         public void Dispose()
         {
             foreach (var mesh in meshes) Object.Destroy(mesh);
+            Object.Destroy(echoBlue); Object.Destroy(echoGold);
             Object.Destroy(blue); Object.Destroy(gold); Object.Destroy(pulse); Object.Destroy(radiance);
         }
     }

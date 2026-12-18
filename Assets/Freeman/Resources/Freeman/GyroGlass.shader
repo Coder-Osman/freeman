@@ -10,6 +10,7 @@ Shader "Freeman/Gyroscope ice"
         _SurfaceBloom ("Local light return", Range(0,2)) = 1
         _Centre ("Centre and inverse scale", Vector) = (0, 0, 0, 1)
         _Light ("Opacity and flash", Vector) = (1, 0, 0, 0)
+        [HideInInspector] _DepthWrite ("Depth write", Float) = 1
     }
     SubShader
     {
@@ -17,7 +18,7 @@ Shader "Freeman/Gyroscope ice"
         Pass
         {
             Cull Off
-            ZWrite On
+            ZWrite [_DepthWrite]
             Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
             HLSLPROGRAM
             #pragma vertex Vert

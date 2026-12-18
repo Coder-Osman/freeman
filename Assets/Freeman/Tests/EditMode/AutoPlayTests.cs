@@ -609,7 +609,9 @@ namespace Freeman.Tests
             double end = Time.unscaledTimeAsDouble;
             var gyro=results.Find("Perfect gyroscope");
             var impact=results.Find("Landing wave");
+            var echo=results.Find("Impact echo");
             stage.AnimateResults(end);
+            Assert.False(echo.gameObject.activeSelf);
             static Vector3[] Vertices(Transform panel, string name="Final score")
             {
                 Canvas.ForceUpdateCanvases();
@@ -660,10 +662,28 @@ namespace Freeman.Tests
                 prevY=height;
                 prevStep=step;
                 Assert.AreEqual(centre,results.localPosition);
-                if (i<98) Assert.IsFalse(impact.gameObject.activeSelf);
+                if (i<98)
+                {
+                    Assert.IsFalse(impact.gameObject.activeSelf);
+                    Assert.IsFalse(echo.gameObject.activeSelf);
+                }
             }
             // The frame recoils immediately. Individual pieces wait for the ring.
             double contact=end+GyroMotion.Contact;
+            stage.AnimateResults(contact);
+            Assert.True(echo.gameObject.activeSelf);
+            Assert.Less(Vector3.Distance(gyro.localPosition+Vector3.left*6,echo.localPosition),.001f);
+            Assert.AreEqual(gyro.localRotation,echo.localRotation);
+            var echoWheel=echo.Find("Upright frame/X cradle/Z carriage/Spindle/Flywheel");
+            var frozen=echoWheel.localRotation;
+            Assert.AreEqual(wheel.localRotation,frozen);
+            var echoPart=echoWheel.Find("Swept spoke");
+            Assert.AreSame(wheel.Find("Swept spoke").GetComponent<MeshFilter>().sharedMesh,
+                echoPart.GetComponent<MeshFilter>().sharedMesh);
+            var ghostGlass=echoPart.GetComponent<MeshRenderer>().sharedMaterial;
+            Assert.AreEqual(0,ghostGlass.GetFloat("_DepthWrite"));
+            float opacity=ghostGlass.GetVector("_Light").x;
+            Assert.That(opacity,Is.GreaterThan(0f).And.LessThan(.15f));
             stage.AnimateResults(contact+.055);
             Assert.IsTrue(impact.gameObject.activeSelf);
             Assert.AreEqual(GyroMotion.Rest.y,gyro.localPosition.y,.001f);
@@ -680,10 +700,15 @@ namespace Freeman.Tests
             var firstHit=results.localPosition;
             stage.AnimateResults(contact+.17);
             Assert.Greater(results.localPosition.y,centre.y);
+            Assert.True(echo.gameObject.activeSelf);
+            Assert.AreEqual(frozen,echoWheel.localRotation);
+            Assert.AreNotEqual(frozen,wheel.localRotation);
+            Assert.Less(ghostGlass.GetVector("_Light").x,opacity);
             var arrival=Vertices(results);
             Assert.Greater(Vector3.Distance(arrival[0],restingScore[0]),5);
             Assert.AreEqual(restingScore.Last(),arrival.Last(),"Wave has not reached the percent sign");
             stage.AnimateResults(contact+.43);
+            Assert.IsFalse(echo.gameObject.activeSelf);
             var separated=Vertices(results);
             Assert.Greater(Vector3.Distance(separated.Last(),restingScore.Last()),5);
             Assert.Greater(Vector3.Distance(separated[0]-restingScore[0],separated[4]-restingScore[4]),5);
@@ -698,6 +723,7 @@ namespace Freeman.Tests
             CollectionAssert.AreEqual(separated,Vertices(results),"Seeking must reproduce the same poses");
             stage.AnimateResults(contact+.055);
             Assert.AreEqual(firstHit,results.localPosition);
+            Assert.True(echo.gameObject.activeSelf);
             CollectionAssert.AreEqual(restingScore,Vertices(results));
             stage.AnimateResults(contact+2);
             CollectionAssert.AreEqual(restingScore,Vertices(results));
@@ -707,7 +733,7 @@ namespace Freeman.Tests
             Assert.AreEqual(GyroMotion.Rest.y,gyro.localPosition.y,.001f);
             Assert.IsFalse(impact.gameObject.activeSelf);
             Assert.AreEqual("100.00%", results.Find("Final score").GetComponent<Text>().text);
-            stage.AnimateResults(contact+.43);
+            stage.AnimateResults(contact+.135);
             game.RecordingFrameSeconds = null;
             Tick(a:true);
             Assert.AreEqual(centre,results.localPosition);
@@ -715,6 +741,7 @@ namespace Freeman.Tests
             Assert.That(game.Judge.Perfect, Is.Zero);
             Assert.IsFalse(head.Find("Freeman Results").gameObject.activeSelf);
             Assert.IsFalse(gyro.gameObject.activeSelf);
+            Assert.IsFalse(echo.gameObject.activeSelf);
             Assert.IsFalse(impact.gameObject.activeSelf);
             Assert.That(game.State, Is.EqualTo(SessionState.Playing));
             game.SendMessage("LateUpdate");
