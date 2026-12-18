@@ -79,7 +79,7 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
-        public IEnumerator EdgeLightCoversOnlyTheOuterNinthAndClearsOnTheNextFrame()
+        public IEnumerator LightAndOutwardArrowStayInTheOuterNinthAndClearTogether()
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 Assert.Ignore("The gradient test requires a graphics device.");
@@ -115,6 +115,28 @@ namespace Freeman.Tests
                     camera.Render();
                     RenderTexture.active = target;
                     pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+                    // At 900 x 360 each arrow starts 22.5 px from its edge.
+                    // The point is narrower than the base both above and below center.
+                    foreach (var edge in new[] { Side.Left, Side.Right })
+                    {
+                        bool IsWhite(int inset, int dy)
+                        {
+                            int x = edge == Side.Left ? inset : width - 1 - inset;
+                            Color c = pixels.GetPixel(x, height / 2 + dy);
+                            return Mathf.Min(c.r, c.g, c.b) > .95f;
+                        }
+                        bool on = (side & edge) != 0;
+                        Assert.AreEqual(on, IsWhite(25, 0), $"{edge} arrow when showing {side}");
+                        Assert.IsFalse(IsWhite(20, 0));
+                        Assert.IsFalse(IsWhite(32, 0));
+                        foreach (int dy in new[] { -5, 4 })
+                        {
+                            Assert.IsFalse(IsWhite(24, dy));
+                            Assert.AreEqual(on, IsWhite(29, dy));
+                        }
+                        Assert.IsFalse(IsWhite(29, 9));
+                        Assert.IsFalse(IsWhite(29, -10));
+                    }
                     foreach (int y in new[] { 10, height / 2, height - 10 })
                     {
                         for (int x = 100; x < width - 100; x++)

@@ -30,6 +30,7 @@ Shader "Freeman/Note Edge Guide"
             {
                 float4 positionCS : SV_POSITION;
                 half intensity : TEXCOORD0;
+                float3 arrow : TEXCOORD1;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -41,6 +42,12 @@ Shader "Freeman/Note Edge Guide"
                 float enabled = input.position.x < 0 ? _Sides.x : _Sides.y;
                 output.positionCS = float4(input.position.xy * enabled, .5, 1);
                 output.intensity = input.position.z;
+                // Measure inward from each tip in pixels so the two triangles
+                // mirror each other and keep their shape across eye aspect ratios.
+                float2 size = _ScaledScreenParams.xy;
+                float inset = (1 - abs(input.position.x)) * .5 - .025;
+                output.arrow = float3(inset * size.x, input.position.y * .5 * size.y,
+                                      .022 * min(size.x, size.y));
                 return output;
             }
 
@@ -48,6 +55,8 @@ Shader "Freeman/Note Edge Guide"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 half alpha = .38h * input.intensity * input.intensity;
+                float d = min(input.arrow.x - abs(input.arrow.y), input.arrow.z - input.arrow.x);
+                alpha = lerp(alpha, 1.0h, saturate(d + .5));
                 return half4(alpha, alpha, alpha, alpha);
             }
             ENDHLSL
