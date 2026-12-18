@@ -36,6 +36,9 @@ namespace Freeman
         readonly Text resultSong, resultScore, resultCombo, resultMeta, resultNotes, resultHoldStatus;
         readonly RankAssets ranks = new RankAssets();
         readonly RankWord resultGrade;
+        ResultGyroscope gyroscope;
+        ResultWave lettersWave;
+        readonly ResultDigits[] digits = new ResultDigits[12];
         double resultStart;
         readonly Text[,] resultCells = new Text[3, 4];
         readonly Transform prompts;
@@ -191,6 +194,9 @@ namespace Freeman
             var resultsCanvas = resultsPanel.GetComponent<Canvas>();
             resultsCanvas.renderMode = RenderMode.WorldSpace;
             resultsCanvas.sortingOrder = 10;
+            // A world-space canvas otherwise rasterizes dynamic glyphs at one atlas
+            // pixel per panel unit, even on a high-density display.
+            resultsCanvas.scaleFactor = 3f;
             var resultsRect = resultsPanel.GetComponent<RectTransform>();
             resultsRect.sizeDelta = new Vector2(1000, 720);
             resultsRect.localScale = Vector3.one * .0014f;
@@ -219,51 +225,108 @@ namespace Freeman
                 image.raycastTarget = false;
             }
 
-            var mint = new Color(.46f, .95f, .81f);
-            var silver = new Color(.75f, .84f, .96f);
-            var rule = new Color(.39f, .56f, .73f, .3f);
-            Bar("Grade rule", -14, 120, 1.6f, 154, rule);
-            Bar("Combo rule", 224, 64, 1.6f, 58, rule);
-            Bar("Song rule", 0, 236, 930, 2, rule);
-            Bar("Stats rule", 0, 16, 930, 2, rule);
-            Bar("Controls rule", 0, -282, 930, 2, rule);
-            var heading = MakeResultText("Result heading", resultsRect, -140, 307, 640, 38, mint, TextAnchor.MiddleLeft);
-            heading.text = game.TutorialPlaying ? "新手教程完成" : game.AutoPlaying ? "自动演奏结束" :
-                game.Map.AudioEnd.HasValue ? "试玩完成" : "演奏完成";
-            resultMeta = MakeResultText("Run summary", resultsRect, 295, 307, 330, 26, mint, TextAnchor.MiddleRight);
-            resultSong = MakeResultText("Song and difficulty", resultsRect, 0, 262, 920, 26, Color.white, TextAnchor.MiddleLeft);
+            var mint = new Color32(96,255,209,255);
+            var silver = new Color32(172,198,227,255);
+            var gold = new Color32(255,207,114,255);
+            var rose = new Color32(255,121,175,255);
+            var rule = new Color32(65,92,124,160);
+            const TextAnchor left = TextAnchor.MiddleLeft, right = TextAnchor.MiddleRight;
+
+            Text Label(string name, string value, float x, float y, float w, int size, Color tint,
+                       TextAnchor alignment = TextAnchor.MiddleCenter)
+            {
+                var label = MakeResultText(name, resultsRect, x, y, w, size, tint, alignment);
+                label.horizontalOverflow = HorizontalWrapMode.Overflow;
+                label.text = value;
+                return label;
+            }
+
+            var kicker = Label("Chart complete", "CHART COMPLETE", -292, 311, 316, 31, mint, left);
+            kicker.fontStyle = FontStyle.BoldAndItalic;
+            Label("Result heading", game.TutorialPlaying ? "新手教程完成" :
+                game.Map.AudioEnd.HasValue ? "试玩完成" : "演奏结算", -77, 310, 140, 17,
+                new Color32(222,237,255,255), left);
+            Bar("Headline hairline", 130, 310, 374, 1.3f, rule);
+            Label("Play mode", game.AutoPlaying ? "自动演奏" : game.TutorialPlaying ? "新手教程" : "自由演奏",
+                405, 311, 90, 16, silver, right);
+            int[] bars = { 8, 17, 12, 6 };
+            for (int i=0;i<bars.Length;i++) Bar("Equalizer",342+i*5,310,3,bars[i],mint);
+
+            var cover = game.music && !game.Map.AudioEnd.HasValue
+                ? Resources.Load<Texture2D>("FreemanSongs/" + (game.TutorialPlaying ? "Tutorial" : game.music.name) + "/Cover")
+                : null;
+            if (cover)
+            {
+                var art = new GameObject("Song jacket", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+                art.transform.SetParent(resultsRect, false);
+                art.rectTransform.sizeDelta = new Vector2(63,63);
+                art.rectTransform.anchoredPosition = new Vector2(-418,239);
+                art.texture = cover;
+                art.raycastTarget = false;
+            }
+            float songX = cover ? -369 : -450;
+            resultSong = Label("Song and difficulty", game.Map.Title, songX+268, 254, 536, 28, Color.white, left);
+            resultSong.horizontalOverflow = HorizontalWrapMode.Wrap;
             resultSong.resizeTextForBestFit = true;
-            resultSong.resizeTextMinSize = 15;
-            resultSong.resizeTextMaxSize = 26;
-            resultGrade = new RankWord(ranks, resultsRect, "Final grade", new Vector2(-235, 116), 367, 136);
-            MakeResultText("Score label", resultsRect, 224, 201, 390, 22, silver).text = "得分";
-            resultScore = MakeResultText("Final score", resultsRect, 224, 145, 425, 84, Color.white);
-            MakeResultText("Combo label", resultsRect, 105, 83, 220, 21, mint).text = "最高连击";
-            MakeResultText("Notes label", resultsRect, 343, 83, 220, 21, silver).text = "音符总数";
-            resultCombo = MakeResultText("Max combo", resultsRect, 105, 47, 220, 40, mint);
-            resultNotes = MakeResultText("Total notes", resultsRect, 343, 47, 220, 40, Color.white);
-            resultScore.horizontalOverflow = resultCombo.horizontalOverflow = HorizontalWrapMode.Overflow;
-            MakeResultText("Type heading", resultsRect, -319, -12, 250, 22, new Color(.7f,.78f,.86f), TextAnchor.MiddleLeft).text = "音符类型";
-            MakeResultText("Perfect heading", resultsRect, -90, -12, 210, 22, new Color(.46f,.95f,.81f)).text = "完美";
-            MakeResultText("Good heading", resultsRect, 150, -12, 210, 22, new Color(1,.78f,.38f)).text = "良好";
-            MakeResultText("Miss heading", resultsRect, 370, -12, 180, 22, new Color(1,.43f,.47f)).text = "漏击";
+            resultSong.resizeTextMinSize = 14;
+            resultSong.resizeTextMaxSize = 28;
+            string display = game.DisplayTitle ?? "";
+            int split = display.LastIndexOf('/');
+            string difficulty = split<0 ? game.Map.Name : display.Substring(split+1).Trim();
+            if (!string.IsNullOrEmpty(game.Map.DifficultyName) && !difficulty.StartsWith(game.Map.DifficultyName))
+                difficulty = game.Map.DifficultyName + " " + difficulty;
+            int duration = Mathf.CeilToInt((float)((game.Map.AudioEnd ?? game.music.length)-game.Map.AudioStart));
+            string scope = game.Map.AudioEnd.HasValue ? "试玩片段" : "完整谱面";
+            Label("Chart info", $"{difficulty}   ·   {scope}   ·   {duration/60:00}:{duration%60:00}",
+                songX+264, 222, 528, 16, new Color32(155,171,201,255), left).supportRichText = false;
+            resultMeta = Label("Run summary", "", 312, 240, 276, 22, gold, right);
+
+            resultGrade = new RankWord(ranks, resultsRect, "Final grade", new Vector2(-241, 83), 346, 146);
+            Label("Score label", "S C O R E", 113, 195, 206, 18, silver, left);
+            resultScore = Label("Final score", "", 227, 105, 442, 110, new Color32(244,250,255,255), left);
+            Label("Combo label", "MAX  COMBO", 102, 26, 184, 17, mint, left);
+            Label("Notes label", "NOTES", 310, 26, 184, 17, silver, left);
+            resultCombo = Label("Max combo", "", 101, -11, 184, 44, mint, left);
+            resultNotes = Label("Total notes", "", 309, -11, 184, 44, Color.white, left);
+
+            Bar("Stats rule", 0,-62,900,1.4f,rule);
+            Label("Type heading","判定",-310,-94,220,17,silver,left);
+            Label("Perfect heading","PERFECT",-112,-94,210,18,mint);
+            Label("Good heading","GOOD",112,-94,210,18,gold);
+            Label("Miss heading","MISS",337,-94,205,18,rose);
             string[] rowLabels = { "TAP", "FLICK", "HOLD" };
-            string[] noteNames = { "点击", "滑击", "长按起手" };
-            Color[] rowColors = { new Color(.45f,.76f,1), new Color(1,.48f,.42f), new Color(.83f,.86f,.92f) };
+            Color[] rowColors = { new Color32(116,219,255,255), new Color32(255,144,190,255), new Color32(211,226,238,255) };
+            Color[] fills = { new Color32(18,41,65,221), new Color32(31,30,50,221), new Color32(20,32,51,221) };
             for (int row = 0; row < rowLabels.Length; row++)
             {
-                float y = -63 - row * 61;
-                Bar(rowLabels[row] + " row", 0, y, 930, 53, new Color(.145f, .21f, .30f, .32f));
-                Bar(rowLabels[row] + " accent", -463, y, 4, 53, rowColors[row]);
-                resultCells[row, 0] = MakeResultText(rowLabels[row] + " label", resultsRect, -319, y, 250, 25, rowColors[row], TextAnchor.MiddleLeft);
-                resultCells[row, 0].text = noteNames[row];
-                resultCells[row, 1] = MakeResultText(rowLabels[row] + " perfect", resultsRect, -90, y, 210, 25, new Color(.46f,.95f,.81f));
-                resultCells[row, 2] = MakeResultText(rowLabels[row] + " good", resultsRect, 150, y, 210, 25, new Color(1,.78f,.38f));
-                resultCells[row, 3] = MakeResultText(rowLabels[row] + " miss", resultsRect, 370, y, 180, 25, new Color(1,.43f,.47f));
+                float y = -136 - row * 45;
+                string name = rowLabels[row];
+                Bar(name + " row",0,y,900,40,fills[row]);
+                Bar(name + " accent",-448,y,4,40,rowColors[row]);
+                resultCells[row,0] = Label(name + " label",name,-310,y,220,18,rowColors[row],left);
+                resultCells[row,1] = Label(name + " perfect","",-112,y,210,24,mint);
+                resultCells[row,2] = Label(name + " good","",112,y,210,24,gold);
+                resultCells[row,3] = Label(name + " miss","",337,y,205,24,rose);
             }
-            resultHoldStatus = MakeResultText("Hold path summary", resultsRect, 0, -248, 900, 23, new Color(.83f,.86f,.92f));
-            var resultActions = MakeResultText("Result actions", resultsRect, 0, -320, 900, 22, new Color(.68f,.78f,.88f));
-            resultActions.text = ResultActions();
+            void AnimateNumber(int index, Text text, float power)
+            {
+                digits[index] = text.gameObject.AddComponent<ResultDigits>();
+                digits[index].Configure(index==0,power);
+            }
+            AnimateNumber(0,resultScore,1);
+            AnimateNumber(1,resultCombo,.86f);
+            AnimateNumber(2,resultNotes,.86f);
+            for (int row=0;row<3;row++)
+                for (int col=1;col<4;col++) AnimateNumber(2+3*row+col,resultCells[row,col],.61f);
+            Bar("Controls rule",0,-263,900,1.4f,rule);
+            resultHoldStatus = Label("Hold path summary","",-221,-307,458,17,silver,left);
+            resultHoldStatus.fontStyle = FontStyle.Normal;
+            if (game.UsesRoom && !game.TutorialPlaying)
+                Label("Result back", (game.RoomPreview ? "F5" : "B") + (game.Map.AudioEnd.HasValue ? "    返回工坊" : "    返回选曲"),
+                    175,-307,172,17,silver,right);
+            Label("Result actions",ResultActions(),372,-307,158,17,new Color32(4,34,53,255));
+            if (!game.TutorialPlaying && !game.AutoPlaying && game.UsesRoom && !game.Map.AudioEnd.HasValue)
+                Label("Return to start","回到起点后重试",16,-307,160,15,silver);
             title.font = hint.font = message.font = songFont;
             foreach (var label in resultsPanel.GetComponentsInChildren<Text>()) label.font = songFont;
             resultSong.supportRichText = title.supportRichText = false;
@@ -274,13 +337,11 @@ namespace Freeman
 
         string ResultActions()
         {
-            if (!game.UsesRoom) return "回车或 A  重新演奏";
-            string confirm = game.RoomPreview ? "回车" : "A";
-            string back = game.RoomPreview ? "F5" : "B";
-            if (game.TutorialPlaying) return $"{back}  返回大厅";
-            if (game.AutoPlaying) return $"{confirm}  再播一次        {back}  返回选曲";
-            if (game.Map.AudioEnd.HasValue) return $"{confirm}  重新试玩        {back}  返回工坊";
-            return $"回到起点按 {confirm} 重新演奏        {back}  返回选曲";
+            string confirm = game.RoomPreview || !game.UsesRoom ? "回车" : "A";
+            if (game.TutorialPlaying) return (game.RoomPreview ? "F5" : "B") + "    返回大厅";
+            if (game.AutoPlaying) return $"{confirm}    再播一次";
+            if (game.Map.AudioEnd.HasValue) return $"{confirm}    重新试玩";
+            return $"{confirm}    再来一次";
         }
 
         public void OnJudged(int index, Judgement judgement, double songSeconds)
@@ -292,6 +353,9 @@ namespace Freeman
         {
             walked = 0;
             lastActorBeat = double.NaN;
+            gyroscope?.Hide();
+            lettersWave?.Hide();
+            foreach (var label in digits) label.Sample(-1,false,default);
             resultsPanel.SetActive(false);
             prompts.gameObject.SetActive(true);
             for (int i = 0; i < views.Length; i++)
@@ -521,7 +585,6 @@ namespace Freeman
             if (game.State == SessionState.Finished)
             {
                 prompts.gameObject.SetActive(false);
-                resultSong.text = game.UsesRoom ? game.DisplayTitle : $"{game.DisplayTitle}  /  {game.Map.Name}";
                 var result = judge.Result;
                 resultScore.text = result.PercentText;
                 resultCombo.text = judge.MaxCombo.ToString("00");
@@ -529,7 +592,7 @@ namespace Freeman
                 bool fullCombo = judge.MaxCombo > 0 && judge.MaxCombo == game.Map.Notes.Length && judge.Misses == 0;
                 resultMeta.color = result.IsPerfect ? new Color(1, .81f, .31f)
                     : fullCombo ? new Color(.46f, .95f, .81f) : new Color(1, .65f, .67f);
-                resultMeta.text = result.IsPerfect ? "全完美" : fullCombo ? "全连击"
+                resultMeta.text = result.IsPerfect ? "ALL PERFECT" : fullCombo ? "FULL COMBO"
                     : result.Hundredths < 0 ? "" : "−" + ChartScore.FormatPercent(10000 - result.Hundredths);
                 resultCells[0, 1].text = judge.TapPerfect.ToString();
                 resultCells[0, 2].text = judge.TapGood.ToString();
@@ -540,8 +603,13 @@ namespace Freeman
                 resultCells[2, 1].text = judge.HoldPerfect.ToString();
                 resultCells[2, 2].text = judge.HoldGood == 0 ? "—" : judge.HoldGood.ToString();
                 resultCells[2, 3].text = judge.HoldMiss.ToString();
-                resultHoldStatus.text = $"长按完成  {judge.HoldsCompleted}     /     中断  {judge.HoldsBroken}";
+                resultHoldStatus.text = $"长按完成   {judge.HoldsCompleted}       中断   {judge.HoldsBroken}";
                 resultsPanel.SetActive(true);
+                resultsPanel.transform.Find("Final grade").gameObject.SetActive(!result.IsPerfect);
+                if (result.IsPerfect && gyroscope == null)
+                    gyroscope = new ResultGyroscope(resultsPanel.transform);
+                if (result.Grade=="SSS" && lettersWave==null)
+                    lettersWave = new ResultWave(resultsPanel.transform);
                 resultStart = Time.unscaledTimeAsDouble;
                 AnimateResults(resultStart);
                 return;
@@ -580,7 +648,14 @@ namespace Freeman
             if (!resultsPanel.activeSelf) return;
             float elapsed = Mathf.Max(0, (float)(now - resultStart));
             ranks.SetTime(elapsed);
-            resultGrade.Show(game.Judge.Result.Grade, elapsed);
+            var result=game.Judge.Result;
+            if (result.IsPerfect) gyroscope.Show(elapsed);
+            else resultGrade.Show(result.Grade, elapsed);
+            if (result.Grade=="SSS") lettersWave.Show(elapsed);
+            if (result.IsPerfect || result.Grade=="SSS")
+                foreach (var label in digits)
+                    label.Sample(result.IsPerfect ? elapsed-GyroMotion.Contact : elapsed,
+                        result.IsPerfect, result.IsPerfect ? gyroscope.Strike : Vector2.zero);
         }
 
         internal static Transform MakePrimitive(string name, PrimitiveType type, Material material, Transform parent)
@@ -628,6 +703,8 @@ namespace Freeman
         {
             foreach (var view in views) view.Prism?.Dispose();
             holdSkin?.Dispose();
+            gyroscope?.Dispose();
+            lettersWave?.Dispose();
             skin?.Dispose();
             Object.Destroy(tap); Object.Destroy(flick);
             Object.Destroy(holdMaterial);

@@ -509,29 +509,78 @@ namespace Freeman.Tests
             Assert.IsFalse(walls.gameObject.activeSelf);
             Assert.That(game.Judge.Perfect, Is.EqualTo(game.Map.Notes.Length));
             Assert.That(head.Find("Freeman Results/Final score").GetComponent<Text>().text, Is.EqualTo("100.00%"));
-            Assert.That(head.Find("Freeman Results/Final grade/Letter 0").GetComponent<MeshFilter>().sharedMesh.name, Is.EqualTo("牛"));
+            Assert.IsFalse(head.Find("Freeman Results/Final grade").gameObject.activeSelf);
+            Assert.IsNotNull(head.Find("Freeman Results/Perfect gyroscope"));
             Assert.That(head.Find("Freeman Results/Max combo").GetComponent<Text>().text, Is.EqualTo(game.Judge.MaxCombo.ToString("00")));
             Assert.That(head.Find("Freeman Results/Result actions").GetComponent<Text>().text, Does.Contain("再播一次"));
             var results = head.Find("Freeman Results");
             var background = results.Find("Background").GetComponent<Image>().material;
             Assert.That(background.shader.name, Is.EqualTo("Freeman/Result Panel"));
             Assert.IsTrue(background.shader.isSupported);
-            Assert.That(results.Find("Run summary").GetComponent<Text>().text, Is.EqualTo("全完美"));
+            Assert.That(results.Find("Run summary").GetComponent<Text>().text, Is.EqualTo("ALL PERFECT"));
             // The animated result must finish even when playback time is frozen.
             var stage = (RhythmStage)typeof(RhythmGame).GetField("stage", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(game);
             double end = Time.unscaledTimeAsDouble;
-            stage.AnimateResults(end + .73);
-            var impact = results.Find("Final grade/Impact 0").GetComponent<MeshRenderer>();
-            Assert.IsTrue(impact.enabled);
-            Assert.AreEqual(Vector3.one, results.Find("Final grade/Letter 0").localScale);
-            stage.AnimateResults(end + 2);
-            Assert.IsFalse(impact.enabled);
-            Assert.AreEqual(Vector3.one, results.Find("Final grade/Letter 0").localScale);
+            var gyro=results.Find("Perfect gyroscope");
+            var impact=results.Find("Landing wave");
+            stage.AnimateResults(end);
+            static Vector3[] ScoreVertices(Transform panel)
+            {
+                Canvas.ForceUpdateCanvases();
+                return panel.Find("Final score").GetComponent<CanvasRenderer>().GetMesh().vertices;
+            }
+            var restingScore = ScoreVertices(results);
+            Assert.GreaterOrEqual(restingScore.Length, 28);
+            var wheel=gyro.Find("Upright frame/X cradle/Z carriage/Spindle/Flywheel");
+            var spokes=wheel.Cast<Transform>().Where(t=>t.name=="Swept spoke").Select(t=>
+                t.localRotation*t.GetComponent<MeshFilter>().sharedMesh.bounds.center).ToArray();
+            Assert.AreEqual(3,spokes.Length);
+            for (int i=0;i<3;i++)
+                Assert.AreEqual(120f,Vector3.Angle(spokes[i],spokes[(i+1)%3]),.01f);
+            Assert.AreEqual(2,wheel.Cast<Transform>().Count(t=>t.name=="Spin index"));
+            float entryY = gyro.localPosition.y;
+            Assert.Greater(entryY-GyroMotion.Rest.y,110);
+            float prevY=entryY, firstDrop=0, prevDrop=0;
+            for (int i=1;i<98;i++)
+            {
+                float progress = i/98f;
+                stage.AnimateResults(end+GyroMotion.Contact*progress);
+                float height=gyro.localPosition.y, drop=prevY-height;
+                if (i==1) firstDrop=drop;
+                Assert.Greater(drop,0);
+                if (i<=82) Assert.AreEqual(firstDrop,drop,.001f);
+                else Assert.Greater(drop,prevDrop);
+                if (i==83) Assert.Greater(height-GyroMotion.Rest.y,55f);
+                Assert.Greater(height,GyroMotion.Rest.y);
+                prevY=height;
+                prevDrop=drop;
+                Assert.IsFalse(impact.gameObject.activeSelf);
+            }
+            stage.AnimateResults(end+GyroMotion.Contact);
+            Assert.AreEqual(GyroMotion.Rest.y,gyro.localPosition.y,.001f);
+            stage.AnimateResults(end+GyroMotion.Contact+.025);
+            Assert.IsTrue(impact.gameObject.activeSelf);
+            Assert.AreEqual(GyroMotion.Rest.y,gyro.localPosition.y,.001f);
+            // The panel wave reaches the score after the pivot touches down.
+            CollectionAssert.AreEqual(restingScore, ScoreVertices(results));
+            stage.AnimateResults(end+GyroMotion.Contact+.155);
+            var displaced = ScoreVertices(results);
+            Assert.AreEqual(restingScore.Length, displaced.Length);
+            float maxDisplacement = 0;
+            for (int i=0;i<restingScore.Length;i++)
+                maxDisplacement = Mathf.Max(maxDisplacement,Vector3.Distance(displaced[i],restingScore[i]));
+            Assert.Greater(maxDisplacement,20f);
+            stage.AnimateResults(end+GyroMotion.Contact+1);
+            CollectionAssert.AreEqual(restingScore, ScoreVertices(results));
+            Assert.AreEqual(GyroMotion.Rest.y,gyro.localPosition.y,.001f);
+            Assert.IsFalse(impact.gameObject.activeSelf);
             Assert.AreEqual("100.00%", results.Find("Final score").GetComponent<Text>().text);
             game.RecordingFrameSeconds = null;
             Tick(a:true);
             Assert.That(game.Judge.Perfect, Is.Zero);
             Assert.IsFalse(head.Find("Freeman Results").gameObject.activeSelf);
+            Assert.IsFalse(gyro.gameObject.activeSelf);
+            Assert.IsFalse(impact.gameObject.activeSelf);
             Assert.That(game.State, Is.EqualTo(SessionState.Playing));
             game.SendMessage("LateUpdate");
             VerifyBoards();
