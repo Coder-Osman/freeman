@@ -339,7 +339,7 @@ namespace Freeman
                 if (lesson != null) caption.text = lesson.Caption(beat);
             }
             walls.Render(game.State, game.Judge, playing && !game.AutomaticHits && game.Feedback != "GET READY"
-                ? game.Feedback : "");
+                ? game.Feedback : "", showScores: lesson == null);
             if (game.State == SessionState.Finished && resultsPanel.activeSelf) return;
             for (int index = 0; index < tapPredictionRays.Length; index++)
             {
