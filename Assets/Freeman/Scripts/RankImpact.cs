@@ -19,13 +19,17 @@ namespace Freeman
             Tint = tint;
             Power = power;
             Age = dt / (.18f + .23f * power);
-            float fall = Mathf.Clamp01(1 + dt / .30f);
-            Approach = 1 - fall * fall * fall;
-            Press = power * Smooth(dt, 0, .032f) * (1 - Smooth(dt, .032f, .125f));
-            float bounce = Mathf.Clamp01((dt - .063f) / .212f);
-            Lift = Approach + .105f * 4 * bounce * (1 - bounce);
-            Flash = power * Smooth(dt, -.012f, .015f) * (1 - Smooth(dt, .015f, .145f));
-            Shadow = Smooth(time, .035f, .18f) * (.24f + .76f * (1 - Approach)) * (1 - Smooth(Age, .15f, 1));
+            // Pull back slowly, then cover most of the distance in the last
+            // 50 ms. Hold maximum compression from 16 to 55 ms after contact.
+            float fall = Mathf.Clamp01(1 + dt / .155f);
+            Approach = (.73f + .27f * Smooth(dt, -.355f, -.17f)) * (1 - fall * fall * fall);
+            float crush = Smooth(dt, 0, .016f) * (1 - Smooth(dt, .055f, .117f));
+            float bounce = Mathf.Clamp01((dt - .071f) / .164f);
+            float settle = .12f * Smooth(dt, .235f, .251f) * (1 - Smooth(dt, .251f, .300f));
+            Press = power * (crush + settle);
+            Lift = Approach + .135f * 4 * bounce * (1 - bounce);
+            Flash = power * Smooth(dt, -.004f, .009f) * (1 - Smooth(dt, .031f, .115f));
+            Shadow = Smooth(time, .035f, .18f) * (.17f + .83f * (1 - Approach)) * (1 - Smooth(Age, .20f, 1));
         }
 
         public static RankImpact At(string grade, int i, float time)
@@ -50,19 +54,20 @@ namespace Freeman
 
         public void Apply(Transform obj, RankPose pose, string grade, float x, float depth)
         {
-            // The panel is tilted and viewed from its right. Compensate for
-            // parallax so the airborne letters don't hide the previous strike.
-            float distance = 77 * Power * Lift;
-            float offset = distance * (grade == "SSS" ? .48f : grade == "SS" ? .38f : .25f);
-            // Leave clearance for the song title above the narrow result strip.
-            float rise = grade == "SSS" ? 25 : 18;
-            float size = grade == "牛"
-                ? 1 + (pose.Scale - 1) * Approach * .22f - .085f * Lift * Power
-                : 1 + (pose.Scale - 1) * Approach + .055f * Lift * Power;
-            obj.localPosition = new Vector3(x * (1 + .09f * Lift) + offset, rise * Power * Lift - 3.5f * Press,
-                -distance + .48f * Press * depth);
-            obj.localRotation = Quaternion.Euler(pose.Rotation * Approach + Vector3.right * (7 * Press));
-            obj.localScale = new Vector3(1 + .045f * Press, 1 - .11f * Press, 1 - .48f * Press) * size;
+            // The grade sits left of the viewer. Compensate parallax so the
+            // next airborne S clears the one already planted on the panel.
+            bool gold = grade == "牛";
+            float distance = 106 * Power * Lift;
+            float offset = distance * (grade == "SSS" ? .68f : grade == "SS" ? .43f : gold ? .22f : .30f);
+            float rise = gold ? 20 : grade == "SSS" ? 34 : 31;
+            float size = gold
+                ? 1 + (pose.Scale - 1) * Approach * .22f - .115f * Lift * Power
+                : 1 + (pose.Scale - 1) * Approach - .015f * Lift * Power;
+            obj.localPosition = new Vector3(x * (1 + .085f * Lift) + offset, rise * Power * Lift - 5.5f * Press,
+                -distance + .675f * Press * depth);
+            var rotation = (pose.Rotation + Vector3.right * (gold ? 24 : -13)) * Approach;
+            obj.localRotation = Quaternion.Euler(rotation + Vector3.right * (8 * Press));
+            obj.localScale = new Vector3(1 + .068f * Press, 1 - .185f * Press, 1 - .675f * Press) * size;
         }
     }
 }

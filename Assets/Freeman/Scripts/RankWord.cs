@@ -81,15 +81,15 @@ namespace Freeman
                 case "S":
                     float ice = Mathf.Clamp01(time / .86f);
                     float tip = 1 - Smooth(ice, 0, .71f);
-                    return new RankPose(-12 * tip, 44 * tip, 0, 1, ice);
+                    return new RankPose(-12 * tip, 28 * tip, 0, 1, ice);
                 case "SS":
                     float mirror = Mathf.Clamp01(time / 1.06f);
                     float turn = 1 - Smooth(mirror, 0, .64f);
-                    return new RankPose(0, (i == 0 ? 54 : -78) * turn, 0, 1 - .12f * turn, mirror);
+                    return new RankPose(0, (i == 0 ? 29 : -70) * turn, 0, 1 - .12f * turn, mirror);
                 case "SSS":
                     float prism = Mathf.Clamp01(time / 1.36f);
                     float fold = 1 - Smooth(prism, .095f * i, .54f + .095f * i);
-                    return new RankPose(0, 53 * fold, (1 - i) * 10 * fold, 1 - .21f * fold, prism);
+                    return new RankPose(0, 30 * fold, (1 - i) * 10 * fold, 1 - .21f * fold, prism);
                 case "牛":
                     float gold = Mathf.Clamp01(time / 1.62f);
                     float press = 1 - Smooth(gold, 0, .42f);
@@ -145,21 +145,24 @@ namespace Freeman
         static readonly int Tint = Shader.PropertyToID("_Tint");
         static readonly int Strike = Shader.PropertyToID("_Strike");
         readonly Transform root;
-        readonly float width, height;
+        readonly float width, height, sideYaw;
         string grade;
         RankAssets.Glyph glyph;
         bool settled;
 
-        public RankWord(RankAssets assets, Transform parent, string name, Vector2 position, float width, float height)
+        public RankWord(RankAssets assets, Transform parent, string name, Vector2 position, float width, float height,
+            bool orthographic = false)
         {
             this.assets = assets;
             this.width = width;
             this.height = height;
             root = new GameObject(name).transform;
             root.SetParent(parent, false);
-            // Space behind the tilted far edge keeps it clear of the board.
-            root.localPosition = new Vector3(position.x, position.y, -.48f * height);
-            root.localRotation = Quaternion.Euler(-8, 14, 0);
+            // The wall and result grade sit left of centre, adding about 11°
+            // of perspective yaw. Icon renders use the full angle directly.
+            sideYaw = orthographic ? 35 : 24;
+            root.localPosition = position;
+            root.localRotation = Quaternion.Euler(-13, sideYaw, 0);
             for (int i = 0; i < letters.Length; i++)
             {
                 var obj = new GameObject("Letter " + i, typeof(MeshFilter), typeof(MeshRenderer));
@@ -189,7 +192,16 @@ namespace Freeman
                 }
                 if (!valid) return;
                 var size = glyph.Mesh.bounds.size;
-                root.localScale = Vector3.one * Mathf.Min(width / (size.x + (grade.Length - 1) * glyph.Stride), height / size.y);
+                float span = size.x + (grade.Length - 1) * glyph.Stride;
+                float scale = Mathf.Min(width / span, height / size.y);
+                root.localScale = Vector3.one * scale;
+                root.localRotation = grade == "牛" ? Quaternion.Euler(-8, 14, 0) : Quaternion.Euler(-13, sideYaw, 0);
+                // Leave room behind the far edge of wide words at the new tilt.
+                Vector3 axis = Quaternion.Inverse(root.localRotation) * Vector3.forward;
+                float depthExtent = (span * Mathf.Abs(axis.x) + size.y * Mathf.Abs(axis.y) + size.z * Mathf.Abs(axis.z)) * .5f;
+                var anchor = root.localPosition;
+                anchor.z = -Mathf.Max(.48f * height, (depthExtent + 1) * scale);
+                root.localPosition = anchor;
             }
             if (glyph == null) return;
             var first = RankPose.At(grade, 0, elapsed);
@@ -223,7 +235,8 @@ namespace Freeman
             if (!impacts[i])
             {
                 var plane = RhythmStage.MakePrimitive("Impact " + i, PrimitiveType.Quad, assets.ImpactMaterial, root);
-                plane.localScale = Vector3.one * 196;
+                // Confine the wave to the grade strip, clear of the score and song title.
+                plane.localScale = new Vector3(176, 154, 1);
                 impacts[i] = plane.GetComponent<MeshRenderer>();
                 impacts[i].sortingOrder = renderers[i].sortingOrder - 1;
             }

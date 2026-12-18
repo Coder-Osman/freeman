@@ -47,6 +47,9 @@ namespace Freeman.Tests
         [TestCase("牛", 0, .70f)]
         public void FastLandingHasOneSmallReboundAndNoLingeringFlash(string grade, int i, float contact)
         {
+            var pull = RankImpact.At(grade, i, contact - .18f);
+            Assert.Greater(pull.Lift, RankImpact.At(grade, i, contact - .36f).Lift);
+            Assert.Greater(RankImpact.At(grade, i, contact - .05f).Lift, .65f);
             var falling = RankImpact.At(grade, i, contact - .1f);
             Assert.Greater(falling.Lift, .65f);
             Assert.Zero(falling.Flash);
@@ -58,10 +61,16 @@ namespace Freeman.Tests
             var squash = RankImpact.At(grade, i, contact + .032f);
             Assert.Greater(squash.Press, .7f);
             Assert.Greater(squash.Flash, .6f);
-            var rebound = RankImpact.At(grade, i, contact + .169f);
-            Assert.AreEqual(.105f, rebound.Lift, .00001f);
+            Assert.AreEqual(squash.Press, RankImpact.At(grade, i, contact + .054f).Press);
+            Assert.Zero(squash.Lift);
+            var rebound = RankImpact.At(grade, i, contact + .153f);
+            Assert.AreEqual(.135f, rebound.Lift, .00001f);
             Assert.Zero(rebound.Flash);
             Assert.Zero(rebound.Press);
+            var settle = RankImpact.At(grade, i, contact + .251f);
+            Assert.Zero(settle.Lift);
+            Assert.That(settle.Press, Is.InRange(.08f,.14f));
+            Assert.Zero(settle.Flash);
             var end = RankImpact.At(grade, i, contact + .45f);
             Assert.Zero(end.Lift);
             Assert.Zero(end.Shadow);
@@ -85,6 +94,9 @@ namespace Freeman.Tests
             {
                 string grade = Grades[j];
                 word.Show(grade);
+                var tilt = parent.transform.Find("Grade").localRotation;
+                var target = grade == "牛" ? Quaternion.Euler(-8, 14, 0) : Quaternion.Euler(-13, 24, 0);
+                Assert.Less(Quaternion.Angle(tilt, target), .1f, grade);
                 for (int i = 0; i < letters.Length; i++)
                 {
                     var mesh = letters[i].GetComponent<MeshFilter>().sharedMesh;
