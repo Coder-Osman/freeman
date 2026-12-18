@@ -75,6 +75,7 @@ namespace Freeman
         sealed class Song
         {
             public readonly string Key, Id, Artist;
+            public readonly Chapter Chapter;
             public string Title => Current.Map.Title;
             public readonly AudioClip Music;
             public readonly Texture2D Cover;
@@ -82,6 +83,7 @@ namespace Freeman
             public readonly PosterDifficulty[] PosterDifficulties;
             public Vector2 Anchor;
             public Vector2 PreferredAnchor;
+            public Vector3 Landing;
             public (Vector2 Min, Vector2 Max) AnchorBounds;
             public Text Label, Actions;
             public Image[] Border;
@@ -121,10 +123,12 @@ namespace Freeman
                 ? Mathf.Clamp(PlayerPrefs.GetInt(ApproachKey), MinApproachMs, MaxApproachMs)
                 : (int)Math.Round(chart.Map.ApproachSeconds * 1000);
             public double ApproachSeconds(Chart chart) => ApproachMs(chart) / 1000d;
-            public Quaternion Facing => Quaternion.Euler(0, (float)Charts[0].Map.TrailAt(Charts[0].Map.StartBeat).Heading, 0);
+            public readonly Quaternion Facing;
+            public readonly bool TurnStage;
 
-            public Song(string id, string key, params (string file, string level)[] charts)
+            public Song(Chapter chapter, string id, string key, params (string file, string level)[] charts)
             {
+                Chapter = chapter;
                 Id = id;
                 ApproachKey = ApproachPreferencePrefix + id;
                 Key = key;
@@ -141,6 +145,12 @@ namespace Freeman
                         throw new InvalidOperationException($"{id}/{charts[index].file} extends past audio.");
                     Charts[index] = new Chart(charts[index].file, charts[index].level, map);
                 }
+                // Keep the front of the poster visible from the chapter cylinders. A chart
+                // facing the other wall turns as a whole with its poster and starting pose.
+                var first = Charts[0].Map;
+                float heading = (float)first.TrailAt(first.StartBeat).Heading;
+                TurnStage = Mathf.Cos(heading * Mathf.Deg2Rad) < 0;
+                Facing = Quaternion.Euler(0, heading + (TurnStage ? 180 : 0), 0);
                 var songInfo = JObject.Parse(metadata.text);
                 Artist = (string)songInfo["artist"] ?? "";
                 var sourceDifficulties = songInfo["diffs"] as JArray;
@@ -248,11 +258,11 @@ namespace Freeman
             if (eyeCamera) originalClear = eyeCamera.backgroundColor;
             origin = game.head.GetComponentInParent<XROrigin>();
             songs = new[] {
-                new Song("Gekkou", "GEKKOU", ("freedom", "13+")),
-                new Song("UmiyuriKaiteitan", "UMIYURI KAITEITAN", ("constraint", "6"), ("freedom", "13")),
-                new Song("Meinichi", "MEINICHI", ("debug", "DEBUG")),
-                new Song("WarningWarningWarning", "WARNING WARNING WARNING", ("ver4", "VER4")),
-                new Song("Mousou", "MOUSOU", ("freedom", "FREEDOM"))
+                new Song(Chapter.Official, "Gekkou", "GEKKOU", ("freedom", "13+")),
+                new Song(Chapter.Official, "UmiyuriKaiteitan", "UMIYURI KAITEITAN", ("constraint", "6"), ("freedom", "13")),
+                new Song(Chapter.Official, "Meinichi", "MEINICHI", ("debug", "DEBUG")),
+                new Song(Chapter.Test, "WarningWarningWarning", "WARNING WARNING WARNING", ("ver4", "VER4")),
+                new Song(Chapter.Test, "Mousou", "MOUSOU", ("freedom", "FREEDOM"))
             };
             presentation = new GameObject("Freeman Room (Runtime)");
             presentation.transform.SetParent(game.transform, false);
@@ -583,7 +593,7 @@ namespace Freeman
                 return true;
             }
             if (atHome || applicationPaused || WorkshopActive || game.State != SessionState.Ready) return false;
-            ReturnHome();
+            BackOneLevel();
             return true;
         }
 
@@ -691,6 +701,7 @@ namespace Freeman
 
         void CloseSettings()
         {
+            CloseChapterPreview();
             preview?.Dispose();
             preview = null;
             focus = BoardFocus.None;
@@ -961,7 +972,7 @@ namespace Freeman
             {
                 heading = "确认场地";
                 status = dimensions;
-                actions = "A  确认并选歌       B  撤销第三点";
+                actions = "A  确认并选章节       B  撤销第三点";
             }
             else if (corners == 0)
             {
@@ -1014,22 +1025,18 @@ namespace Freeman
 
         void PlacePosters()
         {
-            var interior = area.Interior;
-            // Put neighbouring covers side by side. Spacing along their gaze
-            // axis can put the back of one song in front of the next.
-            var axis = RhythmRoomArea.Horizontal(songs[0].Facing * Vector3.right);
             posters = new GameObject("Song posters");
             posters.transform.SetParent(presentation.transform, false);
-            for (int index = 0; index < songs.Length; index++)
+            posters.SetActive(false);
+            foreach (var song in songs)
             {
-                var song = songs[index];
-                float centeredIndex = index - (songs.Length - 1) * .5f;
-                song.PreferredAnchor = interior.center + axis * (centeredIndex * SongStartSpacing);
                 song.Poster = MakePoster(song);
                 song.Beacon = new RhythmPositionBeacon(presentation.transform, game.neutralMaterial, song.Key + " position beacon");
             }
             BuildLobby();
+            BuildChapters();
             UpdateSongPositions();
+            ShowChapters();
         }
 
         void UpdateSongPositions()
@@ -1044,6 +1051,7 @@ namespace Freeman
                     var footprint = RhythmRoomArea.Footprint(song.Charts[index].Map, Metres(stepValue), Metres(reachStep), game.countdownSeconds);
                     song.Footprint = index == 0 ? footprint : RhythmRoomArea.Union(song.Footprint, footprint);
                 }
+                if (song.TurnStage) song.Footprint = RhythmRoomArea.HalfTurn(song.Footprint);
                 song.Fits = area.TryGetAnchorBounds(song.Footprint, offset, out song.AnchorBounds);
                 if (!song.Fits && !area.TryGetAnchorBounds(default, offset, out song.AnchorBounds))
                     song.AnchorBounds = (area.Interior.min, area.Interior.max);
@@ -1056,18 +1064,18 @@ namespace Freeman
             }
 
             if (pendingLayout) return;
-            SeparateSongStarts();
+            foreach (var chapter in chapters) SeparateSongStarts(chapter.Songs);
             foreach (var song in songs)
             {
                 var offset = RhythmRoomArea.Horizontal(song.Facing * Vector3.forward) * RhythmRoomArea.PosterDistance;
-                var posterPosition = area.ToWorld(song.Anchor + offset, Mathf.Max(.85f, eyeHeight - .13f));
-                song.Poster.SetPositionAndRotation(posterPosition, area.Rotation * song.Facing);
+                song.Landing = area.ToWorld(song.Anchor + offset, Mathf.Max(.85f, eyeHeight - .13f));
+                song.Poster.SetPositionAndRotation(song.Landing, area.Rotation * song.Facing);
                 song.Beacon.SetFloorPosition(area.ToWorld(song.Anchor, .012f));
             }
             PlaceExit();
         }
 
-        void SeparateSongStarts()
+        static void SeparateSongStarts(Song[] songs)
         {
             // Moving one pair or fitting a rounded corner can crowd an earlier pair.
             // Revisit those neighbours only during layout, with a limit for tight rooms.
@@ -1109,12 +1117,12 @@ namespace Freeman
             var chart = song.Current;
             var mode = song.AutoMenu.Mode;
             float stride = Metres(mode.Enabled && stepValue == 0 ? DefaultStep : stepValue);
-            var field = area;
-            var anchor = song.Anchor;
+            var field = song.TurnStage ? area.Opposite() : area;
+            var anchor = song.TurnStage ? -song.Anchor : song.Anchor;
             if (mode.Enabled && mode.ThirdPerson)
             {
                 // Give the observer a view of the performer from the start.
-                var preferred = anchor + RhythmRoomArea.Horizontal(song.Facing * Vector3.forward) * 1.7f;
+                var preferred = anchor + RhythmRoomArea.Horizontal(song.Facing * Vector3.forward) * (song.TurnStage ? -1.7f : 1.7f);
                 var bounds = RhythmRoomArea.Footprint(chart.Map, stride, Metres(reachStep), game.countdownSeconds);
                 if (field.TryFitAnchor(bounds, preferred, Vector2.zero, out var fitted)) anchor = fitted;
             }
@@ -1164,7 +1172,7 @@ namespace Freeman
                 song.PosterGroup.alpha = 1;
                 song.Poster.localScale = Vector3.one * PosterScale;
                 song.FocusFrame.SetActive(false);
-                song.Poster.gameObject.SetActive(true);
+                song.Poster.gameObject.SetActive(selectedChapter != null && song.Chapter == selectedChapter.Id);
             }
             playingSong = null;
         }
@@ -1216,6 +1224,10 @@ namespace Freeman
             else ApplyBackground();
         }
 
+        bool CanSelectPoster(Vector2 player, Vector2 anchor, RectTransform poster) =>
+            (player - anchor).sqrMagnitude <= RhythmRoomArea.CenterEntryRadius * RhythmRoomArea.CenterEntryRadius &&
+            area.CanStart(game.head.position, game.head.forward, anchor, poster);
+
         void UpdateLobbyBeacons(float deltaTime)
         {
             Vector2 player = area.ToRoom(game.head.position);
@@ -1226,16 +1238,16 @@ namespace Freeman
             if (centeredSong == null && !globalSettings)
             {
                 if (pendingLayout) UpdateSongPositions();
-                float nearest = RhythmRoomArea.CenterEntryRadius;
-                foreach (var song in songs)
+                float nearest = float.PositiveInfinity;
+                foreach (var song in selectedChapter.Songs)
                 {
-                    float distance = Vector2.Distance(player, song.Anchor);
-                    if (distance > nearest || !area.CanStart(game.head.position, game.head.forward, song.Anchor, song.Poster)) continue;
+                    float distance = (player - song.Anchor).sqrMagnitude;
+                    if (distance > nearest || !CanSelectPoster(player, song.Anchor, song.Poster)) continue;
                     nearest = distance;
                     centeredSong = song;
                 }
             }
-            foreach (var song in songs)
+            foreach (var song in selectedChapter.Songs)
             {
                 // Make the new poster visible before testing gaze this frame.
                 song.Poster.gameObject.SetActive(centeredSong == null || song == centeredSong);

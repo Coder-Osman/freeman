@@ -25,6 +25,8 @@ namespace Freeman
             const float HingeX = 450, RailDepth = 56; // millimetres
             const float PassageHalfWidth = (HingeX - RailDepth) * .001f;
             readonly CanvasGroup destination;
+            readonly Text destinationLabel;
+            readonly Image destinationIcon;
             readonly Transform left, right;
             bool armed;
             float openAmount;
@@ -98,13 +100,18 @@ namespace Freeman
                 foreach (Transform part in canvas)
                     if (part is RectTransform) part.localPosition += Vector3.back * (depth + 2);
 
-                var home = Tile("Home", 0, 420, 164, 164, Mint);
-                home.type = Image.Type.Simple;
-                home.sprite = icons[WorkshopIcon.Home];
-                destination = home.gameObject.AddComponent<CanvasGroup>();
+                destinationIcon = Tile("Home", 0, 420, 164, 164, Mint);
+                destinationIcon.type = Image.Type.Simple;
+                destination = destinationIcon.gameObject.AddComponent<CanvasGroup>();
                 destination.alpha = 0;
-                var label = Label("Destination", "返回主菜单", -310, -142, 620, 70, Ink, true);
-                label.rectTransform.SetParent(home.transform, false);
+                destinationLabel = Label("Destination", "", -310, -142, 620, 70, Ink, true);
+                destinationLabel.rectTransform.SetParent(destinationIcon.transform, false);
+            }
+
+            public void SetDestination(bool toChapters)
+            {
+                destinationIcon.sprite = icons[toChapters ? WorkshopIcon.Library : WorkshopIcon.Home];
+                destinationLabel.text = toChapters ? "返回章节选择" : "返回主菜单";
             }
 
             Vector2 Distances(Vector3 head)
@@ -196,9 +203,16 @@ namespace Freeman
                     foreach (var song in songs)
                     {
                         clearance = Mathf.Min(clearance, Clearance(song.Anchor) - RhythmRoomArea.StartRadius);
-                        clearance = Mathf.Min(clearance, Clearance(area.ToRoom(song.Poster.position)) - RhythmRoomArea.PosterHalfWidth);
+                        clearance = Mathf.Min(clearance, Clearance(area.ToRoom(song.Landing)) - RhythmRoomArea.PosterHalfWidth);
                     }
-                    float score = Mathf.Min(clearance, 2f) - .015f * Mathf.Abs(slot);
+                    foreach (var chapter in chapters)
+                    {
+                        clearance = Mathf.Min(clearance, Clearance(chapter.Anchor) - RhythmRoomArea.StartRadius);
+                        clearance = Mathf.Min(clearance, Clearance(area.ToRoom(chapter.Rect.position)) - ChapterCard.HalfWidth);
+                    }
+                    // Prefer a side wall so the landing covers do not mask the exit sign.
+                    float score = Mathf.Min(clearance, 1.25f) - .015f * Mathf.Abs(slot);
+                    if (side % 2 == 0) score -= .12f;
                     if (score <= best) continue;
                     best = score;
                     wall = point;
@@ -240,6 +254,8 @@ namespace Freeman
                     Project(rankBoard.Rect, hand.Ray, out _, out front) && front < d) return false;
                 foreach (var song in songs)
                     if (Project(song.Poster, hand.Ray, out _, out front) && front < d) return false;
+                foreach (var chapter in chapters)
+                    if (Project(chapter.Rect, hand.Ray, out _, out front) && front < d) return false;
                 ShowRay(hand.Ray, d);
                 return true;
             }
@@ -259,6 +275,14 @@ namespace Freeman
         {
             if (!lobby) return;
             lobby.SetActive(false);
+            foreach (var chapter in chapters)
+            {
+                chapter.Beacon.Dispose();
+                chapter.Dispose();
+            }
+            chapters = null;
+            selectedChapter = null;
+            launching = false;
             lobbyWalls.Dispose();
             exit.Dispose();
             tutorialPoster.Dispose();

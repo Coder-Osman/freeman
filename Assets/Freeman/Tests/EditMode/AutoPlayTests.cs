@@ -62,6 +62,7 @@ namespace Freeman.Tests
             }
             Assert.IsTrue(room.InLobby);
             var root = game.transform.Find("Freeman Room (Runtime)");
+            ChapterTests.Enter(game, room);
             var poster = root.Find("Song posters/GEKKOU poster");
             var beacon = root.Find("GEKKOU position beacon");
             head.SetPositionAndRotation(beacon.position + Vector3.up * (head.position.y - .012f), poster.rotation);
@@ -407,6 +408,8 @@ namespace Freeman.Tests
             Assert.IsTrue(room.InLobby);
             Assert.IsTrue(poster.gameObject.activeInHierarchy);
             Assert.IsFalse(guide.gameObject.activeSelf);
+            Assert.IsTrue(room.ModeShortcut());
+            Assert.IsTrue(room.InLobby);
             Assert.IsTrue(room.ModeShortcut());
             Assert.IsTrue(home.gameObject.activeInHierarchy);
             Assert.That(game.State, Is.EqualTo(SessionState.Ready));

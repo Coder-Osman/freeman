@@ -275,7 +275,7 @@ namespace Freeman.Tests
                     var hall = root.Find("Selection hall");
                     Assert.That(room.InLobby, Is.True);
                     Assert.That(head.Find("Room instructions").gameObject.activeSelf, Is.False);
-                    Assert.That(hall.GetComponentsInChildren<Text>().Count(t => t.text == "选曲大厅"), Is.EqualTo(4));
+                    Assert.That(hall.GetComponentsInChildren<Text>().Count(t => t.text == "选择章节"), Is.EqualTo(4));
                     Assert.That(hall.Find("Return zone"), Is.Null);
                     var door = hall.Find("Return to menu");
                     Assert.That(door.Find("Title").GetComponent<Text>().text, Is.EqualTo("安全出口"));
@@ -294,6 +294,7 @@ namespace Freeman.Tests
                     }
                     if (attempt == 0)
                     {
+                        ChapterTests.Enter(game, room);
                         var poster = root.Find("Song posters/GEKKOU poster");
                         var fixedPose = new Pose(poster.position, poster.rotation);
                         var fixedScale = poster.localScale;
@@ -396,6 +397,15 @@ namespace Freeman.Tests
                         room.Update(false, true, false, default);
                         Stand(2.8f);
                         Stand(.59f);
+                        Assert.True(room.InLobby);
+                        Assert.IsTrue(hall.Find("正式谱 poster").gameObject.activeInHierarchy);
+                        Assert.IsFalse(root.Find("Song posters").gameObject.activeInHierarchy);
+                        Assert.That(door.Find("Home/Destination").GetComponent<Text>().text, Is.EqualTo("返回主菜单"));
+                        Stand(.61f);
+                        Stand(.59f);
+                        Assert.IsFalse(room.MenuVisible, "Standing by the threshold may only exit one level");
+                        Stand(1.6f);
+                        Stand(.59f);
                     }
                     else if (attempt == 1)
                     {
@@ -427,7 +437,7 @@ namespace Freeman.Tests
                     Assert.That(hall.gameObject.activeSelf, Is.False);
                     var menu = root.Find("Entry space/Start menu");
                     Assert.That(menu.gameObject.activeInHierarchy, Is.True, "No blank frame when leaving");
-                    Assert.That(menu.Find("Start label").GetComponent<Text>().text, Is.EqualTo("继续选曲"));
+                    Assert.That(menu.Find("Start label").GetComponent<Text>().text, Is.EqualTo("选择章节"));
                     Assert.That(root.GetComponent<AudioSource>().clip, Is.Null);
                     yield return null;
                 }

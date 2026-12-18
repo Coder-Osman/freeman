@@ -106,6 +106,11 @@ namespace Freeman
             return false;
         }
 
+        // A half-turn changes both coordinate axes without changing the physical boundary.
+        internal static Rect HalfTurn(Rect rect) => new Rect(-rect.max, rect.size);
+        internal RhythmRoomArea Opposite() => new RhythmRoomArea(Origin,
+            Rotation * Quaternion.Euler(0, 180, 0), HalfTurn(Area), IsUnbounded);
+
         public Vector3 ToWorld(Vector2 point, float height = 0) => Origin + Rotation * new Vector3(point.x, height, point.y);
 
         public Vector2 ToRoom(Vector3 point) => Horizontal(Quaternion.Inverse(Rotation) * (point - Origin));

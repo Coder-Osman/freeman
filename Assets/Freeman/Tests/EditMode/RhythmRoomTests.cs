@@ -314,7 +314,7 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
-        public IEnumerator FiveSongLobbySeparatesStartRingsAndFocusesEachPosterOnEntry()
+        public IEnumerator ChaptersSeparateStartRingsAndFocusEachPosterOnEntry()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             yield return new EnterPlayMode();
@@ -335,43 +335,50 @@ namespace Freeman.Tests
 
             var root = game.transform.Find("Freeman Room (Runtime)");
             var hall = root.Find("Song posters");
-            Assert.That(hall.childCount, Is.GreaterThanOrEqualTo(5));
-            var centers = new System.Collections.Generic.List<Vector3>();
-            foreach (Transform poster in hall)
+            Assert.That(hall.childCount, Is.EqualTo(5));
+            foreach (var chapter in new[] { "正式谱", "测试谱" })
             {
-                var key = poster.name.Substring(0, poster.name.Length - " poster".Length);
-                var marker = root.Find(key + " position beacon");
-                foreach (var previous in centers)
-                    Assert.That(Vector3.Distance(previous, marker.position), Is.GreaterThanOrEqualTo(2 * RhythmRoomArea.StartRadius), key);
-                centers.Add(marker.position);
-
-                var cover = (RectTransform)poster.Find("Cover");
-                var originalSize = cover.sizeDelta;
-                var originalCenter = cover.anchoredPosition;
-                game.head.SetPositionAndRotation(marker.position + Vector3.up * 1.638f, poster.rotation);
-                Tick();
-                Assert.IsTrue(poster.Find("Focus frame").gameObject.activeInHierarchy, key);
-
-                var options = (RectTransform)poster.Find("Difficulty options");
-                var artist = (RectTransform)poster.Find("Artist");
-                var title = (RectTransform)poster.Find("Song");
-                Assert.IsTrue(options.gameObject.activeInHierarchy, key);
-                Assert.Greater(cover.anchoredPosition.y + cover.rect.yMin, title.anchoredPosition.y + title.rect.yMax, key);
-                Assert.Less(options.anchoredPosition.y + options.rect.yMax, artist.anchoredPosition.y + artist.rect.yMin, key);
-                Assert.Greater(options.anchoredPosition.y + options.rect.yMin, ((RectTransform)poster).rect.yMin, key);
-                float previousBottom = float.PositiveInfinity;
-                foreach (RectTransform badge in options)
+                ChapterTests.Enter(game, room, chapter);
+                var centers = new System.Collections.Generic.List<Vector3>();
+                var posters = hall.Cast<Transform>().Where(p => p.gameObject.activeInHierarchy).ToArray();
+                Assert.AreEqual(chapter == "正式谱" ? 3 : 2, posters.Length);
+                foreach (Transform poster in posters)
                 {
-                    Assert.AreEqual(0, badge.anchoredPosition.x, key);
-                    Assert.Less(badge.anchoredPosition.y + badge.rect.yMax, previousBottom, key);
-                    previousBottom = badge.anchoredPosition.y + badge.rect.yMin;
-                }
+                    var key = poster.name.Substring(0, poster.name.Length - " poster".Length);
+                    var marker = root.Find(key + " position beacon");
+                    foreach (var previous in centers)
+                        Assert.That(Vector3.Distance(previous, marker.position), Is.GreaterThanOrEqualTo(2 * RhythmRoomArea.StartRadius), key);
+                    centers.Add(marker.position);
 
-                game.head.position = new Vector3(20, 1.65f, 20);
-                Tick();
-                Assert.IsFalse(options.gameObject.activeSelf, key);
-                Assert.AreEqual(originalSize, cover.sizeDelta, key);
-                Assert.AreEqual(originalCenter, cover.anchoredPosition, key);
+                    var cover = (RectTransform)poster.Find("Cover");
+                    var originalSize = cover.sizeDelta;
+                    var originalCenter = cover.anchoredPosition;
+                    game.head.SetPositionAndRotation(marker.position + Vector3.up * 1.638f, poster.rotation);
+                    Tick();
+                    Assert.IsTrue(poster.Find("Focus frame").gameObject.activeInHierarchy, key);
+
+                    var options = (RectTransform)poster.Find("Difficulty options");
+                    var artist = (RectTransform)poster.Find("Artist");
+                    var title = (RectTransform)poster.Find("Song");
+                    Assert.IsTrue(options.gameObject.activeInHierarchy, key);
+                    Assert.Greater(cover.anchoredPosition.y + cover.rect.yMin, title.anchoredPosition.y + title.rect.yMax, key);
+                    Assert.Less(options.anchoredPosition.y + options.rect.yMax, artist.anchoredPosition.y + artist.rect.yMin, key);
+                    Assert.Greater(options.anchoredPosition.y + options.rect.yMin, ((RectTransform)poster).rect.yMin, key);
+                    float previousBottom = float.PositiveInfinity;
+                    foreach (RectTransform badge in options)
+                    {
+                        Assert.AreEqual(0, badge.anchoredPosition.x, key);
+                        Assert.Less(badge.anchoredPosition.y + badge.rect.yMax, previousBottom, key);
+                        previousBottom = badge.anchoredPosition.y + badge.rect.yMin;
+                    }
+
+                    game.head.position = new Vector3(20, 1.65f, 20);
+                    Tick();
+                    Assert.IsFalse(options.gameObject.activeSelf, key);
+                    Assert.AreEqual(originalSize, cover.sizeDelta, key);
+                    Assert.AreEqual(originalCenter, cover.anchoredPosition, key);
+                }
+                Assert.True(room.ModeShortcut());
             }
             yield return new ExitPlayMode();
         }
@@ -1047,6 +1054,7 @@ namespace Freeman.Tests
             Assert.That(PlayerPrefs.GetInt(FlickAnglePreference), Is.EqualTo(65));
             Tick(back: true);
 
+            ChapterTests.Enter(game, (RhythmRoom)room);
             var poster = hall.Find("UMIYURI KAITEITAN poster");
             void FacePoster()
             {
@@ -1357,6 +1365,7 @@ namespace Freeman.Tests
             var debugLabel = BadgeLabel("MEINICHI", "✝️");
             Assert.That(debugLabel.text, Is.EqualTo(debugLabel.font.HasCharacter('✝') ? "DEBUG ✝" : "DEBUG †"));
             Tick();
+            ChapterTests.Enter(game, (RhythmRoom)room);
             var gekkouBeacon = owner.transform.Find("Freeman Room (Runtime)/GEKKOU position beacon");
             var umiyuriBeacon = owner.transform.Find("Freeman Room (Runtime)/UMIYURI KAITEITAN position beacon");
             Assert.That(gekkouBeacon.gameObject.activeSelf, Is.True);

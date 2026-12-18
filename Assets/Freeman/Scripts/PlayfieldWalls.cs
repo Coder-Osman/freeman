@@ -16,7 +16,7 @@ namespace Freeman
         readonly Mesh[] curved = new Mesh[Count];
         readonly Renderer[] renderers = new Renderer[Count];
         readonly RectTransform[] boards = new RectTransform[Count];
-        readonly Text[] scores = new Text[Count], combos = new Text[Count], feedback = new Text[Count];
+        readonly Text[] primary = new Text[Count], secondary = new Text[Count], feedback = new Text[Count];
         readonly MaterialPropertyBlock properties = new MaterialPropertyBlock();
         int lastScore = -1, lastCombo = -1;
         string lastFeedback;
@@ -47,14 +47,14 @@ namespace Freeman
                 canvas.sortingOrder = -1;
                 if (lobby)
                 {
-                    Label("Title", 0, 4, 51, ice).text = "选曲大厅";
-                    Label("Controls", 0, -106, 24, ice).text = "B  设置      X  重新标定      Y  主菜单";
+                    primary[i] = Label("Title", 0, 4, 51, ice);
+                    secondary[i] = Label("Controls", 0, -106, 24, ice);
                     continue;
                 }
                 Label("Score label", -112, 56, 34, new Color(.61f, .81f, .96f)).text = "得 分";
                 Label("Combo label", 180, 62, 38, mint).text = "连 击";
-                scores[i] = Label("Score", -112, -16, 79, ice);
-                combos[i] = Label("Combo", 180, -16, 112, mint);
+                primary[i] = Label("Score", -112, -16, 79, ice);
+                secondary[i] = Label("Combo", 180, -16, 112, mint);
                 feedback[i] = Label("Judgement", 0, -106, 32, new Color(1, .84f, .46f));
 
                 Text Label(string name, int x, int y, int size, Color color)
@@ -66,6 +66,13 @@ namespace Freeman
                     return label;
                 }
             }
+        }
+
+        public void SetLobbyChapter(string chapter)
+        {
+            Set(primary, chapter ?? "选择章节");
+            Set(secondary, chapter == null ? "B  设置      X  重新标定      Y  主菜单"
+                : "B  设置      X  重新标定      Y  章节选择");
         }
 
         public void Place(Rect area, float floorY, float eyeY, float radius)
@@ -134,13 +141,13 @@ namespace Freeman
             if (lastScore != judge.Score)
             {
                 lastScore = judge.Score;
-                Set(scores, lastScore.ToString("000000"));
+                Set(primary, lastScore.ToString("000000"));
             }
             if (lastCombo != judge.Combo)
             {
                 lastCombo = judge.Combo;
                 string digits = lastCombo.ToString("00");
-                foreach (var combo in combos)
+                foreach (var combo in secondary)
                 {
                     combo.fontSize = Mathf.Min(112, 410 / digits.Length);
                     combo.text = digits;

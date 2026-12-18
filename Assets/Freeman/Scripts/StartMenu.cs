@@ -164,7 +164,7 @@ namespace Freeman
 
         public void SetTracking(bool tracked, bool calibrated)
         {
-            labels[Start].text = calibrated ? "继续选曲" : "开始游戏";
+            labels[Start].text = calibrated ? "选择章节" : "开始游戏";
             trackingWarning.enabled = !tracked;
         }
 

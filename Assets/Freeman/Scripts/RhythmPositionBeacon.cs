@@ -13,7 +13,7 @@ namespace Freeman
         const int Segments = 64;
         const float InnerOpacity = .04f;
         const float OuterOpacity = .14f;
-        static readonly Color Accent = new Color(.46f, .95f, .81f);
+        readonly Color accent;
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
         static readonly int Flow = Shader.PropertyToID("_Flow");
 
@@ -29,8 +29,9 @@ namespace Freeman
         float riseTime;
         float flow;
 
-        public RhythmPositionBeacon(Transform parent, Material ringSource, string name)
+        public RhythmPositionBeacon(Transform parent, Material ringSource, string name, Color? tint = null)
         {
+            accent = tint ?? new Color(.46f, .95f, .81f);
             var shader = Resources.Load<Shader>("Freeman/PositionBeacon");
             if (!shader) throw new InvalidOperationException("Missing position beacon shader.");
 
@@ -106,10 +107,10 @@ namespace Freeman
             float opacity = OpacityAtDistance(playerDistance);
             ScaleShaft();
             shaftRenderer.GetPropertyBlock(shaftProperties);
-            shaftProperties.SetColor(BaseColor, new Color(Accent.r, Accent.g, Accent.b, opacity));
+            shaftProperties.SetColor(BaseColor, new Color(accent.r, accent.g, accent.b, opacity));
             shaftProperties.SetFloat(Flow, flow);
             shaftRenderer.SetPropertyBlock(shaftProperties);
-            var ringColor = new Color(Accent.r, Accent.g, Accent.b, opacity * 3.2f);
+            var ringColor = new Color(accent.r, accent.g, accent.b, opacity * 3.2f);
             baseRing.startColor = baseRing.endColor = ringColor;
         }
 

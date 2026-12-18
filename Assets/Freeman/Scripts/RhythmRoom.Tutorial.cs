@@ -46,7 +46,7 @@ namespace Freeman
 
         void ShowTutorialInvitation() => Show(true, "练一下再开歌？",
             RhythmTutorial.Song + "\n跟着音乐学点击、滑击、长按和走位，全程约 3 分钟。\n以后也可以在大厅点击《新手教程》海报。",
-            "A  开始教程        B  直接选曲");
+            "A  开始教程        B  选择章节");
 
         void EnterTutorial()
         {

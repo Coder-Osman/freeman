@@ -242,14 +242,22 @@ namespace Freeman
             pointer.enabled = false;
             targetDot.gameObject.SetActive(false);
             outline.enabled = true;
-            posters.SetActive(true);
             var direction = ReadStick(stick);
             double now = Time.unscaledTimeAsDouble;
-            UpdateLobbyBeacons(Time.unscaledDeltaTime);
             if (exit.ApproachDoor(game.head.position))
             {
-                ReturnHome();
+                BackOneLevel();
                 return false;
+            }
+            if (selectedChapter == null)
+            {
+                if (BrowseChapters(now, !globalSettings && !back, confirm)) return false;
+            }
+            else
+            {
+                posters.SetActive(true);
+                if (UpdateLaunch(now)) return false;
+                UpdateLobbyBeacons(Time.unscaledDeltaTime);
             }
             if (settingsSong != centeredSong)
             {
@@ -263,7 +271,7 @@ namespace Freeman
                 CloseSettings();
                 return false;
             }
-            if (centeredSong == null && back)
+            if (centeredSong == null && centeredChapter == null && back)
             {
                 globalSettings = true;
                 settingsBoard.OpenAt(game.head);
@@ -298,7 +306,7 @@ namespace Freeman
                     RefreshPreview(focused);
                 }
             }
-            foreach (var song in songs)
+            foreach (var song in selectedChapter?.Songs ?? System.Array.Empty<Song>())
             {
                 bool active = song == focused;
                 song.ShowDifficulties(song == centeredSong);
