@@ -224,18 +224,18 @@ namespace Freeman
             var rule = new Color(.39f, .56f, .73f, .3f);
             Bar("Grade rule", -14, 120, 1.6f, 154, rule);
             Bar("Combo rule", 224, 64, 1.6f, 58, rule);
-            Bar("Song rule", 0, 225, 930, 2, rule);
+            Bar("Song rule", 0, 236, 930, 2, rule);
             Bar("Stats rule", 0, 16, 930, 2, rule);
             Bar("Controls rule", 0, -282, 930, 2, rule);
             var heading = MakeResultText("Result heading", resultsRect, -140, 307, 640, 38, mint, TextAnchor.MiddleLeft);
             heading.text = game.TutorialPlaying ? "新手教程完成" : game.AutoPlaying ? "自动演奏结束" :
                 game.Map.AudioEnd.HasValue ? "试玩完成" : "演奏完成";
             resultMeta = MakeResultText("Run summary", resultsRect, 295, 307, 330, 26, mint, TextAnchor.MiddleRight);
-            resultSong = MakeResultText("Song and difficulty", resultsRect, 0, 253, 920, 26, Color.white, TextAnchor.MiddleLeft);
+            resultSong = MakeResultText("Song and difficulty", resultsRect, 0, 262, 920, 26, Color.white, TextAnchor.MiddleLeft);
             resultSong.resizeTextForBestFit = true;
             resultSong.resizeTextMinSize = 15;
             resultSong.resizeTextMaxSize = 26;
-            resultGrade = new RankWord(ranks, resultsRect, "Final grade", new Vector2(-227, 118), 367, 153);
+            resultGrade = new RankWord(ranks, resultsRect, "Final grade", new Vector2(-235, 116), 367, 136);
             MakeResultText("Score label", resultsRect, 224, 201, 390, 22, silver).text = "得分";
             resultScore = MakeResultText("Final score", resultsRect, 224, 145, 425, 84, Color.white);
             MakeResultText("Combo label", resultsRect, 105, 83, 220, 21, mint).text = "最高连击";

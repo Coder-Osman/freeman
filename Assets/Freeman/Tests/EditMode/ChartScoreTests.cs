@@ -22,6 +22,7 @@ namespace Freeman.Tests
         {
             var result = new ChartScore(percent * 10000, 1000000);
             Assert.That(result.Grade, Is.EqualTo(grade));
+            Assert.That(result.LiveGrade, Is.EqualTo(grade == "牛" ? "SSS" : grade));
             Assert.That(result.PercentText, Is.EqualTo($"{percent}.00%"));
             Assert.That(result.IsPerfect, Is.EqualTo(percent == 100));
             if (percent > 0)
@@ -42,6 +43,7 @@ namespace Freeman.Tests
             var result = new ChartScore(points, maximum);
             Assert.That(result.PercentText, Is.EqualTo(text));
             Assert.That(result.Grade, Is.EqualTo(grade));
+            Assert.That(result.LiveGrade, Is.EqualTo(grade == "牛" ? "SSS" : grade));
         }
 
         [Test]

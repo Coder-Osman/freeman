@@ -150,25 +150,24 @@ namespace Freeman
         static readonly int Flash = Shader.PropertyToID("_ImpactFlash");
         static readonly int Tint = Shader.PropertyToID("_Tint");
         static readonly int Strike = Shader.PropertyToID("_Strike");
+        static readonly int ToPanel = Shader.PropertyToID("_RankToPanel");
+        static readonly int PanelZ = Shader.PropertyToID("_RankPanelZ");
         readonly Transform root;
-        readonly float width, height, sideYaw;
+        readonly float width, height;
+        RankView view;
         string grade;
         RankAssets.Glyph glyph;
         bool settled;
 
-        public RankWord(RankAssets assets, Transform parent, string name, Vector2 position, float width, float height,
-            bool orthographic = false)
+        public RankWord(RankAssets assets, Transform parent, string name, Vector2 position, float width, float height)
         {
             this.assets = assets;
             this.width = width;
             this.height = height;
             root = new GameObject(name).transform;
             root.SetParent(parent, false);
-            // The wall and result grade sit left of centre, adding about 11°
-            // of perspective yaw. Icon renders use the full angle directly.
-            sideYaw = orthographic ? 35 : 24;
             root.localPosition = position;
-            root.localRotation = Quaternion.Euler(-13, sideYaw, 0);
+            root.localRotation = RankView.Side.Rotation;
             for (int i = 0; i < letters.Length; i++)
             {
                 var obj = new GameObject("Letter " + i, typeof(MeshFilter), typeof(MeshRenderer));
@@ -201,8 +200,9 @@ namespace Freeman
                 float span = size.x + (grade.Length - 1) * glyph.Stride;
                 float scale = Mathf.Min(width / span, height / size.y);
                 root.localScale = Vector3.one * scale;
-                root.localRotation = grade == "牛" ? Quaternion.Euler(-8, 14, 0) : Quaternion.Euler(-13, sideYaw, 0);
-                // Leave room behind the far edge of wide words at the new tilt.
+                view = grade == "牛" ? RankView.Shallow : RankView.Side;
+                root.localRotation = view.Rotation;
+                // Keep the back edge of the word in front of its panel.
                 Vector3 axis = Quaternion.Inverse(root.localRotation) * Vector3.forward;
                 float depthExtent = (span * Mathf.Abs(axis.x) + size.y * Mathf.Abs(axis.y) + size.z * Mathf.Abs(axis.z)) * .5f;
                 var anchor = root.localPosition;
@@ -220,14 +220,24 @@ namespace Freeman
                 var pose = i == 0 ? first : RankPose.At(grade, i, elapsed);
                 renderers[i].enabled = pose.Opacity > .001f;
                 var hit = settled ? default : RankImpact.At(grade, i, elapsed);
-                hit.Apply(letters[i].transform, pose, grade, x);
+                view.Apply(letters[i].transform, pose, hit, grade, x);
                 ShowImpact(i, hit, x, depth);
-                block.Clear();
+                BeginBlock(letters[i].transform);
                 block.SetFloat(Casting, first.Casting);
                 block.SetFloat(Flash, hit.Flash);
                 block.SetVector(Rank, new Vector4(glyph.Kind, glyph.Chroma, x, pose.Opacity));
                 renderers[i].SetPropertyBlock(block);
             }
+        }
+
+        // Object to panel, in the same 100-unit coordinates as the preview.
+        // It stays valid as the head or the entire wall moves in the world.
+        void BeginBlock(Transform part)
+        {
+            var position = view.Rotation * part.localPosition;
+            block.Clear();
+            block.SetFloat(PanelZ, -root.localPosition.z / root.localScale.x);
+            block.SetMatrix(ToPanel, Matrix4x4.TRS(position, view.Rotation * part.localRotation, part.localScale));
         }
 
         void ShowImpact(int i, RankImpact hit, float x, float depth)
@@ -241,15 +251,15 @@ namespace Freeman
             if (!impacts[i])
             {
                 var plane = RhythmStage.MakePrimitive("Impact " + i, PrimitiveType.Quad, assets.ImpactMaterial, root);
-                // Confine the wave to the grade strip, clear of the score and song title.
-                plane.localScale = new Vector3(176, 154, 1);
+                // Keep all three axes uniform for the panel projection.
+                plane.localScale = Vector3.one * 196;
                 impacts[i] = plane.GetComponent<MeshRenderer>();
                 impacts[i].sortingOrder = renderers[i].sortingOrder - 1;
             }
             var effect = impacts[i];
             effect.enabled = true;
             effect.transform.localPosition = new Vector3(x, 0, depth + 1);
-            block.Clear();
+            BeginBlock(effect.transform);
             block.SetVector(Tint, hit.Tint);
             block.SetVector(Strike, new Vector4(hit.Age, hit.Power, hit.Shadow, 0));
             effect.SetPropertyBlock(block);
