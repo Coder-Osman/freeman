@@ -7,6 +7,7 @@ Shader "Freeman/Gyroscope ice"
         _Bevel ("Bevel", Vector) = (.033, .72, 1, 1)
         _Reflection ("Reflection", Vector) = (.35, .92, 1, 1)
         _Pearl ("Pearl", Vector) = (.63, .96, 1, 1)
+        _SurfaceBloom ("Local light return", Range(0,2)) = 1
         _Centre ("Centre and inverse scale", Vector) = (0, 0, 0, 1)
         _Light ("Opacity and flash", Vector) = (1, 0, 0, 0)
     }
@@ -27,6 +28,7 @@ Shader "Freeman/Gyroscope ice"
             CBUFFER_START(UnityPerMaterial)
                 float4 _Centre;
                 half4 _Recess, _Body, _Bevel, _Reflection, _Pearl;
+                half _SurfaceBloom;
                 float4 _Light;
             CBUFFER_END
             struct Attributes
@@ -76,22 +78,39 @@ Shader "Freeman/Gyroscope ice"
                 rgb += finish.z*(lerp(_Body.rgb,_Bevel.rgb,.45)*(window+.52*rim)+_Reflection.rgb*glint);
                 float3 inlay = lerp(1.54*_Body.rgb,2.2*_Pearl.rgb,smoothstep(.32,1.22,finish.y));
                 rgb += 1.25*finish.y*inlay*(.70+.44*key);
-                // The far side of a ring stays legible where the hoops cross.
-                return rgb*lerp(.35,1.,smoothstep(-1.5,.47,depth));
+                // The web lens adds the filtered inlay light back before exposure.
+                // Approximate the tight lobe with the facing facet and the wider
+                // lobe with the colour of the adjacent bevel, separately per eye.
+                float nearSide = smoothstep(-1.5,.47,depth);
+                rgb *= lerp(.35,1.,nearSide);
+                float3 tight = rgb*(.25+.27*finish.y);
+                float3 wide = lerp(_Body.rgb,_Bevel.rgb,.58)*(.095+.12*finish.z+.052*rim);
+                float3 scatter = .72*tight+wide*lerp(.61,1.,nearSide);
+                return rgb+_SurfaceBloom*(scatter*float3(1.18,1.10,1.22)+.54*finish.y*_Pearl.rgb);
             }
 
             float3 Flywheel(float3 r,float rim,float z,float4 finish)
             {
                 const float3 tint = float3(1.,.43,.032);
                 if (finish.a>2.5) return (.32*finish.rgb+.024*tint)*.52;
-                if (finish.a>1.5) return finish.rgb*(.39+.61*smoothstep(-.08,-.05,z));
+                if (finish.a>1.5)
+                {
+                    float3 foil = finish.rgb*(.39+.61*smoothstep(-.08,-.05,z));
+                    return foil+_SurfaceBloom*(.48*foil+.33*_Pearl.rgb);
+                }
                 float key = pow(saturate(dot(r,normalize(float3(-.7,.84,.62)))),12.);
                 float strip = pow(saturate(1.-abs(dot(r,normalize(float3(.64,.24,.74)))-.18)),16.);
                 float wall = 1.-smoothstep(.035,.08,z);
                 float3 rgb = finish.rgb*(1.-wall*.59)+tint*(.15*rim+.15*strip);
                 rgb += float3(1.,.78,.38)*key*(.7+wall)+tint*.028*(1.-wall*.68);
                 rgb *= .36+.64*smoothstep(.028,.088,abs(z+.016));
-                return rgb+tint*Glint(z+.033,430.*430.)*(.075+.44*strip);
+                rgb += tint*Glint(z+.033,430.*430.)*(.075+.44*strip);
+                // Light from the two rims reaches the side wall without filling its groove.
+                float lips = smoothstep(.024,.088,abs(z+.016));
+                float3 bounce = lerp(.024*tint,.34*tint+.05*_Pearl.rgb,lips);
+                // Let the broad rear facet and radial seams show through the gold.
+                float rear = 1.-smoothstep(-.144,-.09,z);
+                return rgb+_SurfaceBloom*(.46*rgb+bounce*(1.-.69*rear));
             }
 
             half4 Frag(Varyings i) : SV_Target

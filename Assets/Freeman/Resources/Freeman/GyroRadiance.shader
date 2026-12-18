@@ -54,8 +54,8 @@ Shader "Freeman/Gyroscope radiance"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 half d = dot(i.band.xy,i.band.xy);
-                half falloff = .041h*exp(-21.h*d) + .0065h*exp(-5.5h*d);
-                half3 tint = i.band.z<0 ? half3(.024,.51,1.) : half3(1,.47,.072);
+                half falloff = .075h*exp(-23.h*d) + .009h*exp(-5.5h*d);
+                half3 tint = i.band.z<0 ? half3(.031,.58,1.22) : half3(1,.53,.083);
                 return half4(tint*falloff*abs(i.band.z)*_Energy,0);
             }
             ENDHLSL
