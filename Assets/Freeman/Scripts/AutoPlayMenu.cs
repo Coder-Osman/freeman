@@ -48,10 +48,15 @@ namespace Freeman
         readonly Text[] labels = new Text[4];
         readonly CanvasGroup options;
         readonly RectTransform drawer;
-        bool expanded;
         double opened;
-        AutoPlayOptions.Switch? hover, stickRow;
-        AutoPlayOptions.Switch? Selection => stickRow ?? hover;
+        AutoPlayOptions.Switch? selection;
+        internal bool Focused => selection.HasValue;
+        internal string Actions => selection switch
+        {
+            AutoPlayOptions.Switch.Master when mode.Enabled => "←  难度      ↓  选项      A  关闭",
+            AutoPlayOptions.Switch.Master => "←  难度        A  开启",
+            _ => "A  切换        B  返回难度"
+        };
         AutoPlayOptions mode = new AutoPlayOptions(true, true);
         internal AutoPlayOptions Mode => mode;
         internal RectTransform Rect => root;
@@ -112,7 +117,7 @@ namespace Freeman
 
         void Paint(int i, bool on)
         {
-            bool selected = Selection == (AutoPlayOptions.Switch)i;
+            bool selected = selection == (AutoPlayOptions.Switch)i;
             rows[i].color = selected ? Mint : new Color(.10f, .15f, .21f);
             labels[i].color = selected ? Dark : on ? Mint : Ink;
             tracks[i].color = on ? selected ? new Color(.025f, .39f, .33f) : Mint : new Color(.32f, .39f, .48f);
@@ -122,68 +127,66 @@ namespace Freeman
 
         internal void Hide()
         {
-            expanded = false;
-            if (Selection.HasValue)
-            {
-                stickRow = hover = null;
-                Draw();
-            }
-            drawer.gameObject.SetActive(false);
+            Deselect();
             root.gameObject.SetActive(false);
         }
 
-        // The expanded menu owns the gap, but only visible switches accept confirmation.
-        internal bool Look(Vector2 point, double now)
+        void Deselect()
         {
-            var button = rows[0].rectTransform;
-            bool master = button.rect.Contains(point - button.anchoredPosition);
-            bool crossing = expanded && root.rect.Contains(point);
-            if (master && mode.Enabled && !expanded) { expanded = true; opened = now; }
-            if (!mode.Enabled || (!master && !crossing)) expanded = false;
-            drawer.gameObject.SetActive(expanded);
-            var before = Selection;
-            if (!master && !crossing) stickRow = null;
-            hover = master ? AutoPlayOptions.Switch.Master : null;
-            if (expanded)
+            if (Focused)
             {
-                float progress = Mathf.SmoothStep(0, 1, Mathf.Clamp01((float)(now - opened) / .14f));
-                options.alpha = .6f + .4f * progress;
-                drawer.anchoredPosition = new Vector2((MenuWidth - DrawerWidth) / 2 - Gap * .5f * (1 - progress), 0);
-                var local = point - drawer.anchoredPosition;
-                for (int i = 1; i < rows.Length; i++)
-                    if (rows[i].rectTransform.rect.Contains(local - rows[i].rectTransform.anchoredPosition))
-                        hover = (AutoPlayOptions.Switch)i;
-            }
-            if (before != Selection) Draw();
-            return master || crossing;
-        }
-
-        internal void Read(Vector2Int direction, bool confirm, double now)
-        {
-            // Gaze owns the panel, not the row, once the stick has moved.
-            // Crossing another switch while reading must not move the highlight.
-            if (direction != Vector2Int.zero)
-            {
-                int current = (int)(Selection ?? AutoPlayOptions.Switch.Master);
-                int last = mode.Enabled ? rows.Length - 1 : 0;
-                stickRow = (AutoPlayOptions.Switch)Mathf.Clamp(current - direction.y, 0, last);
-                if (direction.x != 0) Set(stickRow.Value, direction.x > 0, now);
+                selection = null;
                 Draw();
             }
-            else if (confirm && hover is AutoPlayOptions.Switch control)
-            {
-                // An explicit gaze + A shortcut returns control to the pointed switch.
-                stickRow = null;
-                Set(control, !mode.IsOn(control), now);
-                Draw();
-            }
+            drawer.gameObject.SetActive(false);
         }
 
-        void Set(AutoPlayOptions.Switch control, bool on, double now)
+        // A horizontal step into or out of the master switch only changes focus.
+        // The three option rows keep the same left/off and right/on controls as settings.
+        internal void Read(Vector2Int direction, bool confirm, bool back, double now)
         {
-            mode.Set(control, on);
-            if (control == AutoPlayOptions.Switch.Master)
-                Look(rows[0].rectTransform.anchoredPosition, now);
+            if (back || (selection == AutoPlayOptions.Switch.Master && direction.x < 0))
+            {
+                Deselect();
+                return;
+            }
+
+            if (selection is not AutoPlayOptions.Switch current)
+            {
+                if (direction.x <= 0) return;
+                selection = AutoPlayOptions.Switch.Master;
+                Draw();
+            }
+            else if (direction != Vector2Int.zero || confirm)
+            {
+                if (direction.y != 0)
+                {
+                    int last = mode.Enabled ? rows.Length - 1 : 0;
+                    selection = (AutoPlayOptions.Switch)Mathf.Clamp((int)current - direction.y, 0, last);
+                }
+                else if (direction.x != 0)
+                {
+                    if (current != AutoPlayOptions.Switch.Master) mode.Set(current, direction.x > 0);
+                }
+                else mode.Set(current, !mode.IsOn(current));
+                Draw();
+            }
+
+            UpdateDrawer(now);
+        }
+
+        void UpdateDrawer(double now)
+        {
+            if (drawer.gameObject.activeSelf != mode.Enabled)
+            {
+                drawer.gameObject.SetActive(mode.Enabled);
+                opened = now;
+            }
+            else if (options.alpha >= 1) return;
+            if (!mode.Enabled) return;
+            float progress = Mathf.SmoothStep(0, 1, Mathf.Clamp01((float)(now - opened) / .14f));
+            options.alpha = .6f + .4f * progress;
+            drawer.anchoredPosition = new Vector2((MenuWidth - DrawerWidth) / 2 - Gap * .5f * (1 - progress), 0);
         }
     }
 }

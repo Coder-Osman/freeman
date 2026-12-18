@@ -124,6 +124,8 @@ namespace Freeman
         public int HoldMiss { get; private set; }
         public int HoldsCompleted { get; private set; }
         public int HoldsBroken { get; private set; }
+        // Only stationary Holds sustain on contact. A moving ribbon needs a physical strike.
+        internal readonly List<int> MovingHolds = new List<int>(2);
         public bool LeftOnHold { get; private set; }
         public bool RightOnHold { get; private set; }
         public event Action<int, Judgement> Judged;
@@ -178,6 +180,7 @@ namespace Freeman
 
         public void Step(double seconds, HandSample left, HandSample right)
         {
+            MovingHolds.Clear();
             LeftOnHold = RightOnHold = false;
             if (seconds < previousTime) return;
             previousTime = seconds;
@@ -215,6 +218,7 @@ namespace Freeman
 
             for (int index = 0; index < States.Length; index++)
             {
+                if (States[index] == NoteState.Holding && paths[index].Flicks != null) MovingHolds.Add(index);
                 if (States[index] != NoteState.Pending) continue;
                 double offset = seconds - Map.BeatToSeconds(Map.Notes[index].Beat);
                 if (candidates[index] is HeadCandidate candidate)
@@ -246,7 +250,7 @@ namespace Freeman
                 // cannot win it back or trigger a second head impulse.
                 contacts[index].LastSampleSeconds = seconds;
                 HitHead(index, false, seconds, rightHand);
-                chain.Start(hand, seconds, approachSeconds);
+                chain.Start(hand, seconds, approachSeconds, rightHand);
                 if (chain.Complete) EndHold(index, Judgement.HoldComplete, seconds);
                 return;
             }
@@ -402,8 +406,6 @@ namespace Freeman
             {
                 contact.RightHand = chain.Touch(previousLeft, left, previousRight, right, previous, seconds, approachSeconds)
                     ?? contact.RightHand;
-                leftContact = chain.Near(left, seconds + approachSeconds);
-                rightContact = chain.Near(right, seconds + approachSeconds);
                 if (chain.Complete) return Judgement.HoldComplete;
             }
             else
@@ -484,6 +486,7 @@ namespace Freeman
 
         public void StepAutoplay(double seconds)
         {
+            MovingHolds.Clear();
             LeftOnHold = RightOnHold = false;
             if (autoplayEvents == null)
             {

@@ -53,6 +53,7 @@ namespace Freeman.Tests
 
         sealed class PracticeHaptics : IRhythmHapticOutput
         {
+            public void Stop(bool rightHand) { }
             public int Count;
             public bool Right;
             public float Amplitude, Duration;
@@ -153,7 +154,7 @@ namespace Freeman.Tests
             head.position += rotation * Vector3.forward * 2;
             Tick(true);
             head.position += rotation * Vector3.right * 2;
-            Tick(true); Tick(true); Tick();
+            Tick(true); Tick(true); RhythmRoomTests.ConfirmView(room, skipInvitation: true); Tick();
             Assert.That(room.InLobby, Is.True);
             var door = game.transform.Find("Freeman Room (Runtime)/Selection hall/Return to menu");
             var destination = door.Find("Home").GetComponent<CanvasGroup>();
@@ -271,6 +272,7 @@ namespace Freeman.Tests
                         Tick(true);
                         head.position += new Vector3(0,0,12);
                         Tick(true); Tick(true);
+                        RhythmRoomTests.ConfirmView(room, skipInvitation: true);
                     }
                     Assert.True(room.InLobby, "A confirmed room is reused after walking out");
                     Tick();

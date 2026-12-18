@@ -150,7 +150,7 @@ namespace Freeman.Tests
             var room = (RhythmRoom)typeof(RhythmGame).GetField("room", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(game);
             game.head.position = Vector3.up * 1.65f;
             var poster = AutoPlayTests.OpenPoster(game, room);
-            AutoPlayTests.Press(room, game.head, poster, "Master");
+            AutoPlayTests.Toggle(room);
             game.head.LookAt(poster);
             room.Update(true, false, false, default);
             Assert.True(game.AutoPlaying);
@@ -338,6 +338,7 @@ namespace Freeman.Tests
             game.head.position += Vector3.right * 7;
             Tick(true);
             Tick(true);
+            ConfirmView(room);
             Tick();
 
             var root = game.transform.Find("Freeman Room (Runtime)");
@@ -633,7 +634,7 @@ namespace Freeman.Tests
 
             var poster = AutoPlayTests.OpenPoster(game, room);
             Check(.65f);
-            AutoPlayTests.Press(room, game.head, poster, "Master");
+            AutoPlayTests.Toggle(room);
             game.head.LookAt(poster);
             Assert.True(room.Update(true, false, false, default));
             Assert.True(game.AutoPlaying && !game.ThirdPerson);
@@ -995,6 +996,18 @@ namespace Freeman.Tests
                 Assert.IsTrue(requested);
                 Assert.IsNull(owner.transform.Find("Freeman Room (Runtime)/Song posters"));
                 Tick(confirm: true);
+                Assert.That(title.text, Does.Contain("视角调试"));
+                Assert.That(actions.text, Does.Contain("按 A"));
+                Assert.IsNull(owner.transform.Find("Freeman Room (Runtime)/Song posters"));
+                Tick(back: true);
+                Assert.That(title.text, Does.Contain("确认场地"));
+                Assert.IsNull(room.ViewCalibrationDegrees);
+                Tick(confirm: true);
+                room.SetApplicationPaused(true);
+                room.Update(true, false, false, Vector2.right);
+                Assert.AreEqual(0, room.ViewCalibrationDegrees);
+                room.SetApplicationPaused(false);
+                ConfirmView(room);
                 Assert.True(requested, "Leave the real world visible while transitioning back to the lobby.");
                 room.AdvanceBackground(RhythmRoom.CalibrationFadeSeconds / 2);
                 Assert.True(requested);
@@ -1087,6 +1100,7 @@ namespace Freeman.Tests
             Tick(confirm: true);
             Assert.IsNull(owner.transform.Find("Freeman Room (Runtime)/Song posters"));
             Tick(confirm: true); // Accept the completed outline.
+            ConfirmView((RhythmRoom)room);
             ((RhythmRoom)room).AdvanceBackground(RhythmRoom.CalibrationFadeSeconds);
             var hall = owner.transform.Find("Freeman Room (Runtime)/Song posters");
             Assert.That(hall, Is.Not.Null);
@@ -1316,6 +1330,9 @@ namespace Freeman.Tests
             Assert.IsTrue(constraint.Find("Selected").GetComponent<Image>().enabled);
             Assert.That(constraint.GetComponent<Outline>().enabled, Is.True);
             Assert.That(freedom.GetComponent<Outline>().enabled, Is.False);
+            Assert.False(poster.Find("Focus frame").gameObject.activeSelf);
+            Tick(stick: Vector2.left); Tick();
+            Assert.True(poster.Find("Focus frame").gameObject.activeSelf);
             var fixedPoster = poster.position;
             var songBeacon = hall.parent.Find("UMIYURI KAITEITAN position beacon");
             var fixedBeacon = songBeacon.position;
@@ -1332,7 +1349,7 @@ namespace Freeman.Tests
             Assert.IsTrue(freedom.GetComponent<Outline>().enabled);
             Assert.That(Shown(), Does.Contain("流速   提前 2000 毫秒"));
             Assert.That(focusFrame.transform.Find("Top").GetComponent<Image>().color, Is.EqualTo(freedom.GetComponent<Image>().color));
-            Assert.That(poster.Find("Poster actions").GetComponent<Text>().text, Is.EqualTo("A  开始"));
+            Assert.That(poster.Find("Poster actions").GetComponent<Text>().text, Is.EqualTo("A  开始        →  Auto Play"));
             Assert.That(poster.position, Is.EqualTo(fixedPoster));
             Assert.That(songBeacon.position, Is.EqualTo(fixedBeacon));
             Assert.That(focusFrame.activeInHierarchy, Is.True);
@@ -1426,6 +1443,46 @@ namespace Freeman.Tests
             yield return new ExitPlayMode();
         }
 
+        internal static void ConfirmView(RhythmRoom room, bool skipInvitation = false)
+        {
+            const string key = NoteEdgeGuide.AnglePreference;
+            int before = PlayerPrefs.GetInt(key, -1);
+            int invitation = PlayerPrefs.GetInt(RhythmTutorial.InvitationPreference, -1);
+            try
+            {
+                if (skipInvitation) PlayerPrefs.SetInt(RhythmTutorial.InvitationPreference, 1);
+                Assert.AreEqual(0, room.ViewCalibrationDegrees);
+                Assert.False(room.InLobby);
+                room.Update(true, false, false, default);
+                Assert.AreEqual(0, room.ViewCalibrationDegrees, "No confirmation with an empty field of view.");
+                room.Update(false, false, false, Vector2.up);
+                room.Update(false, false, false, default);
+                for (int step = 1; step <= 12; step++)
+                {
+                    room.Update(false, false, false, Vector2.right);
+                    room.Update(false, false, false, Vector2.right);
+                    room.Update(false, false, false, default);
+                    Assert.AreEqual(5 * step, room.ViewCalibrationDegrees);
+                }
+                room.Update(false, false, false, Vector2.left);
+                Assert.AreEqual(55, room.ViewCalibrationDegrees);
+                Assert.AreEqual(before, PlayerPrefs.GetInt(key, -1));
+                room.Update(true, false, false, default);
+                Assert.IsNull(room.ViewCalibrationDegrees);
+                Assert.AreEqual(45, NoteEdgeGuide.SavedHalfAngle);
+            }
+            finally
+            {
+                if (before < 0) PlayerPrefs.DeleteKey(key); else PlayerPrefs.SetInt(key, before);
+                if (skipInvitation)
+                {
+                    if (invitation < 0) PlayerPrefs.DeleteKey(RhythmTutorial.InvitationPreference);
+                    else PlayerPrefs.SetInt(RhythmTutorial.InvitationPreference, invitation);
+                }
+                PlayerPrefs.Save();
+            }
+        }
+
         internal static void SettleBackground(RhythmRoom room)
         {
             room.AdvanceBackground(RhythmRoom.CalibrationFadeSeconds);
@@ -1479,6 +1536,7 @@ namespace Freeman.Tests
             Tick(confirm: true);
             Assert.IsNull(owner.transform.Find("Freeman Room (Runtime)/Song posters"));
             Tick(confirm: true); // Accept the completed outline.
+            ConfirmView((RhythmRoom)room);
             ((RhythmRoom)room).AdvanceBackground(RhythmRoom.CalibrationFadeSeconds);
             var hall = owner.transform.Find("Freeman Room (Runtime)/Song posters");
             Assert.That(hall, Is.Not.Null);
@@ -1713,6 +1771,8 @@ namespace Freeman.Tests
 
             Assert.That(game.DisplayTitle, Is.EqualTo("月光  /  13+"));
             // The finish screen can show a replay ring. Replaying must hide it again.
+            typeof(RhythmJudge).GetProperty(nameof(RhythmJudge.HoldsCompleted)).SetValue(game.Judge, 7);
+            typeof(RhythmJudge).GetProperty(nameof(RhythmJudge.HoldsBroken)).SetValue(game.Judge, 2);
             typeof(RhythmGame).GetProperty("State").SetValue(game, SessionState.Finished);
             render.Invoke(stage, new object[] { sample, sample, targetSeconds });
             var results = owner.GetComponentsInChildren<Text>(true).First(t => t.name == "Song and difficulty");
@@ -1732,8 +1792,11 @@ namespace Freeman.Tests
             Assert.AreEqual("漏击", Label("Miss heading"));
             Assert.AreEqual("点击", Label("TAP label"));
             Assert.AreEqual("滑击", Label("FLICK label"));
-            Assert.AreEqual("长按起手", Label("HOLD label"));
-            Assert.That(Label("Hold path summary"), Does.Contain("长按完成").And.Contain("中断"));
+            Assert.AreEqual("长按", Label("HOLD label"));
+            Assert.AreEqual("7", Label("HOLD perfect"));
+            Assert.AreEqual("—", Label("HOLD good"));
+            Assert.AreEqual("2", Label("HOLD miss"));
+            Assert.IsNull(summary.Find("Hold path summary"));
             Assert.That(Label("Result actions"), Does.Contain("回到起点").And.Contain("返回选曲"));
             foreach (var label in summary.GetComponentsInChildren<Text>(true))
                 Assert.AreSame(results.font, label.font, label.name);

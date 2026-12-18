@@ -192,12 +192,6 @@ namespace Freeman
                 }
                 if (Project(rankBoard.Rect, look, out _, out d) && d < nearest) next = BoardFocus.History;
             }
-            var menu = centeredSong.AutoMenu;
-            if (menu == null) return next;
-            var point = Vector2.positiveInfinity;
-            if ((next == BoardFocus.Poster || next == BoardFocus.None) &&
-                Project(menu.Rect, look, out var local, out _)) point = local;
-            if (menu.Look(point, now)) return BoardFocus.AutoPlay;
             return next;
         }
 
@@ -282,14 +276,20 @@ namespace Freeman
                 direction = default;
             }
             PlaceBoards(now);
-            focus = LookAtBoards(now);
-            editing = focus == BoardFocus.Settings;
-            focused = focus == BoardFocus.Poster ? centeredSong : null;
-            if (focus == BoardFocus.AutoPlay && (confirm || direction != Vector2Int.zero))
+            var menu = centeredSong?.AutoMenu;
+            focus = menu?.Focused == true ? BoardFocus.AutoPlay : LookAtBoards(now);
+            // Once selected, the stick owns Auto Play until the player returns or leaves the song.
+            if (focus == BoardFocus.AutoPlay ||
+                (menu != null && direction.x > 0 && (focus == BoardFocus.Poster || focus == BoardFocus.None)))
             {
-                centeredSong.AutoMenu.Read(direction, confirm, now);
+                menu.Read(direction, confirm, back, now);
+                focus = menu.Focused ? BoardFocus.AutoPlay : BoardFocus.Poster;
+                direction = default;
+                confirm = back = false;
                 notice = null;
             }
+            editing = focus == BoardFocus.Settings;
+            focused = focus == BoardFocus.Poster ? centeredSong : null;
             if (focused != null && !focused.IsTutorial && direction.y != 0)
             {
                 int before = focused.Selected;
@@ -303,11 +303,17 @@ namespace Freeman
             }
             foreach (var song in selectedChapter?.Songs ?? System.Array.Empty<Song>())
             {
-                bool active = song == focused;
+                bool autoFocused = focus == BoardFocus.AutoPlay && song == centeredSong;
+                bool showActions = song == focused || autoFocused;
                 song.ShowDifficulties(song == centeredSong);
-                song.FocusFrame.SetActive(active);
-                song.Actions.gameObject.SetActive(active);
-                song.ActionBand.SetActive(active);
+                song.FocusFrame.SetActive(song == focused);
+                song.Actions.gameObject.SetActive(showActions);
+                song.ActionBand.SetActive(showActions);
+                if (autoFocused)
+                {
+                    song.Actions.text = menu.Actions;
+                    song.Actions.color = Color.white;
+                }
             }
             if (editing && back) row = 0;
             if (settingsSong != null || globalSettings) ReadSettings(left, right, direction);
@@ -329,7 +335,7 @@ namespace Freeman
                     notice = pendingLayout ? "走出圆圈刷新站位，或缩短步长" :
                         $"需要 {focused.Footprint.width:0.0} × {focused.Footprint.height:0.0} 米，请缩短步长或伸手距离";
                 }
-                focused.Actions.text = notice ?? "A  开始";
+                focused.Actions.text = notice ?? "A  开始        →  Auto Play";
                 focused.Actions.color = notice == null ? Color.white : Amber;
             }
             return false;
