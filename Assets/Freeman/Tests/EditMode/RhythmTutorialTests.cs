@@ -22,9 +22,9 @@ namespace Freeman.Tests
             Assert.That(map.ApproachSeconds, Is.EqualTo(1.25));
             Assert.That(map.EndBeat, Is.EqualTo(511.5));
             Assert.That(tutorial.Music.length, Is.EqualTo(179.593).Within(.08));
-            Assert.That(map.Notes.Length, Is.EqualTo(112));
+            Assert.That(map.Notes.Length, Is.EqualTo(121));
             Assert.That(map.Notes.Count(n => n.Hold.Length > 1 && n.Swing.HasValue), Is.EqualTo(6));
-            CollectionAssert.AreEqual(new[] { 0, 10, 6, 4, 4 },
+            CollectionAssert.AreEqual(new[] { 0, 11, 6, 4, 4 },
                 RhythmTutorial.Lessons.Select(l => map.Notes.Count(l.Includes)));
             foreach (var lesson in RhythmTutorial.Lessons.Skip(1))
             {
@@ -39,6 +39,19 @@ namespace Freeman.Tests
             Assert.IsNull(RhythmTutorial.At(124));
             Assert.IsNull(RhythmTutorial.At(330));
             Assert.IsNull(RhythmTutorial.At(352));
+        }
+
+        [TestCase(88)]
+        [TestCase(92)]
+        public void TutorialDemonstratesAPairOfTapsOnTheSameBeat(int beat)
+        {
+            var map = new RhythmTutorial().Map;
+            var pair = map.Notes.Where(n => n.Beat == beat).ToArray();
+            Assert.AreEqual(2, pair.Length);
+            Assert.IsTrue(pair.All(n => !n.Swing.HasValue && n.Hold.Length == 0));
+            Assert.AreNotEqual(pair[0].RightHand, pair[1].RightHand);
+            var lesson = RhythmTutorial.Lessons.Single(l => l.Kind == RhythmTutorial.Skill.Tap);
+            Assert.IsTrue(pair.All(lesson.Includes));
         }
 
         [TestCase(.4f)]
@@ -131,7 +144,7 @@ namespace Freeman.Tests
                 var stage = game.transform.Find("Freeman Playfield (Runtime)");
                 var demo = stage.Find("Tutorial demonstration");
                 var captions = demo.Find("Tutorial captions");
-                var corridor = stage.Find("Movement corridor");
+                var guide = stage.Find("Movement guide");
                 var label = captions.Find("Caption").GetComponent<Text>();
                 double previous = 0;
                 void At(double beat)
@@ -184,9 +197,24 @@ namespace Freeman.Tests
                 Assert.That(label.text, Does.Contain("欢迎"));
                 Assert.That(RhythmRoomArea.Horizontal(demo.position - head.position).magnitude, Is.EqualTo(2 * game.reach).Within(.001));
                 CheckCaptionPlacement();
+                At(15);
+                Assert.AreEqual("欢迎来到 Freeman！", label.text);
                 At(24);
                 CheckCaptionPlacement();
-                Assert.That(label.text, Does.Contain("Tap"));
+                Assert.That(label.text, Does.Contain("Tap").And.Contain("冲拳穿过蓝环"));
+                void CheckHand(string side, Color expected)
+                {
+                    var joint = demo.Find("Instructor/Screen " + side + " hand");
+                    Assert.That(joint.localScale.x, Is.EqualTo(.0945f * game.reach).Within(.0001f));
+                    var block = new MaterialPropertyBlock();
+                    joint.GetComponent<Renderer>().GetPropertyBlock(block);
+                    var color = block.GetColor("_BaseColor");
+                    Assert.That(color.r, Is.EqualTo(expected.r).Within(.001f));
+                    Assert.That(color.g, Is.EqualTo(expected.g).Within(.001f));
+                    Assert.That(color.b, Is.EqualTo(expected.b).Within(.001f));
+                }
+                CheckHand("left", new Color(.36f, 1, .82f));
+                CheckHand("right", new Color(1, .86f, .16f));
                 var hand = demo.Find("Instructor/Screen left hand");
                 Assert.Less(hand.localPosition.x, 0);
                 Assert.Less(Vector3.Distance(hand.position, demo.Find("Tap circle").position), .001f);
@@ -196,6 +224,7 @@ namespace Freeman.Tests
                 CheckWallScores();
                 Assert.False(demo.gameObject.activeSelf);
                 At(101);
+                Assert.That(label.text, Does.Contain("动起来").And.Contain("边走边打"));
                 var hip = demo.Find("Instructor/Hips");
                 CheckCaptionPlacement();
                 var firstHip = hip.position;
@@ -204,7 +233,7 @@ namespace Freeman.Tests
                 Assert.Greater(Vector3.Distance(hip.position, firstHip), .1f);
                 Assert.AreEqual(captionStart, captions.position);
                 Assert.True(demo.gameObject.activeSelf);
-                Assert.False(corridor.gameObject.activeInHierarchy);
+                Assert.False(guide.gameObject.activeInHierarchy);
                 head.position = start + Vector3.right * 5;
                 At(110);
                 Assert.AreEqual(SessionState.Paused, game.State);
@@ -216,7 +245,7 @@ namespace Freeman.Tests
                 Assert.True(demo.gameObject.activeSelf);
                 At(119);
                 Assert.False(demo.gameObject.activeSelf);
-                Assert.True(corridor.gameObject.activeInHierarchy);
+                Assert.True(guide.gameObject.activeInHierarchy);
                 At(200);
                 CheckCaptionPlacement();
                 var arrow = demo.Find("Flick silhouette");
@@ -226,7 +255,8 @@ namespace Freeman.Tests
                 At(265.5);
                 CheckCaptionPlacement();
                 CheckWallScores();
-                Assert.That(label.text, Does.Contain("Hold"));
+                Assert.That(label.text, Does.Contain("Hold").And.Contain("跟着白圈从头滑到尾。"));
+                Assert.That(label.text, Does.Not.Contain("有箭头"));
                 Assert.Less(Vector3.Distance(hand.position, demo.Find("Demo cursor").position), .001f);
                 At(352);
                 CheckWallScores();
@@ -235,15 +265,15 @@ namespace Freeman.Tests
                 At(512);
                 Assert.AreEqual(SessionState.Playing, game.State);
                 At(515);
-                Assert.That(game.Judge.Misses, Is.EqualTo(112));
+                Assert.That(game.Judge.Misses, Is.EqualTo(121));
                 Assert.That(game.State, Is.EqualTo(SessionState.Finished));
                 Assert.That(game.SongSeconds, Is.LessThan(game.music.length - 20));
                 var results = head.Find("Freeman Results");
                 Assert.True(results.gameObject.activeInHierarchy);
                 Assert.That(results.Find("Result heading").GetComponent<Text>().text, Is.EqualTo("新手教程完成"));
                 Assert.That(results.Find("Result actions").GetComponent<Text>().text, Does.Not.Contain("重试"));
-                Assert.That(results.Find("TAP miss").GetComponent<Text>().text, Is.EqualTo("50"));
-                Assert.That(results.Find("FLICK miss").GetComponent<Text>().text, Is.EqualTo("28"));
+                Assert.That(results.Find("TAP miss").GetComponent<Text>().text, Is.EqualTo("58"));
+                Assert.That(results.Find("FLICK miss").GetComponent<Text>().text, Is.EqualTo("29"));
                 Assert.That(results.Find("HOLD miss").GetComponent<Text>().text, Is.EqualTo("34"));
                 Tick(b: true);
                 Assert.True(room.InLobby);

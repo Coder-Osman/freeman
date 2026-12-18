@@ -208,21 +208,6 @@ namespace Freeman
             return trail[trail.Count - 1].At(beat);
         }
 
-        // A forward sweep can include every exact stop and turn without scanning the
-        // whole trail per cross-section. Start each sweep with cursor = 0.
-        internal TrailPose SampleTrail(double beat, ref int cursor, out double nextChange)
-        {
-            if (Sphere != null)
-            {
-                cursor = Sphere.After(AudioStart + beat);
-                nextChange = beat < 0 ? 0 : cursor < Sphere.Keys.Count ? Sphere.Keys[cursor].Time - AudioStart : double.PositiveInfinity;
-                return TrailAt(beat);
-            }
-            while (cursor + 1 < trail.Count && beat >= trail[cursor + 1].Start) cursor++;
-            nextChange = cursor + 1 < trail.Count ? trail[cursor + 1].Start : double.PositiveInfinity;
-            return trail[cursor].At(beat);
-        }
-
         static Vector3 Direction(double yaw, double pitch)
         {
             double a = yaw * Math.PI / 180, b = pitch * Math.PI / 180;

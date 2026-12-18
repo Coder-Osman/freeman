@@ -289,7 +289,7 @@ namespace Freeman
             foreach (var song in songs)
             {
                 bool active = song == focused;
-                song.DifficultyOptions.SetActive(song == centeredSong);
+                song.ShowDifficulties(song == centeredSong);
                 song.FocusFrame.SetActive(active);
                 song.Actions.gameObject.SetActive(active);
                 song.ActionBand.SetActive(active);

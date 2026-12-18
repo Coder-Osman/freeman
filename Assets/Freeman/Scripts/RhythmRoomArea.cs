@@ -30,9 +30,14 @@ namespace Freeman
         {
             if (!float.IsFinite(point.x) || !float.IsFinite(point.y)) return false;
             if (IsUnbounded) return true;
-            if (!Contains(Area, point)) return false;
-            var nearest = new Vector2(Mathf.Clamp(point.x, Area.xMin + CornerRadius, Area.xMax - CornerRadius),
-                Mathf.Clamp(point.y, Area.yMin + CornerRadius, Area.yMax - CornerRadius));
+            return ContainsRounded(Area, point);
+        }
+
+        internal static bool ContainsRounded(Rect area, Vector2 point)
+        {
+            if (!Contains(area, point)) return false;
+            var nearest = new Vector2(Mathf.Clamp(point.x, area.xMin + CornerRadius, area.xMax - CornerRadius),
+                Mathf.Clamp(point.y, area.yMin + CornerRadius, area.yMax - CornerRadius));
             return (point - nearest).sqrMagnitude <= CornerRadius * CornerRadius + .000001f;
         }
 
