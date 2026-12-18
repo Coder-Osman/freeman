@@ -122,6 +122,8 @@ namespace Freeman.Tests
                 Vector3 step = new Vector3(Mathf.Min(dt, 1), .2f * Mathf.Sin(dt), Mathf.Max(0, dt - 1));
                 Assert.True(take.Record(1 + dt, eye + step, out string error), error);
             }
+            Assert.False(take.Record(3.02, eye + Vector3.right * 9, out _));
+            take.Finish();
             Assert.True(sphere.Valid(4));
             Assert.Less(sphere.Keys.Count, 12);
             Assert.That(sphere.At(.5).Center.x, Is.EqualTo(.25f).Within(.001));
@@ -129,8 +131,121 @@ namespace Freeman.Tests
             Assert.That(sphere.At(2).Heading, Is.EqualTo(45).Within(.01));
             Assert.That(sphere.At(3).Center, Is.EqualTo(new Vector3(1.5f, sphere.Height, 1)));
             Assert.That(sphere.At(4).Center.x, Is.EqualTo(2));
-            Assert.False(take.Record(3.02, eye + Vector3.right * 9, out _));
             Assert.AreEqual(3, sphere.Keys[sphere.Keys.Count - 2].Time);
+        }
+
+        [TestCase(36)]
+        [TestCase(72)]
+        [TestCase(90)]
+        public void SideToSideHeadSwayBecomesOneTimedLine(int fps)
+        {
+            var sphere = NewSong("行走", "audio.wav", Vector3.up * 1.65f, .7f).sphere;
+            var take = new WorkshopFollow(sphere, 0, Vector3.zero);
+            double input = 0, live = 0;
+            for (int i = 1; i <= 5 * fps; i++)
+            {
+                float t = (i - (i % 2) * .3f) / fps;
+                float x = .045f * Mathf.Sin(t * 2 * Mathf.PI * 1.2f);
+                Assert.True(take.Record(t, new Vector3(x, 0, t), out string error), error);
+                var tip = sphere.At(t).Center;
+                input += x * x;
+                live += tip.x * tip.x;
+                Assert.That(tip.z, Is.EqualTo(t).Within(.061));
+            }
+            TestContext.WriteLine($"Live lateral RMS {100 * Math.Sqrt(live / (5 * fps)):F2} cm, raw {100 * Math.Sqrt(input / (5 * fps)):F2} cm");
+            Assert.Less(live, .35 * input);
+            take.Finish();
+            Assert.True(sphere.Valid(5));
+            Assert.AreEqual(2, sphere.Keys.Count);
+            Assert.That(sphere.At(2.5).Center.x, Is.EqualTo(0).Within(.001));
+            Assert.That(sphere.At(2.5).Center.z, Is.EqualTo(2.5).Within(.001));
+        }
+
+        [Test]
+        public void PausesSpeedChangesAndReversalsStayOnBeatWithIndependentTurns()
+        {
+            var sphere = NewSong("折返", "audio.wav", Vector3.up * 1.65f, .7f).sphere;
+            sphere.Set(1, Vector3.zero, 0);
+            sphere.Set(1.5, Vector3.zero, 360);
+            sphere.Set(2, Vector3.zero, 360);
+            sphere.Set(2.5, Vector3.zero, 0);
+            var take = new WorkshopFollow(sphere, 0, Vector3.zero);
+            float Distance(float t) => t <= 1 ? t : t <= 2 ? 1 : t <= 3 ? 1 + .5f * (t - 2) : 1.5f * (4 - t);
+            for (int i = 1; i <= 288; i++)
+            {
+                float t = i / 72f;
+                Assert.True(take.Record(t, new Vector3(.03f * Mathf.Sin(2 * Mathf.PI * t), 0, Distance(t)), out string error), error);
+            }
+            take.Finish();
+            Assert.True(sphere.Valid(4));
+            Assert.Less(sphere.Keys.Count, 12);
+            var stop = sphere.At(1).Center;
+            Assert.That(stop.z, Is.EqualTo(1).Within(.001));
+            for (int i = 0; i <= 288; i++)
+            {
+                float t = i / 72f;
+                float yaw = 360 * Mathf.Clamp01(Mathf.Min(t - 1, 2.5f - t) * 2);
+                Assert.That(sphere.At(t).Heading, Is.EqualTo(yaw).Within(.001));
+                if (t >= 1 && t <= 2)
+                    Assert.Less(Vector3.Distance(sphere.At(t).Center, stop), .001f, $"Drift during pause at {t}");
+                Assert.That(sphere.At(t).Center.z, Is.EqualTo(Distance(t)).Within(.055), $"t={t}");
+            }
+        }
+
+        [Test]
+        public void CurvedWalkKeepsItsBendWithoutWeavingInAndOut()
+        {
+            var sphere = NewSong("转弯", "audio.wav", Vector3.up * 1.65f, .7f).sphere;
+            var take = new WorkshopFollow(sphere, 0, Vector3.zero);
+            Vector3 Arc(float t, float sway = 0) => Vector3.right * 2 +
+                Quaternion.Euler(0, t * 30, 0) * Vector3.left * (2 + sway);
+            for (int i = 1; i <= 216; i++)
+            {
+                float t = i / 72f;
+                Assert.True(take.Record(t, Arc(t, .035f * Mathf.Sin(t * Mathf.PI * 2)), out string error), error);
+            }
+            take.Finish();
+            Assert.True(sphere.Valid(3));
+            Assert.That(sphere.Keys.Count, Is.InRange(4, 10));
+            for (int i = 2; i < sphere.Keys.Count; i++)
+            {
+                var a = sphere.Keys[i - 1].Center - sphere.Keys[i - 2].Center;
+                var b = sphere.Keys[i].Center - sphere.Keys[i - 1].Center;
+                Assert.Greater(Vector3.Cross(a, b).y, 0);
+            }
+            for (int i = 0; i <= 216; i++)
+            {
+                float t = i / 72f;
+                var center = sphere.At(t).Center - sphere.Height * Vector3.up;
+                Assert.Less(Vector3.Distance(center, Arc(t)), .075f, $"t={t}");
+            }
+        }
+
+        [Test]
+        public void ReplacingPartOfAWalkRetainsTheHeadingWithoutKeepingOldDetours()
+        {
+            var sphere = NewSong("局部重录", "audio.wav", Vector3.up * 1.65f, .7f).sphere;
+            sphere.Set(1, Vector3.zero, 0);
+            sphere.Set(1.5, Vector3.right, 0);
+            sphere.Set(2, Vector3.right * 2, 90);
+            sphere.Set(2.5, Vector3.right, 90);
+            sphere.Set(3, Vector3.zero, 90);
+            sphere.Set(4, Vector3.back, 180);
+            var take = new WorkshopFollow(sphere, 1, Vector3.zero);
+            for (int i = 1; i <= 144; i++)
+            {
+                float t = i / 72f;
+                Assert.True(take.Record(1 + t, new Vector3(.035f * Mathf.Sin(3 * Mathf.PI * t), 0, t), out string error), error);
+            }
+            take.Finish();
+            Assert.True(sphere.Valid(4));
+            Assert.AreEqual(0, sphere.At(1.5).Heading);
+            Assert.AreEqual(45, sphere.At(1.75).Heading);
+            Assert.AreEqual(90, sphere.At(2).Heading);
+            Assert.That(sphere.At(1.5).Center.x, Is.EqualTo(0).Within(.001));
+            Assert.That(sphere.At(2).Center.z, Is.EqualTo(1).Within(.001));
+            Assert.AreEqual(-1, sphere.Find(2.5));
+            Assert.AreEqual(-1, sphere.At(4).Center.z);
         }
 
         [Test]
@@ -141,6 +256,7 @@ namespace Freeman.Tests
             var take = new WorkshopFollow(sphere, .5, Vector3.zero);
             Assert.True(take.Record(.5, Vector3.zero, out _));
             Assert.False(take.Record(.51, Vector3.right * .01f, out _));
+            take.Finish();
             Assert.False(take.Recorded);
             Assert.True(sphere.Valid(WorkshopSphere.MaxKeys));
             Assert.AreEqual(1, sphere.Keys[1].Time);
@@ -149,6 +265,7 @@ namespace Freeman.Tests
             sphere.Keys[2] = new WorkshopSphere.Key(1.01, sphere.Keys[2].Center, 2);
             take = new WorkshopFollow(sphere, .95, Vector3.zero);
             Assert.True(take.Record(1.05, .1f * Vector3.right, out _));
+            take.Finish();
             Assert.AreEqual(0, sphere.Keys[0].Time);
             Assert.AreEqual(.95, sphere.Keys[1].Time);
             Assert.AreEqual(1.05, sphere.Keys[2].Time);

@@ -156,6 +156,7 @@ namespace Freeman
         {
             if (follow == null) return;
             bool save = follow.Recorded;
+            follow.Finish();
             follow = null;
             Pause();
             preview.pitch = PreviewSpeed;
