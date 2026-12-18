@@ -13,6 +13,7 @@ namespace Freeman
         sealed class View
         {
             public Transform Root;
+            public Vector3 Target;
             public RhythmNoteVisuals.Head Head;
             public LineRenderer Trail;
             public Renderer HoldCursor;
@@ -39,6 +40,7 @@ namespace Freeman
         readonly Text[,] resultCells = new Text[3, 4];
         readonly Transform prompts;
         readonly MovementGuide movementGuide;
+        readonly NoteEdgeGuide edgeGuide;
         readonly ChartHandPath[] autoPaths;
         readonly Transform[] autoHands;
         readonly Transform actor;
@@ -76,6 +78,8 @@ namespace Freeman
             Root.SetParent(owner.transform, false);
             floor = MakePrimitive("Ground reference grid", PrimitiveType.Plane, game.floorMaterial, Root);
             walls = new PlayfieldWalls(Root, ranks: ranks);
+            if (!game.ThirdPerson && game.head.TryGetComponent<Camera>(out var camera))
+                edgeGuide = new NoteEdgeGuide(camera);
             if (game.Map.Sphere?.Keys.Count > 1 || !game.Map.AudioEnd.HasValue)
                 movementGuide = new MovementGuide(Root, game.Map, game.Stride, game.reach, game.NoteApproachSeconds);
             if (game.AutoPlaying && game.AutomaticHits)
@@ -122,6 +126,9 @@ namespace Freeman
                 var material = RhythmNoteVisuals.MaterialFor(note,tap,this.flick);
                 var view = new View { Root = new GameObject("Note " + i + (note.RightHand ? " R" : " L")).transform };
                 view.Root.SetParent(Root, false);
+                // The stage moves in Auto Play, but each head is fixed in chart space.
+                view.Target = game.Map.WorldPosition(note, note.Beat, game.reach, game.Stride);
+                view.Root.localPosition = view.Target;
                 view.Head = new RhythmNoteVisuals.Head(view.Root, material, flick, noteRadius, skin,
                     game.goldChords && game.Map.IsChordHead(i));
                 if (note.Hold.Length > 1)
@@ -144,7 +151,7 @@ namespace Freeman
                 views[i] = view;
             }
             var panel = new GameObject("Playback prompts", typeof(RectTransform), typeof(Canvas));
-            // Prompts exist only for starting, pausing and resuming. No head-locked display during play.
+            // Prompts exist only for starting, pausing and resuming. The edge cue is drawn separately.
             panel.transform.SetParent(owner.head, false);
             prompts = panel.transform;
             panel.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
@@ -434,6 +441,8 @@ namespace Freeman
             walls.Render(game.State, game.Judge, playing && !game.AutomaticHits && game.Feedback != "GET READY"
                 ? game.Feedback : "", seconds);
             if (game.State == SessionState.Finished && resultsPanel.activeSelf) return;
+            var edges = edgeGuide != null && game.State == SessionState.Playing && lesson == null
+                ? edgeGuide.BeginFrame(Root, game.NoteApproachSeconds) : default;
             for (int index = 0; index < tapPredictionRays.Length; index++)
             {
                 var sample = index == 0 ? left : right;
@@ -451,6 +460,7 @@ namespace Freeman
             {
                 var view = views[i]; var note = game.Map.Notes[i]; var state = game.Judge.States[i];
                 double until = game.Map.BeatToSeconds(note.Beat) - seconds;
+                edges.Include(state, until, view.Target);
                 if (active && state == NoteState.Pending && until <= game.NoteApproachSeconds)
                     view.Animation.BeginApproach(until);
                 var frame = RhythmNoteVisuals.Evaluate(until,game.Map.ApproachSeconds,seconds,view.Animation,note.Swing.HasValue,game.NoteApproachSeconds);
@@ -467,9 +477,7 @@ namespace Freeman
                 view.Root.gameObject.SetActive(visible);
                 if (!visible) continue;
                 view.Head.Draw(frame, opacityBlock);
-                // Keep the head's anchor fixed. Hold motion must never move its residual.
-                Vector3 target = game.Map.WorldPosition(note,note.Beat,game.reach,game.Stride);
-                view.Root.localPosition = target;
+                Vector3 target = view.Target;
                 view.Head.Glyph.localRotation = RhythmNoteVisuals.Rotation(game.Map,note,note.Beat,game.reach);
                 view.Head.Glyph.localPosition = RhythmNoteVisuals.ExitOffset(game.Map,note,frame,game.reach);
                 if (view.HoldCursor != null)
@@ -506,6 +514,7 @@ namespace Freeman
                     }
                 }
             }
+            edgeGuide?.Draw(edges.Sides);
             if (actor) RenderPerformer(beat, active);
             movementGuide?.Render(seconds, game.State, lesson != null || (unbounded && game.Map.Sphere == null));
             var judge = game.Judge;
@@ -623,6 +632,7 @@ namespace Freeman
             Object.Destroy(tap); Object.Destroy(flick);
             Object.Destroy(holdMaterial);
             if (handMaterial) Object.Destroy(handMaterial);
+            edgeGuide?.Dispose();
             movementGuide?.Dispose();
             walls.Dispose();
             ranks.Dispose();

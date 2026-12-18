@@ -1,0 +1,168 @@
+using System.Collections;
+using NUnit.Framework;
+using UnityEditor.SceneManagement;
+using UnityEngine.TestTools;
+using UnityEngine;
+using Side = Freeman.NoteEdgeGuide.Side;
+
+namespace Freeman.Tests
+{
+    public class NoteEdgeGuideTests
+    {
+        // Unity view space looks down -Z. A 90-degree square camera sees |X| <= depth.
+        static NoteEdgeGuide.Frame View(double lead = .6)
+        {
+            var projection = Matrix4x4.Perspective(90, 1, .01f, 100);
+            return new NoteEdgeGuide.Frame(lead, Matrix4x4.identity, projection, projection);
+        }
+
+        [TestCase(.6, .9001, false)]
+        [TestCase(.6, .9, true)]
+        [TestCase(.6, .7, true)] // Cue precedes the note renderer.
+        [TestCase(.4, .7, false)]
+        [TestCase(.4, 0, true)]
+        [TestCase(.4, -.001, false)]
+        public void LeadTracksSelectedSongTiming(double lead, double until, bool expected)
+        {
+            var frame = View(lead);
+            frame.Include(NoteState.Pending, until, new Vector3(-2, 0, -1));
+            Assert.AreEqual(expected ? Side.Left : Side.None, frame.Sides);
+        }
+
+        [Test]
+        public void EachSideClearsIndependentlyWithoutCountingHitOrHeldHeads()
+        {
+            var l = new Vector3(-2, 0, -1);
+            var r = new Vector3(2, 0, -1);
+            var frame = View();
+            frame.Include(NoteState.Pending, .2, l);
+            frame.Include(NoteState.Pending, .3, l);
+            frame.Include(NoteState.Pending, .5, r);
+            Assert.AreEqual(Side.Both, frame.Sides);
+            frame = View();
+            frame.Include(NoteState.Hit, .1, l);
+            frame.Include(NoteState.Holding, .2, l);
+            frame.Include(NoteState.Pending, .4, r);
+            Assert.AreEqual(Side.Right, frame.Sides);
+            frame = View();
+            frame.Include(NoteState.Miss, 0, r);
+            frame.Include(NoteState.Pending, .3, new Vector3(.3f, 0, -1));
+            Assert.AreEqual(Side.None, frame.Sides);
+        }
+
+        [TestCase(-.4f, 0, 1, (int)Side.Left)]
+        [TestCase(.4f, 0, 1, (int)Side.Right)]
+        [TestCase(0, 0, 1, (int)Side.Both)]
+        [TestCase(0, 2, -1, (int)Side.None)]
+        [TestCase(-.4f, 0, 0, (int)Side.Left)]
+        [TestCase(.9f, 0, -1, (int)Side.None)]
+        public void TurningHintsDoNotMirrorRearNotesOrReactToHeightAlone(float x, float y, float z, int expected)
+        {
+            var frame = View();
+            frame.Include(NoteState.Pending, .2, new Vector3(x, y, z));
+            Assert.AreEqual((Side)expected, frame.Sides);
+        }
+
+        [Test]
+        public void EitherEyeSeeingTheNoteIsEnough()
+        {
+            var left = Matrix4x4.Frustum(-1.2f, .8f, -1, 1, 1, 100);
+            var right = Matrix4x4.Frustum(-.8f, 1.2f, -1, 1, 1, 100);
+            var frame = new NoteEdgeGuide.Frame(.6, Matrix4x4.identity, left, right);
+            frame.Include(NoteState.Pending, .4, new Vector3(2.2f, 0, -2));
+            frame.Include(NoteState.Pending, .4, new Vector3(-2.2f, 0, -2));
+            Assert.AreEqual(Side.None, frame.Sides);
+            frame.Include(NoteState.Pending, .4, new Vector3(2.5f, 0, -2));
+            Assert.AreEqual(Side.Right, frame.Sides);
+            frame.Include(NoteState.Pending, .4, new Vector3(-2.5f, 0, -2));
+            Assert.AreEqual(Side.Both, frame.Sides);
+        }
+
+        [UnityTest]
+        public IEnumerator EdgeLightCoversOnlyTheOuterNinthAndClearsOnTheNextFrame()
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                Assert.Ignore("The gradient test requires a graphics device.");
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            const int width = 900, height = 360;
+            var camera = new GameObject("Edge test camera", typeof(Camera)).GetComponent<Camera>();
+            camera.enabled = false;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = Color.black;
+            var target = new RenderTexture(width, height, 24);
+            var pixels = new Texture2D(width, height, TextureFormat.RGB24, false);
+            var guide = new NoteEdgeGuide(camera);
+            var previous = RenderTexture.active;
+            camera.targetTexture = target;
+            camera.aspect = 1;
+            camera.fieldOfView = 90;
+            var stage = new GameObject("Moving chart").transform;
+            stage.SetPositionAndRotation(new Vector3(4, 1, -7), Quaternion.Euler(0, 35, 0));
+            camera.transform.position = stage.position;
+            try
+            {
+                foreach (var side in new[] { Side.Left, Side.Both, Side.Right, Side.None })
+                {
+                    float turn = side == Side.Left ? 30 : side == Side.Right ? -30 : 0;
+                    camera.transform.rotation = stage.rotation * Quaternion.Euler(0, turn, 0);
+                    var frame = guide.BeginFrame(stage, .6);
+                    double until = side == Side.None ? -.1 : .8;
+                    frame.Include(NoteState.Pending, until, Quaternion.Euler(0, -60, 0) * Vector3.forward);
+                    frame.Include(NoteState.Pending, until, Quaternion.Euler(0, 60, 0) * Vector3.forward);
+                    Assert.AreEqual(side, frame.Sides);
+                    guide.Draw(frame.Sides);
+                    camera.Render();
+                    RenderTexture.active = target;
+                    pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+                    foreach (int y in new[] { 10, height / 2, height - 10 })
+                    {
+                        for (int x = 100; x < width - 100; x++)
+                            if (pixels.GetPixel(x, y).maxColorComponent > .01f)
+                                Assert.Fail($"Light leaked into the center at {x}, {y} ({side}).");
+                        foreach (var edge in new[] { Side.Left, Side.Right })
+                        {
+                            int X(int offset) => edge == Side.Left ? offset : width - 1 - offset;
+                            Color outer = pixels.GetPixel(X(1), y);
+                            Assert.AreEqual((side & edge) != 0, outer.r > .1f, $"{edge} when showing {side}");
+                            if ((side & edge) == 0) continue;
+                            Assert.AreEqual(outer.r, outer.g, .01f);
+                            Assert.AreEqual(outer.r, outer.b, .01f);
+                            float middle = pixels.GetPixel(X(50), y).r;
+                            Assert.That(middle, Is.GreaterThan(pixels.GetPixel(X(85), y).r).And.LessThan(outer.r));
+                            Assert.Greater(pixels.GetPixel(X(85), y).r, 0);
+                        }
+                    }
+                    yield return null;
+                }
+            }
+            finally
+            {
+                camera.targetTexture = null;
+                RenderTexture.active = previous;
+                guide.Dispose();
+                target.Release();
+                Object.Destroy(target);
+                Object.Destroy(pixels);
+                Object.Destroy(stage.gameObject);
+                Object.Destroy(camera.gameObject);
+            }
+            yield return new ExitPlayMode();
+        }
+
+        [Test]
+        public void MovingStageUsesHeadSpaceAndTheActualProjection()
+        {
+            var view = Matrix4x4.TRS(new Vector3(2, 0, -1), Quaternion.Euler(0, -90, 0), Vector3.one);
+            var narrow = Matrix4x4.Perspective(60, 1, .01f, 100) * view;
+            var wide = Matrix4x4.Perspective(110, 1, .01f, 100) * view;
+            var target = Vector3.forward;
+            var frame = new NoteEdgeGuide.Frame(.6, view, narrow, narrow);
+            frame.Include(NoteState.Pending, .2, target);
+            Assert.AreEqual(Side.Right, frame.Sides);
+            frame = new NoteEdgeGuide.Frame(.6, view, wide, wide);
+            frame.Include(NoteState.Pending, .2, target);
+            Assert.AreEqual(Side.None, frame.Sides);
+        }
+    }
+}
