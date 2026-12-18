@@ -48,8 +48,8 @@ namespace Freeman
         readonly RectTransform drawer;
         bool expanded;
         double opened;
-        AutoPlayOptions.Switch? hover;
-        AutoPlayOptions.Switch? Selection => hover;
+        AutoPlayOptions.Switch? hover, stickRow;
+        AutoPlayOptions.Switch? Selection => stickRow ?? hover;
         AutoPlayOptions mode = new AutoPlayOptions(true, true);
         internal AutoPlayOptions Mode => mode;
         internal RectTransform Rect => root;
@@ -116,7 +116,7 @@ namespace Freeman
             expanded = false;
             if (Selection.HasValue)
             {
-                hover = null;
+                stickRow = hover = null;
                 Draw();
             }
             drawer.gameObject.SetActive(false);
@@ -135,6 +135,7 @@ namespace Freeman
             if (!mode.Enabled || (!master && !crossing)) expanded = false;
             drawer.gameObject.SetActive(expanded);
             var before = Selection;
+            if (!master && !crossing) stickRow = null;
             hover = master ? AutoPlayOptions.Switch.Master : null;
             if (expanded)
             {
@@ -150,10 +151,22 @@ namespace Freeman
             return master || crossing;
         }
 
-        internal void Read(double now)
+        internal void Read(Vector2Int direction, bool confirm, double now)
         {
-            if (hover is AutoPlayOptions.Switch control)
+            // Gaze owns the panel, not the row, once the stick has moved.
+            // Crossing another switch while reading must not move the highlight.
+            if (direction != Vector2Int.zero)
             {
+                int current = (int)(Selection ?? AutoPlayOptions.Switch.Master);
+                int last = mode.Enabled ? rows.Length - 1 : 0;
+                stickRow = (AutoPlayOptions.Switch)Mathf.Clamp(current - direction.y, 0, last);
+                if (direction.x != 0) Set(stickRow.Value, direction.x > 0, now);
+                Draw();
+            }
+            else if (confirm && hover is AutoPlayOptions.Switch control)
+            {
+                // An explicit gaze + A shortcut returns control to the pointed switch.
+                stickRow = null;
                 Set(control, !mode.IsOn(control), now);
                 Draw();
             }

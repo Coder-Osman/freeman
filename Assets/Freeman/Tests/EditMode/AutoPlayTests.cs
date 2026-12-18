@@ -82,6 +82,100 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
+        public IEnumerator StickSelectsOneAutoPlayRowAndSetsItsValueWithoutChangingDifficulty()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var game = RhythmRoomTests.CreateRoomGame();
+            var room = ChapterTests.Calibrate(game, 12, 0);
+            ChapterTests.Enter(game, room);
+            var head = game.head;
+            var root = game.transform.Find("Freeman Room (Runtime)");
+            var poster = root.Find("Song posters/UMIYURI KAITEITAN poster");
+            head.SetPositionAndRotation(root.Find("UMIYURI KAITEITAN position beacon").position + Vector3.up * 1.638f, poster.rotation);
+            room.Update(false, false, false, default);
+            var menu = poster.Find("Auto Play");
+            var master = menu.Find("Master");
+            var options = menu.Find("Options");
+            var difficulty = poster.Find("Difficulty options/Difficulty 6/Selected").GetComponent<Image>();
+            bool On(string row) => menu.Find(row + "/Switch/Knob").localPosition.x > 0;
+            void Active(string row) => Assert.Greater(menu.Find(row).GetComponent<Image>().color.g, .9f, row);
+            void Move(Vector2 stick)
+            {
+                Assert.False(room.Update(false, false, false, stick));
+                room.Update(false, false, false, default);
+                Assert.True(difficulty.enabled, "Auto Play must not consume a difficulty step");
+                Assert.True(room.InLobby);
+            }
+
+            head.LookAt(master);
+            Move(Vector2.down);
+            Active("Master");
+            Assert.False(options.gameObject.activeInHierarchy);
+            Move(Vector2.right);
+            Move(Vector2.right);
+            Assert.True(On("Master"));
+            Assert.True(options.gameObject.activeInHierarchy);
+            room.Update(false, false, false, Vector2.down);
+            room.Update(false, false, false, Vector2.down);
+            room.Update(false, false, false, default);
+            Active("Options/Turn");
+            Move(Vector2.left);
+            Move(Vector2.left);
+            Assert.False(On("Options/Turn"));
+            Assert.True(On("Options/Hit"));
+            Move(Vector2.down);
+            Active("Options/Hit");
+            Move(Vector2.left);
+            Assert.False(On("Options/Hit"));
+            Move(Vector2.down);
+            Move(Vector2.down);
+            Active("Options/Third person");
+            Move(Vector2.right);
+            Move(Vector2.up);
+            Move(Vector2.left);
+            Assert.True(On("Options/Third person"), "Turning off an already-off switch must not change modes");
+            Move(Vector2.right);
+            Assert.True(On("Options/Hit"));
+            Assert.False(On("Options/Third person"));
+            Move(Vector2.down);
+            Move(Vector2.right);
+            Assert.False(On("Options/Hit"));
+            Move(Vector2.up);
+            Move(Vector2.up);
+            Move(Vector2.right);
+            Assert.True(On("Options/Turn"));
+            Assert.False(On("Options/Third person"));
+            Move(Vector2.up);
+            Active("Master");
+            Move(Vector2.left);
+            Move(Vector2.left);
+            Assert.False(On("Master"));
+            Assert.False(options.gameObject.activeInHierarchy);
+            Move(Vector2.right);
+            Assert.True(On("Options/Turn"));
+            Assert.False(On("Options/Hit"));
+            head.LookAt(options.Find("Hit"));
+            room.Update(false, false, false, default);
+            Active("Master");
+            room.Update(true, false, false, default);
+            Assert.True(On("Master") && On("Options/Hit"));
+            Active("Options/Hit");
+            Move(Vector2.left);
+            Assert.False(On("Options/Hit"));
+            head.LookAt(poster);
+            room.Update(false, false, false, default);
+            Assert.False(options.gameObject.activeInHierarchy);
+            room.Update(false, false, false, Vector2.down);
+            Assert.IsFalse(difficulty.enabled);
+            room.Update(false, false, false, default);
+            Assert.True(room.Update(true, false, false, default));
+            Assert.True(game.AutoPlaying && game.AutomaticTurn);
+            Assert.False(game.AutomaticHits || game.ThirdPerson);
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
         public IEnumerator FreeViewMovesAndHitsWithoutTurningTheStage()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);

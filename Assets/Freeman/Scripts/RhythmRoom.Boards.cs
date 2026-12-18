@@ -283,9 +283,9 @@ namespace Freeman
             focus = LookAtBoards(now);
             editing = focus == BoardFocus.Settings;
             focused = focus == BoardFocus.Poster ? centeredSong : null;
-            if (focus == BoardFocus.AutoPlay && confirm)
+            if (focus == BoardFocus.AutoPlay && (confirm || direction != Vector2Int.zero))
             {
-                centeredSong.AutoMenu.Read(now);
+                centeredSong.AutoMenu.Read(direction, confirm, now);
                 notice = null;
             }
             bool openTutorial = CheckWallCard(tutorialPoster.Rect, left, right, out bool overTutorial);
