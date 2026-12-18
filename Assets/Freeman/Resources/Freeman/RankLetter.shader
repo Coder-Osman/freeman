@@ -78,77 +78,80 @@ Shader "Freeman/Rank Letter"
               float t=_Phase;
               float x=p.x,y=p.y;
               float u=x+.086*r.x,v=y+.10*r.y;
-              float diag=v-.25*u;
+              float3 pigment = 0;
               // D
               if(_Rank.x==0){
                 // Directional grain is fixed in the surface, only the light rolls.
                 float rough=(RankNoise(p*float2(9.,570.))-.5)*.19+(RankNoise(p*float2(2.,245.))-.5)*.087;
                 float k=v-.25*u+.12*cos(t+.8*u);
                 float sheen=.44+.45*bell(k-.23,.23)+.31*bell(k+.45,.156)-.12*bell(k+.08,.086);
-                return float3(.69,.83,1.)*(sheen+rough)+.14*bell(k-.29,.068);
+                pigment = float3(.69,.83,1.)*(sheen+rough)+.14*bell(k-.29,.068);
               }
               // C
-              if(_Rank.x==1){
+              else if(_Rank.x==1){
                 float coat=sin(4.*u+1.6*v+.8*cos(t))*.13+v-.09*sin(t);
                 float3 pearl=lerp(float3(.42,.76,1.),float3(1.,.53,.92),RankWave(6.*coat+.68*sin(t)));
-                return pearl*(.79+.19*cos(6.*coat))+.27*bell(coat-.19,.245)+.12*bell(coat+.43,.08);
+                pigment = pearl*(.79+.19*cos(6.*coat))+.27*bell(coat-.19,.245)+.12*bell(coat+.43,.08);
               }
               // B
-              if(_Rank.x==2){
+              else if(_Rank.x==2){
                 float k=u*.8-v*.32+.31*cos(t);
                 float sand=(RankHash(floor(p*380.))-.5)*.062;
                 float3 ink=lerp(float3(.18,.3,.7),float3(.29,.83,1.),smoothstep(-.56,.4,v+.22*sin(3.*u-t)));
-                return ink*(.84+.19*cos(4.*k))+.21*bell(k+.15,.25)+sand;
+                pigment = ink*(.84+.19*cos(4.*k))+.21*bell(k+.15,.25)+sand;
               }
               // A
-              if(_Rank.x==3){
+              else if(_Rank.x==3){
                 float h=sin(7.*u+3.*v+t)+cos(9.*v-2.*u-t);
                 float w=v+.086*h;
                 float3 sea=lerp(float3(.005,.29,.68),float3(.02,1.,.96),smoothstep(-.49,.25,w));
-                return sea+.28*bell(w+.12,.064)+.20*bell(w-.3,.13);
+                pigment = sea+.28*bell(w+.12,.064)+.20*bell(w-.3,.13);
               }
               // AA
-              if(_Rank.x==4){
+              else if(_Rank.x==4){
                 float jade=RankNoise(3.*p+float2(.26*sin(t),.29*cos(t)));
                 float vein=RankNoise(8.*p+.9*jade);
                 float h=.7*v+.17*u+.52*jade+.15*vein+.1*sin(3.*u+t);
                 float3 agate=lerp(float3(.025,.555,.46),float3(.04,1.,.49),smoothstep(-.34,.57,h));
-                return agate+float3(.21,.28,.26)*bell(h-.52,.122)+float3(.16,.18,.12)*bell(h-.21,.023);
+                pigment = agate+float3(.21,.28,.26)*bell(h-.52,.122)+float3(.16,.18,.12)*bell(h-.21,.023);
               }
               // AAA
-              if(_Rank.x==5){
+              else if(_Rank.x==5){
                 float ridge=v+.18*sin(3.*u-t)+.045*cos(9.*u+2.*t);
                 float heat=RankWave(4.25*ridge+.9*u);
                 float3 honey=lerp(float3(.89,.145,.014),float3(1.,.8,.055),heat);
-                return honey*(.9+.1*RankWave(9.*ridge))+.24*bell(ridge-.11,.085)+.15*bell(ridge+.31,.047);
+                pigment = honey*(.9+.1*RankWave(9.*ridge))+.24*bell(ridge-.11,.085)+.15*bell(ridge+.31,.047);
               }
               // S
-              if(_Rank.x==6){
+              else if(_Rank.x==6){
                 float ice=facets(float2(u,v)*3.6,t)+.27*facets(p*9.,-t);
                 float d=v+.33*u+.17*sin(t);
                 float3 cold=lerp(float3(.0,.19,.98),float3(.015,.96,1.),smoothstep(-.45,.235,d+.13*ice));
-                return cold*(.8+.28*ice)+.28*bell(d-.29,.056)+.155*pow(ice,3.);
+                pigment = cold*(.8+.28*ice)+.28*bell(d-.29,.056)+.155*pow(ice,3.);
               }
               // SS
-              if(_Rank.x==7){
+              else if(_Rank.x==7){
                 float bend=v+.16*sin(3.3*u-t)+.12*cos(2.6*u+t);
                 float light=smoothstep(-.012,.03,bend+.09);
                 float3 mirror=lerp(float3(.74,.003,.56),float3(1.,.024,.24),RankWave(3.*u+t+.8*v));
                 mirror=lerp(mirror,float3(1.,.006,.52),.57*light);
-                return mirror*(.85+.2*RankWave(9.*bend))+.45*bell(bend-.14,.096)+.28*bell(bend+.32,.035);
+                pigment = mirror*(.85+.2*RankWave(9.*bend))+.45*bell(bend-.14,.096)+.28*bell(bend+.32,.035);
               }
               // SSS
-              if(_Rank.x==8){
+              else if(_Rank.x==8){
                 float a=.775+.212*u+.1*v+.077*sin(1.9*u-t)+.047*cos(4.*v+t);
                 float d=v-.25*sin(u*2.+t);
-                return spectrum(a)*(.88+.12*facets(p*4.,t))+.22*bell(d-.12,.083)+.09*bell(d+.28,.04);
+                pigment = spectrum(a)*(.88+.12*facets(p*4.,t))+.22*bell(d-.12,.083)+.09*bell(d+.28,.04);
               }
               // Molten gold
-              float h=v+.13*sin(5.*u+2.*v+t)+.084*cos(8.*v-3.*u-t);
-              float pool=RankWave(5.*h-.54*cos(t)+1.6*u);
-              float3 gold=lerp(float3(.97,.18,0.),float3(1.,.91,.006),pool);
-              gold.g+=.15*bell(h-.33,.032)+.24*bell(h+.35,.09);
-              return gold+.5*bell(h-.035,.054)+.28*bell(h+.38,.036);
+              else {
+                float h=v+.13*sin(5.*u+2.*v+t)+.084*cos(8.*v-3.*u-t);
+                float pool=RankWave(5.*h-.54*cos(t)+1.6*u);
+                float3 gold=lerp(float3(.97,.18,0.),float3(1.,.91,.006),pool);
+                gold.g+=.15*bell(h-.33,.032)+.24*bell(h+.35,.09);
+                pigment = gold+.5*bell(h-.035,.054)+.28*bell(h+.38,.036);
+              }
+              return pigment;
             }
             // Only the letter receives the reveal. Its dark side, bevel and face
             // light in succession. All distances are in the local word frame.
