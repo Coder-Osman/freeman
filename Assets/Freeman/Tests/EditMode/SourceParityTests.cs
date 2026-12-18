@@ -76,6 +76,7 @@ namespace Freeman.Tests
                 maxOffset=Mathf.Max(maxOffset,error);
                 Assert.Less(error,2e-6,label);
             }
+            Directory.CreateDirectory("Logs/Freeman");
             File.WriteAllText($"Logs/Freeman/source-animation-{f.id}.txt",
                 $"Upstream {f.revision}; render_note samples={f.animations.Length}; maxOffsetMetres={maxOffset}; " +
                 "tap alpha normalized to zero; original duration/displacement/relative stroke curve retained; visual stroke scaled 1.5x by user request; hit origin supplied by judgement.");
