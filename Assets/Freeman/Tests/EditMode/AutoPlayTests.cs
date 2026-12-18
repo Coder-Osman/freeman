@@ -102,6 +102,13 @@ namespace Freeman.Tests
             var menu = poster.Find("Auto Play");
             var master = menu.Find("Master");
             var options = menu.Find("Options");
+            var card = (RectTransform)poster;
+            var button = (RectTransform)master;
+            var corner = card.InverseTransformPoint(button.TransformPoint(button.rect.min));
+            Assert.That(corner.x, Is.EqualTo(card.rect.xMax).Within(.01f));
+            Assert.That(corner.y, Is.EqualTo(card.rect.yMin).Within(.01f));
+            Assert.AreEqual(button.rect.width, button.rect.height);
+            Assert.True(button.rect.Contains(button.InverseTransformPoint(master.Find("Switch").position)));
             var difficulty = poster.Find("Difficulty options/Difficulty 6/Selected").GetComponent<Image>();
             bool On(string row) => menu.Find(row + "/Switch/Knob").localPosition.x > 0;
             void Active(string row) => Assert.Greater(menu.Find(row).GetComponent<Image>().color.g, .9f, row);
@@ -113,6 +120,10 @@ namespace Freeman.Tests
                 Assert.True(room.InLobby);
             }
 
+            // The old switch location belongs to the poster again.
+            head.LookAt(poster.TransformPoint(new Vector3(145, -327, 0)));
+            room.Update(false, false, false, default);
+            Assert.True(poster.Find("Focus frame").gameObject.activeInHierarchy);
             head.LookAt(master);
             Move(Vector2.down);
             Active("Master");
@@ -246,7 +257,13 @@ namespace Freeman.Tests
             Toggle("Master");
             Assert.IsFalse(drawer.gameObject.activeSelf);
             Toggle("Master");
-            head.LookAt(controls.TransformPoint(new Vector3(248, -259, 0)));
+            var master = (RectTransform)controls.Find("Master");
+            var panel = (RectTransform)drawer;
+            var edge = master.TransformPoint(Vector3.right * master.rect.xMax);
+            var gap = panel.InverseTransformPoint(edge);
+            Assert.Less(gap.x, panel.rect.xMin);
+            gap.x = (gap.x + panel.rect.xMin) * .5f;
+            head.LookAt(panel.TransformPoint(gap));
             Assert.IsFalse(room.Update(true, false, false, default), "The gap must not start the song.");
             Check(true, true, false);
             Toggle("Options/Third person");

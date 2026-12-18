@@ -42,6 +42,8 @@ namespace Freeman
 
     internal sealed class AutoPlayMenu : RoomCard
     {
+        const int ButtonSize = 108, DrawerWidth = 232, DrawerHeight = 210, Gap = 14;
+        const int MenuWidth = ButtonSize + Gap + DrawerWidth;
         readonly Image[] rows = new Image[4], tracks = new Image[4], knobs = new Image[4];
         readonly Text[] labels = new Text[4];
         readonly CanvasGroup options;
@@ -63,13 +65,17 @@ namespace Freeman
         }
 
         internal AutoPlayMenu(RectTransform poster, Font font)
-            : base(Group("Auto Play", poster, 1040, 740), font)
+            : base(Group("Auto Play", poster, MenuWidth, DrawerHeight), font)
         {
-            drawer = Group("Options", root, 232, 210);
+            // The menu's lower left corner meets the lower right corner of the poster.
+            root.anchorMin = root.anchorMax = Vector2.right;
+            root.anchoredPosition = root.sizeDelta * .5f;
+            drawer = Group("Options", root, DrawerWidth, DrawerHeight);
             options = drawer.gameObject.AddComponent<CanvasGroup>();
-            var background = Tile("Panel", 0, 0, 232, 210, Dark);
+            var background = Tile("Panel", 0, 0, DrawerWidth, DrawerHeight, Dark);
             background.rectTransform.SetParent(drawer, false);
-            Add(0, "Master", "Auto Play", root, 145, -327, 192, 52);
+            Add(0, "Master", "Auto Play", root, (ButtonSize - MenuWidth) / 2,
+                (ButtonSize - DrawerHeight) / 2, ButtonSize, ButtonSize);
             Add(1, "Turn", "自动转向", drawer, 0, 66, 212, 60);
             Add(2, "Hit", "自动打击", drawer, 0, 0, 212, 60);
             Add(3, "Third person", "第三人称", drawer, 0, -66, 212, 60);
@@ -81,13 +87,16 @@ namespace Freeman
         {
             var row = rows[i] = Tile(name, x, y, w, h, Dark);
             row.rectTransform.SetParent(parent, false);
-            var text = labels[i] = Label("Label", title, -w / 2 + 13, 0, w - 80, 22, Ink);
+            bool master = i == 0;
+            var text = labels[i] = master
+                ? Label("Label", title, -w / 2 + 4, 21, w - 8, 20, Ink, true)
+                : Label("Label", title, -w / 2 + 13, 0, w - 80, 22, Ink);
             text.rectTransform.SetParent(row.rectTransform, false);
             text.fontStyle = FontStyle.Bold;
             text.resizeTextForBestFit = true;
             text.resizeTextMinSize = 18;
-            text.resizeTextMaxSize = 22;
-            tracks[i] = Tile("Switch", w / 2 - 37, 0, 48, 26, Mint);
+            text.resizeTextMaxSize = text.fontSize;
+            tracks[i] = Tile("Switch", master ? 0 : w / 2 - 37, master ? -20 : 0, 48, 26, Mint);
             tracks[i].rectTransform.SetParent(row.rectTransform, false);
             knobs[i] = Disc("Knob", 0, 0, 20, Ink);
             knobs[i].rectTransform.SetParent(tracks[i].rectTransform, false);
@@ -123,14 +132,12 @@ namespace Freeman
             root.gameObject.SetActive(false);
         }
 
-        // Keep the gap between the poster and all three rows traversable.
-        // No part of that gap is a start button or a fourth option.
+        // The expanded menu owns the gap, but only visible switches accept confirmation.
         internal bool Look(Vector2 point, double now)
         {
             var button = rows[0].rectTransform;
             bool master = button.rect.Contains(point - button.anchoredPosition);
-            float top = Mathf.Lerp(-294, -144, Mathf.InverseLerp(132, 263, point.x));
-            bool crossing = expanded && point.x >= 50 && point.x <= 510 && point.y >= -365 && point.y <= top;
+            bool crossing = expanded && root.rect.Contains(point);
             if (master && mode.Enabled && !expanded) { expanded = true; opened = now; }
             if (!mode.Enabled || (!master && !crossing)) expanded = false;
             drawer.gameObject.SetActive(expanded);
@@ -141,7 +148,7 @@ namespace Freeman
             {
                 float progress = Mathf.SmoothStep(0, 1, Mathf.Clamp01((float)(now - opened) / .14f));
                 options.alpha = .6f + .4f * progress;
-                drawer.anchoredPosition = new Vector2(370 + 14 * progress, -254);
+                drawer.anchoredPosition = new Vector2((MenuWidth - DrawerWidth) / 2 - Gap * .5f * (1 - progress), 0);
                 var local = point - drawer.anchoredPosition;
                 for (int i = 1; i < rows.Length; i++)
                     if (rows[i].rectTransform.rect.Contains(local - rows[i].rectTransform.anchoredPosition))
