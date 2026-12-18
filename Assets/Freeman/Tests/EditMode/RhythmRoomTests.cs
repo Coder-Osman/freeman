@@ -618,6 +618,12 @@ namespace Freeman.Tests
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             yield return new EnterPlayMode();
+            VerifyMarking();
+            yield return new ExitPlayMode();
+        }
+
+        static void VerifyMarking()
+        {
             var game = CreateRoomGame();
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             var room = (RhythmRoom)typeof(RhythmGame).GetField("room", flags).GetValue(game);
@@ -649,15 +655,76 @@ namespace Freeman.Tests
             Expect(pending, CalibrationShell.Green);
             var diagram = (CalibrationDiagram)typeof(RhythmRoom).GetField("diagram", flags).GetValue(room);
             float now = Time.unscaledTime;
-            diagram.Draw(0, default, now);
+            Transform plan = walker.parent;
+            var dots = Enumerable.Range(1, 3).Select(i => plan.Find("Point " + i).GetComponent<Image>()).ToArray();
+            var marker = plan.Find("Pulse").GetComponent<Image>();
+            var caption = plan.Find("Caption").GetComponent<Text>();
+            var boundary = plan.Find("Boundary plan").GetComponent<CanvasRenderer>();
+            void CheckPlan(bool blue, bool red, bool green)
+            {
+                Canvas.ForceUpdateCanvases();
+                var colors = boundary.GetMesh().colors32;
+                Assert.AreEqual(blue, colors.Contains((Color32)CalibrationShell.Blue), "Confirmed boundary");
+                Assert.AreEqual(red, colors.Contains((Color32)CalibrationShell.Red), "Rejected boundary");
+                Assert.AreEqual(green, colors.Contains((Color32)CalibrationShell.Green), "Valid preview");
+            }
+            void Tint(Color expected)
+            {
+                var color = marker.color;
+                color.a = 1;
+                Assert.AreEqual(expected, color);
+            }
+            void Frame(float elapsed) => diagram.Draw(now + elapsed);
+            Frame(0);
+            CheckPlan(blue: false, red: false, green: true);
+            Assert.AreEqual(CalibrationShell.Green, dots[0].color);
             var origin = walker.anchoredPosition;
-            diagram.Draw(0, default, now + 1.9f);
+            Frame(1.2f);
+            CheckPlan(blue: true, red: false, green: false);
+            Assert.AreEqual(CalibrationShell.Blue, dots[0].color);
+            Frame(2.2f);
+            CheckPlan(blue: true, red: true, green: false);
             Assert.Greater(walker.anchoredPosition.y, origin.y);
-            diagram.Draw(0, default, now + 4);
+            Assert.IsTrue(walker.gameObject.activeSelf);
+            Tint(CalibrationShell.Red);
+            Frame(3.6f);
+            CheckPlan(blue: true, red: false, green: true);
+            Assert.AreEqual(CalibrationShell.Green, dots[1].color);
+            Frame(4.2f);
+            CheckPlan(blue: true, red: false, green: false);
+            Assert.AreEqual(CalibrationShell.Blue, dots[1].color);
+            Frame(5.95f); // Enough width, but the player cut the corner.
+            CheckPlan(blue: true, red: true, green: false);
             Assert.Greater(walker.anchoredPosition.x, origin.x);
-            diagram.Draw(0, default, now + 4.7f);
+            Tint(CalibrationShell.Red);
+            Frame(7.6f);
+            CheckPlan(blue: true, red: false, green: true);
+            Assert.AreEqual(CalibrationShell.Green, dots[2].color);
+            Frame(8.4f);
+            CheckPlan(blue: true, red: false, green: false);
+            Assert.IsTrue(dots.All(d => d.color == CalibrationShell.Blue));
+            Assert.IsFalse(marker.enabled);
+            Frame(CalibrationDiagram.Loop + .1f);
             Assert.AreEqual(origin, walker.anchoredPosition);
+            Assert.AreEqual(CalibrationShell.Green, dots[0].color);
+
+            // Run every real input during the same Unity frame, partway through
+            // the animated turn. Neither the measured pose nor a button press
+            // should jump to a different step, restart, or pause the example.
+            typeof(CalibrationDiagram).GetField("started", flags).SetValue(diagram, now - 5.95f);
+            Tick();
+            var duringTurn = walker.anchoredPosition;
+            Assert.Greater(duringTurn.x, origin.x);
+            void CheckDemo()
+            {
+                Assert.IsTrue(plan.gameObject.activeSelf);
+                Assert.AreEqual("行走示范", caption.text);
+                Assert.IsTrue(walker.gameObject.activeSelf);
+                Assert.AreEqual(duringTurn, walker.anchoredPosition);
+                CheckPlan(blue: true, red: true, green: false);
+            }
             Tick(a: true);
+            CheckDemo();
             Assert.IsFalse(pending.enabled);
             Expect(marked, CalibrationShell.Blue);
             Assert.That(mesh.bounds.size.x, Is.EqualTo(2f).Within(.001f));
@@ -665,29 +732,35 @@ namespace Freeman.Tests
             Move(0, 1.3f);
             Tick(a: true);
             Expect(pending, CalibrationShell.Red);
+            CheckDemo();
             Assert.That(message.text, Does.Contain("太近"));
             Assert.That(heading.text, Does.Contain("2 / 3"));
             Move(0, 4);
             Tick();
             Expect(pending, CalibrationShell.Green);
+            CheckDemo();
             Tick(a: true);
             Assert.IsFalse(pending.enabled);
             Expect(marked, CalibrationShell.Blue);
             Assert.That(mesh.bounds.size.z, Is.GreaterThan(4));
+            CheckDemo();
             Move(1, 4);
             Tick(a: true);
             Expect(pending, CalibrationShell.Red);
             Assert.That(message.text, Does.Contain("距离不足"));
             Move(2.2f, 2);
             Tick(a: true);
+            CheckDemo();
             Assert.That(message.text, Does.Contain("角度"));
             Expect(pending, CalibrationShell.Red);
             Expect(marked, CalibrationShell.Blue);
             Move(3, 4);
             Tick();
             Expect(pending, CalibrationShell.Green);
+            CheckDemo();
             Tick(a: true);
             Assert.That(heading.text, Does.Contain("确认场地"));
+            CheckDemo();
             Assert.IsFalse(pending.enabled);
             Expect(marked, CalibrationShell.Blue);
             Assert.That(mesh.bounds.size.x, Is.EqualTo(5).Within(.001f));
@@ -699,10 +772,22 @@ namespace Freeman.Tests
             Tick();
             CollectionAssert.AreEqual(complete, mesh.vertices);
             Assert.IsNull(field.Find("Song posters"));
-            Assert.False(walker.gameObject.activeSelf);
+            CheckDemo();
             Tick(b: true);
             Assert.That(heading.text, Does.Contain("3 / 3"));
             Assert.IsNull(field.Find("Song posters"));
+            CheckDemo();
+            Move(0, 0);
+            Tick(a: true);
+            Expect(pending, CalibrationShell.Red);
+            CheckDemo();
+            Move(-3.5f, .4f);
+            Tick(a: true);
+            Assert.That(heading.text, Does.Contain("确认场地"));
+            CheckDemo();
+            Frame(2.45f); // The example still advances to the blue end frame during room review.
+            CheckPlan(blue: true, red: false, green: false);
+            Tick(b: true);
             Tick(b: true);
             Assert.That(heading.text, Does.Contain("2 / 3"));
             Assert.That(mesh.bounds.size.z, Is.EqualTo(2f).Within(.001f));
@@ -712,7 +797,6 @@ namespace Freeman.Tests
             Tick(b: true);
             Assert.True(game.head.Find("Boundary guide").gameObject.activeSelf);
             Assert.IsFalse(pending.enabled);
-            yield return new ExitPlayMode();
         }
 
         [UnityTest]
@@ -818,6 +902,7 @@ namespace Freeman.Tests
                 Tick(confirm: true);
                 Assert.That(title.text, Does.Contain("2 / 3"));
                 Assert.That(body.text, Does.Contain("停在原地"));
+                Assert.IsFalse(panel.Find("Calibration diagram").gameObject.activeSelf);
                 room.SetApplicationPaused(true);
                 available = true;
                 Tick(confirm: true);
@@ -827,6 +912,7 @@ namespace Freeman.Tests
                 Assert.That(requested, Is.True);
                 Tick(confirm: true);
                 Assert.That(title.text, Does.Contain("3 / 3"));
+                Assert.IsTrue(panel.Find("Calibration diagram").gameObject.activeSelf);
                 Tick(confirm: true); // Same point cannot complete a valid area.
                 Assert.That(requested, Is.True);
                 Assert.That(body.text, Does.Contain("距离不足"));

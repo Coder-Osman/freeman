@@ -938,12 +938,10 @@ namespace Freeman
 
         void Measure(bool confirm, float floor, bool tracked)
         {
-            if (!panel.gameObject.activeSelf)
-            {
-                SetCalibrationLayout(true);
-                diagram.Show(true);
-            }
-            if (!tracked || !realityBackgroundAvailable || applicationPaused)
+            if (!panel.gameObject.activeSelf) SetCalibrationLayout(true);
+            bool ready = tracked && realityBackgroundAvailable && !applicationPaused;
+            diagram.Show(ready);
+            if (!ready)
             {
                 shell.Hide();
                 string waiting = applicationPaused ? "校准已暂停" : !tracked ? "正在等待地面和头显追踪" : "环境透视暂不可用，正在重试";
@@ -998,7 +996,7 @@ namespace Freeman
             bool valid = check == RhythmRoomArea.Check.Valid;
             shell.Render(corners, first, second, position, candidate, valid, rejected,
                 corners == 0 ? game.head.position.y - floor : eyeHeight);
-            diagram.Draw(corners, area.Area, Time.unscaledTime);
+            diagram.Draw(Time.unscaledTime);
             bool justMarked = !rejected && (corners == 1 && distance <= CalibrationShell.MarkTolerance ||
                 corners == 2 && Vector3.Distance(second, position) <= CalibrationShell.MarkTolerance);
             string heading, status, actions;
