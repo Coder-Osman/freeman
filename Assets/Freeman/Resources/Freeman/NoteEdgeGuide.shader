@@ -34,6 +34,7 @@ Shader "Freeman/Note Edge Guide"
                 float4 positionCS : SV_POSITION;
                 float2 local : TEXCOORD0;
                 half level : TEXCOORD1;
+                float sideDistance : TEXCOORD2;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -51,6 +52,7 @@ Shader "Freeman/Note Edge Guide"
                 bool left = input.position.x < 0;
                 float side = left ? -1 : 1;
                 output.level = left ? _Sides.x : _Sides.y;
+                output.sideDistance = 1;
                 float2 edges = float2(-1, 1);
                 if (_Sides.w > 0)
                     edges = float2(ProjectBearing(_LeftRay.xyz, -1), ProjectBearing(_RightRay.xyz, 1));
@@ -81,6 +83,10 @@ Shader "Freeman/Note Edge Guide"
                 output.local = float2(2 * t - 1, input.position.y) * 1.2;
                 float3 ray = axis + (outward * output.local.x + up * output.local.y) * _RadiusTan;
                 float2 xy = ray.xy * scale + ray.z * shift;
+                // At the smallest calibration the two bases can overlap. When both
+                // are visible, blend each half of the view only once.
+                if (min(_Sides.x, _Sides.y) > 0)
+                    output.sideDistance = side * (xy.x + ray.z * (edges.x + edges.y) * .5);
                 output.positionCS = float4(xy * (output.level > 0 ? 1 : 0), -.5 * ray.z, -ray.z);
                 return output;
             }
@@ -98,7 +104,7 @@ Shader "Freeman/Note Edge Guide"
                 float2 p = input.local;
                 float d = max(-p.x, .5 * p.x + .8660254 * abs(p.y)) - .5;
                 half coverage = saturate(.5 - d / max(fwidth(d), 1e-6));
-                return _TriangleInk * (coverage * input.level);
+                return _TriangleInk * (coverage * input.level * step(0, input.sideDistance));
             }
             ENDHLSL
         }

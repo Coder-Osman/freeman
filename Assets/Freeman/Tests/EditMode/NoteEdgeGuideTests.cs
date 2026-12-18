@@ -146,7 +146,7 @@ namespace Freeman.Tests
             var clip = Matrix4x4.Perspective(90, 1, .01f, 100) * view;
             string fields = NoteEdgeLog.Ranges(clip, 40);
             StringAssert.Contains("visibleDeg=[-40.00,40.00]", fields);
-            StringAssert.Contains("leftTriangleDeg=-35.06 rightTriangleDeg=35.06", fields);
+            StringAssert.Contains("leftTriangleDeg=-33.06 rightTriangleDeg=33.06", fields);
             var shifted = Matrix4x4.Frustum(-1.2f, .8f, -1, 1, 1, 100) * view;
             StringAssert.Contains("visibleDeg=[-40.00,38.66]", NoteEdgeLog.Ranges(shifted, 40));
             StringAssert.Contains("visibleDeg=[-50.19,38.66]", NoteEdgeLog.Ranges(shifted, 0));
@@ -171,10 +171,10 @@ namespace Freeman.Tests
                 var rows = File.ReadAllLines(file);
                 Assert.AreEqual(4, rows.Length);
                 StringAssert.Contains("disappearedDeg=50", rows[0]);
-                StringAssert.Contains("playerDeg=[-40.00,40.00] fovDeg=80.00 triangleInsetDeg=2.00 circumdiameterDeg=5.00 triangleAlpha=0.60 fadeStart=1.7 fadeComplete=1.5", rows[0]);
+                StringAssert.Contains("playerDeg=[-40.00,40.00] fovDeg=80.00 triangleInsetDeg=4.00 circumdiameterDeg=5.00 triangleAlpha=0.60 fadeStart=1.7 fadeComplete=1.5", rows[0]);
                 StringAssert.Contains("event=play", rows[2]);
                 StringAssert.Contains("eye=Mono", rows[3]);
-                StringAssert.Contains("leftTriangleDeg=-35.06 rightTriangleDeg=35.06", rows[3]);
+                StringAssert.Contains("leftTriangleDeg=-33.06 rightTriangleDeg=33.06", rows[3]);
                 foreach (var side in new[] { Side.None, Side.Left, Side.Left, Side.Both, Side.Right, Side.None })
                     log.Marker(side);
                 log.Flush();
@@ -205,7 +205,7 @@ namespace Freeman.Tests
             {
                 float sign = side == Side.Left ? -1 : 1;
                 float anchor = side == Side.Left ? left + span / 20 : right - span / 20;
-                float yaw = Mathf.Atan(2 * anchor / width - 1) - sign * 2 * Mathf.Deg2Rad;
+                float yaw = Mathf.Atan(2 * anchor / width - 1) - sign * 4 * Mathf.Deg2Rad;
                 var axis = new Vector3(Mathf.Sin(yaw), 0, Mathf.Cos(yaw));
                 var outward = sign * new Vector3(axis.z, 0, -axis.x);
                 Vector2 Vertex(float degrees)
@@ -298,8 +298,8 @@ namespace Freeman.Tests
                 Read();
                 float extent = size * .5f * Mathf.Tan(30 * Mathf.Deg2Rad);
                 CheckTrianglesOnly(pixels, Side.Both, size * .5f - extent, size * .5f + extent);
-                Assert.AreEqual(.6f, pixels.GetPixel(134, 256).a, .01f);
-                Assert.AreEqual(.6f, pixels.GetPixel(377, 256).a, .01f);
+                Assert.AreEqual(.6f, pixels.GetPixel(145, 256).a, .01f);
+                Assert.AreEqual(.6f, pixels.GetPixel(366, 256).a, .01f);
                 Assert.Less(pixels.GetPixel(256, 256).g, .01f);
 
                 // A transparent note near the edge must keep its original color and alpha.
@@ -315,6 +315,15 @@ namespace Freeman.Tests
                 Assert.Less(original.r, .95f);
                 Assert.AreEqual(original, withGuide);
                 Assert.Less(pixels.GetPixel(120, 100).a, .01f);
+
+                // With a 15° disappearance angle the saved half-view is only 5°.
+                // Overlapping bases must not darken the center to 84% opacity.
+                guide.Dispose();
+                guide = new NoteEdgeGuide(camera, 5);
+                guide.Draw(both);
+                Read();
+                Assert.AreEqual(.6f, pixels.GetPixel(255, 256).a, .01f);
+                Assert.AreEqual(.6f, pixels.GetPixel(256, 256).a, .01f);
             }
             finally
             {

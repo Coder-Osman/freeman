@@ -10,7 +10,7 @@ namespace Freeman
     {
         internal const string AnglePreference = "Freeman.Room.ViewHalfAngleDegrees";
         internal const float AnchorFraction = 1f / 20, TriangleOpacity = .6f;
-        internal const float CircumdiameterDegrees = 5, TriangleInsetDegrees = 2;
+        internal const float CircumdiameterDegrees = 5, TriangleInsetDegrees = 4;
         internal const double FadeStart = 1.7, FadeComplete = 1.5;
         internal const int StepDegrees = 5, SafetyMargin = 10, MaxDegrees = 90;
         internal static int SavedHalfAngle
