@@ -11,7 +11,11 @@ namespace Freeman
         const float ApproachSeconds = 2.45f;
         public const float Contact = ApproachSeconds / TravelSpeed;
         const float SpinHz = 3.47f, PrecessionHz = .79f, Tilt = 32 * Deg2Rad;
-        const float EntryHeight = .655f;
+        const float EntryHeight = .655f, ApexHeight = .48f;
+        const float FallDuration = .375f; // 0.25 s at the current travel speed.
+        const float ApexTime = ApproachSeconds - FallDuration;
+        // At half height the rising branch is 1/sqrt(2) of a fall before the apex.
+        static readonly float LiftTime = ApexTime - FallDuration*Sqrt(.5f);
         const float Sweep = 3.65f, Width = .54f, Depth = .33f, Turns = 1.12f;
         const float Drag = .38f, Braking = 1.38f, FrameTurns = 1.68f, Lean = 5.6f;
         const float Tau = 2*PI, NearScale = 2.55f, Diameter = 182, Distance = 922;
@@ -50,6 +54,15 @@ namespace Freeman
             return radius*new Vector2(Width*(1-Cos(w*s)),-Depth*Sin(w*s));
         }
 
+        static float Height(float t)
+        {
+            if (t>=ApproachSeconds) return 0;
+            if (t<LiftTime) return Lerp(EntryHeight,ApexHeight*.5f,t/LiftTime);
+            // Reverse direction at the join, then follow a single arc through the apex.
+            float phase=(t-ApexTime)/FallDuration;
+            return ApexHeight*(1-phase*phase);
+        }
+
         internal static Vector3 Tip(float t)
         {
             float dt=t-ApproachSeconds, elapsed=dt-Sweep;
@@ -57,11 +70,8 @@ namespace Freeman
             float phase=.28f+1.17f*elapsed+.26f*Sin(.81f*elapsed);
             float x=drift*.066f*(.8f*Sin(phase)+.2f*Sin(.53f*elapsed));
             float z=-drift*.14f*(.75f*Cos(phase)+.25f*Cos(.72f*elapsed));
-            // Cubic drop leaves 7/8 of the height at halfway. Depth follows its own route.
-            float u=Clamp01(t/ApproachSeconds);
-            float y=EntryHeight*(1-u*u*u);
             var route=Route(t);
-            return Rest+new Vector3(-Rest.x*route.x+Diameter*x, Diameter*y,
+            return Rest+new Vector3(-Rest.x*route.x+Diameter*x, Diameter*Height(t),
                 -Distance*(1-1/NearScale)*route.y-Diameter*z);
         }
 

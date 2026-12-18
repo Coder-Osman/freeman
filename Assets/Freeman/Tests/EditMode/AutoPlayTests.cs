@@ -395,6 +395,24 @@ namespace Freeman.Tests
             yield return new ExitPlayMode();
         }
 
+        [Test]
+        public void GyroscopeReversesAtHalfHeightAndFollowsOneParabolaToContact()
+        {
+            static float Height(float seconds) =>
+                GyroMotion.Tip(seconds*GyroMotion.TravelSpeed).y-GyroMotion.Rest.y;
+            const float fall=.25f, apex=GyroMotion.Contact-fall;
+            float lift=apex-fall*Mathf.Sqrt(.5f);
+            float peak=Height(apex);
+            Assert.Greater(peak,0);
+            Assert.Less(peak,Height(0));
+            Assert.AreEqual(.5f*peak,Height(lift),.001f);
+            Assert.AreEqual(.5f*(Height(0)+Height(lift)),Height(.5f*lift),.001f);
+            Assert.AreEqual(.75f*peak,Height(apex-.5f*fall),.001f);
+            Assert.AreEqual(.75f*peak,Height(apex+.5f*fall),.001f);
+            Assert.AreEqual(0,Height(GyroMotion.Contact),.001f);
+            Assert.AreEqual(0,Height(GyroMotion.Contact+.1f),.001f);
+        }
+
         [UnityTest]
         public IEnumerator FollowFromThePosterThenReturnToTheSameLobby()
         {
@@ -550,16 +568,26 @@ namespace Freeman.Tests
             var scoreHome=score.position;
             var cameraPosition=head.position;
             var cameraRotation=head.rotation;
-            float prevY=entryY, prevDrop=0;
+            float prevY=entryY, prevStep=0;
             for (int i=1;i<=98;i++)
             {
-                float u=i/98f;
-                stage.AnimateResults(end+GyroMotion.Contact*u);
-                float height=gyro.localPosition.y, drop=prevY-height;
-                Assert.AreEqual(Mathf.Lerp(entryY,GyroMotion.Rest.y,u*u*u),height,.001f);
-                Assert.Greater(drop,prevDrop);
+                stage.AnimateResults(end+GyroMotion.Contact*(i/98f));
+                float height=gyro.localPosition.y, step=height-prevY;
+                if (i<=72)
+                {
+                    Assert.Less(step,0);
+                    if (i>1) Assert.AreEqual(prevStep,step,.001f);
+                }
+                else
+                {
+                    if (i<=83) Assert.Greater(step,0);
+                    else Assert.Less(step,0);
+                    // Frame 73 straddles the upward impulse. The following arc has constant gravity.
+                    if (i>=75) Assert.Less(step,prevStep);
+                }
+                Assert.GreaterOrEqual(height,GyroMotion.Rest.y-.001f);
                 prevY=height;
-                prevDrop=drop;
+                prevStep=step;
                 Assert.AreEqual(centre,results.localPosition);
                 if (i<98) Assert.IsFalse(impact.gameObject.activeSelf);
             }
