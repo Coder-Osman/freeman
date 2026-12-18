@@ -39,17 +39,18 @@ namespace Freeman.Tests
         }
 
         [TestCase("S", 0, .48f)]
-        [TestCase("SS", 0, .56f)]
-        [TestCase("SS", 1, .56f)]
-        [TestCase("SSS", 0, .55f)]
-        [TestCase("SSS", 1, .655f)]
-        [TestCase("SSS", 2, .76f)]
+        [TestCase("SS", 0, .64f)]
+        [TestCase("SS", 1, .92f)]
+        [TestCase("SSS", 0, .64f)]
+        [TestCase("SSS", 1, .92f)]
+        [TestCase("SSS", 2, 1.20f)]
         [TestCase("牛", 0, .70f)]
         public void LandingLocksTheGlyphWhileLightFades(string grade, int i, float contact)
         {
-            var pull = RankImpact.At(grade, i, contact - .18f);
+            float duration = grade.Length > 1 ? .24f : .155f;
+            var pull = RankImpact.At(grade, i, contact - duration - .025f);
             Assert.Greater(pull.Approach, RankImpact.At(grade, i, contact - .36f).Approach);
-            Assert.Greater(RankImpact.At(grade, i, contact - .05f).Approach, .65f);
+            Assert.AreEqual(.875f, RankImpact.At(grade, i, contact - duration * .5f).Approach, .00001f);
             var falling = RankImpact.At(grade, i, contact - .1f);
             Assert.Greater(falling.Approach, .65f);
             Assert.Zero(falling.Flash);
@@ -68,6 +69,22 @@ namespace Freeman.Tests
             Assert.Zero(end.Approach);
             Assert.Zero(end.Shadow);
             Assert.IsFalse(end.Active);
+        }
+
+        [TestCase("SS")]
+        [TestCase("SSS")]
+        public void EachDescentStartsAfterThePreviousImpact(string grade)
+        {
+            for (int i = 1; i < grade.Length; i++)
+            {
+                float start = .40f + .28f * i;
+                Assert.Zero(RankPose.At(grade, i, .28f * i).Opacity);
+                Assert.Zero(RankImpact.At(grade, i - 1, start).Approach);
+                Assert.AreEqual(1f, RankImpact.At(grade, i, start).Approach, .00001f);
+                Assert.Greater(RankImpact.At(grade, i - 1, start).Flash, 0);
+                Assert.Zero(RankImpact.At(grade, i, start).Flash);
+                Assert.Less(RankPose.At(grade, 0, start + .24f).Casting, 1);
+            }
         }
 
         [UnityTest]
@@ -116,12 +133,12 @@ namespace Freeman.Tests
             var rest = first.localPosition;
             foreach (float dt in new[] { 0f, .016f, .032f, .071f, .11f, .153f, .251f, .35f })
             {
-                word.Show("SSS", .55f + dt);
+                word.Show("SSS", .64f + dt);
                 Assert.AreEqual(rest, first.localPosition);
                 Assert.AreEqual(Quaternion.identity, first.localRotation);
                 Assert.AreEqual(Vector3.one, first.localScale);
             }
-            word.Show("SSS", .59f);
+            word.Show("SSS", .68f);
             var plane = parent.transform.Find("Grade/Impact 0").GetComponent<MeshRenderer>();
             Assert.IsTrue(plane.enabled);
             Assert.Less(plane.sortingOrder, letters[0].sortingOrder);

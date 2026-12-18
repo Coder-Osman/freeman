@@ -63,12 +63,12 @@ namespace Freeman
         public readonly Vector3 Rotation;
         public readonly float Scale, Opacity, Casting;
 
-        RankPose(float pitch, float yaw, float roll, float scale, float t)
+        RankPose(float pitch, float yaw, float roll, float scale, float t, float? opacity = null)
         {
             Rotation = new Vector3(pitch, yaw, roll);
             Scale = scale;
             Casting = t;
-            Opacity = Smooth(t, 0, .145f);
+            Opacity = opacity ?? Smooth(t, 0, .145f);
         }
 
         static float Smooth(float t, float start, float end) =>
@@ -83,13 +83,19 @@ namespace Freeman
                     float tip = 1 - Smooth(ice, 0, .71f);
                     return new RankPose(-12 * tip, 28 * tip, 0, 1, ice);
                 case "SS":
-                    float mirror = Mathf.Clamp01(time / 1.06f);
-                    float turn = 1 - Smooth(mirror, 0, .64f);
-                    return new RankPose(0, (i == 0 ? 29 : -70) * turn, 0, 1 - .12f * turn, mirror);
                 case "SSS":
-                    float prism = Mathf.Clamp01(time / 1.36f);
-                    float fold = 1 - Smooth(prism, .095f * i, .54f + .095f * i);
-                    return new RankPose(0, 30 * fold, (1 - i) * 10 * fold, 1 - .21f * fold, prism);
+                    // The finish travels across the word, while each letter
+                    // has its own reveal and turn leading up to its landing.
+                    float cast = Mathf.Clamp01(time / RankImpact.SequenceDuration(grade.Length));
+                    float local = time - RankImpact.Delay(i);
+                    float alpha = Smooth(local, 0, .16f);
+                    if (grade == "SS")
+                    {
+                        float turn = 1 - Smooth(local, 0, .68f);
+                        return new RankPose(0, (i == 0 ? 29 : -70) * turn, 0, 1 - .12f * turn, cast, alpha);
+                    }
+                    float fold = 1 - Smooth(local, 0, .735f);
+                    return new RankPose(0, 30 * fold, (1 - i) * 10 * fold, 1 - .21f * fold, cast, alpha);
                 case "牛":
                     float gold = Mathf.Clamp01(time / 1.62f);
                     float press = 1 - Smooth(gold, 0, .42f);
