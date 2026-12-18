@@ -1,38 +1,16 @@
 using UnityEngine;
-using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
 namespace Freeman
 {
     internal sealed partial class RhythmRoom
     {
-        sealed class TutorialPoster : RoomCard
-        {
-            public RectTransform Rect => root;
-            readonly Image border;
-
-            public TutorialPoster(RectTransform canvas, Font font) : base(canvas, font)
-            {
-                root.localScale = Vector3.one * .001f;
-                border = Tile("Edge", 0, 0, 680, 430, Mint);
-                Tile("Panel", 0, 0, 666, 416, Dark);
-                Disc("Tap", -174, 100, 48, new Color(.45f, .76f, 1));
-                Disc("Flick", 0, 100, 48, new Color(1, .48f, .62f));
-                Disc("Hold", 174, 100, 48, Mint);
-                Label("Title", "新手教程", -300, 1, 600, 54, Ink, true).fontStyle = FontStyle.Bold;
-                Label("Song", RhythmTutorial.Song, -300, -73, 600, 30, Muted, true);
-                Label("Action", "指向海报，扣扳机进入", -300, -147, 600, 26, Mint, true);
-            }
-
-            public void Hover(bool value) => border.color = value ? Color.white : Mint;
-        }
-
-        TutorialPoster tutorialPoster;
-        RhythmTutorial tutorial;
+        enum TutorialState { None, Invitation, Lesson }
+        readonly RhythmTutorial tutorial = new RhythmTutorial();
+        TutorialState tutorialState;
         RhythmPositionBeacon tutorialBeacon;
         RectTransform tutorialFacing;
-        bool tutorialInvitation;
-        bool TutorialActive => tutorialInvitation || tutorial != null;
+        bool TutorialActive => tutorialState != TutorialState.None;
 
         void HideTutorialLobby()
         {
@@ -45,13 +23,12 @@ namespace Freeman
         }
 
         void ShowTutorialInvitation() => Show(true, "练一下再开歌？",
-            RhythmTutorial.Song + "\n跟着音乐学点击、滑击、长按和走位，全程约 3 分钟。\n以后也可以在大厅点击《新手教程》海报。",
+            RhythmTutorial.Song + "\n跟着音乐学点击、滑击、长按和走位，全程约 3 分钟。\n以后可在「正式谱」中选择「新手教程」。",
             "A  开始教程        B  选择章节");
 
         void EnterTutorial()
         {
-            tutorial = new RhythmTutorial();
-            tutorialInvitation = false;
+            tutorialState = TutorialState.Lesson;
             HideTutorialLobby();
             if (tutorial.Place(area, Metres(stepValue == 0 ? DefaultStep : stepValue), Metres(reachStep), game.countdownSeconds))
                 CreateTutorialMarkers();
@@ -78,7 +55,7 @@ namespace Freeman
             if (applicationPaused) return false;
             ApplyBackground();
             if (back) { LeaveTutorial(); return false; }
-            if (tutorialInvitation)
+            if (tutorialState == TutorialState.Invitation)
             {
                 if (confirm && tracked)
                 {
@@ -131,7 +108,7 @@ namespace Freeman
 
         void LeaveTutorial()
         {
-            if (tutorialInvitation) RememberTutorialInvitation();
+            if (tutorialState == TutorialState.Invitation) RememberTutorialInvitation();
             if (game.TutorialPlaying) game.LeaveRoomChart();
             ClearTutorial();
             panel.gameObject.SetActive(false);
@@ -140,8 +117,7 @@ namespace Freeman
 
         void ClearTutorial()
         {
-            tutorialInvitation = false;
-            tutorial = null;
+            tutorialState = TutorialState.None;
             tutorialBeacon?.SetVisible(false);
             tutorialBeacon?.Dispose();
             tutorialBeacon = null;

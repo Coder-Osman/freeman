@@ -102,7 +102,8 @@ namespace Freeman.Tests
             var destination = door.Find("Home/Destination").GetComponent<Text>();
             void Tick(bool a = false, bool b = false) => room.Update(a, b, false, default);
             Assert.IsFalse(posters.gameObject.activeSelf);
-            Assert.AreEqual("3 首", official.Find("Count").GetComponent<Text>().text);
+            Assert.IsNull(hall.Find("Tutorial poster"));
+            Assert.AreEqual("4 首", official.Find("Count").GetComponent<Text>().text);
             Assert.AreEqual("2 首", test.Find("Count").GetComponent<Text>().text);
             Assert.AreEqual("返回主菜单", destination.text);
             Assert.False(room.ModeShortcut());
@@ -148,7 +149,7 @@ namespace Freeman.Tests
             Assert.IsFalse(test.gameObject.activeInHierarchy);
             Assert.IsFalse(hall.Find("测试谱 position beacon").gameObject.activeInHierarchy);
             var members = posters.Cast<Transform>().Where(p => p.gameObject.activeInHierarchy).ToArray();
-            CollectionAssert.AreEquivalent(new[] { "GEKKOU poster", "UMIYURI KAITEITAN poster", "MEINICHI poster" },
+            CollectionAssert.AreEquivalent(new[] { "GEKKOU poster", "UMIYURI KAITEITAN poster", "MEINICHI poster", "TUTORIAL poster" },
                 members.Select(p => p.name));
             foreach (var member in members)
                 Assert.Less(Vector3.Distance(member.position, foot), .001f);
@@ -175,6 +176,7 @@ namespace Freeman.Tests
             CollectionAssert.AreEquivalent(new[] { "WARNING WARNING WARNING poster", "MOUSOU poster" },
                 posters.Cast<Transform>().Where(p => p.gameObject.activeInHierarchy).Select(p => p.name));
             Assert.IsFalse(root.Find("MEINICHI position beacon").gameObject.activeSelf);
+            Assert.IsFalse(root.Find("TUTORIAL position beacon").gameObject.activeSelf);
             head.position = root.Find("MOUSOU position beacon").position + Vector3.up * 1.638f;
             head.LookAt(posters.Find("MOUSOU poster"));
             Tick();
@@ -224,7 +226,7 @@ namespace Freeman.Tests
                 Assert.False(hall.Find("Score history").gameObject.activeInHierarchy);
                 Assert.False(hall.Find("Performance settings").gameObject.activeInHierarchy);
                 var songs = chapter == "正式谱"
-                    ? new[] { "GEKKOU", "UMIYURI KAITEITAN", "MEINICHI" }
+                    ? new[] { "GEKKOU", "UMIYURI KAITEITAN", "MEINICHI", "TUTORIAL" }
                     : new[] { "WARNING WARNING WARNING", "MOUSOU" };
                 Assert.AreEqual(songs.Length, list.GetComponentsInChildren<RawImage>().Length);
                 for (int i = 0; i < songs.Length; i++)
@@ -236,7 +238,7 @@ namespace Freeman.Tests
                         list.Find("Cover " + i).GetComponent<RawImage>().texture);
                 }
                 CollectionAssert.AreEquivalent(chapter == "正式谱"
-                    ? new[] { "FREEDOM 13+", "CONSTRAINT 6", "FREEDOM 13", "DEBUG" }
+                    ? new[] { "FREEDOM 13+", "CONSTRAINT 6", "FREEDOM 13", "DEBUG", "入门 4" }
                     : new[] { "VER4", "FREEDOM" },
                     list.GetComponentsInChildren<Text>().Where(t => t.name.StartsWith("Level ")).Select(t => t.text));
                 head.position = at + card.right * .45f;

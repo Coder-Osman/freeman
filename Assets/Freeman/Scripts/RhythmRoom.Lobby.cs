@@ -171,7 +171,6 @@ namespace Freeman
             RhythmNoteVisuals.SetOpacity(pointer, Accent, .94f, new MaterialPropertyBlock());
             RhythmNoteVisuals.SetOpacity(targetDot.GetComponent<Renderer>(), Color.white, 1, new MaterialPropertyBlock());
             BuildBoards();
-            tutorialPoster = new TutorialPoster(Canvas("Tutorial poster", lobby.transform, 680, 430), title.font);
         }
 
         void PlaceExit()
@@ -221,11 +220,6 @@ namespace Freeman
             }
             exit.Rect.SetPositionAndRotation(area.ToWorld(wall, 1.06f), area.Rotation * facing);
             exit.Reset(game.head.position);
-            var towardExit = RhythmRoomArea.Horizontal(facing * Vector3.forward);
-            float halfDepth = Vector2.Dot(area.Area.size * .5f, new Vector2(Mathf.Abs(towardExit.x), Mathf.Abs(towardExit.y)));
-            var tutorialWall = area.Area.center - towardExit * (halfDepth - .08f);
-            tutorialPoster.Rect.SetPositionAndRotation(area.ToWorld(tutorialWall, Mathf.Max(.85f, eyeHeight - .13f)),
-                area.Rotation * facing * Quaternion.Euler(0, 180, 0));
         }
 
         static bool Project(RectTransform rect, Ray ray, out Vector2 local, out float d)
@@ -236,30 +230,6 @@ namespace Freeman
                 !new Plane(rect.forward, rect.position).Raycast(ray, out d)) return false;
             local = rect.InverseTransformPoint(ray.GetPoint(d));
             return rect.rect.Contains(local);
-        }
-
-        bool CheckWallCard(RectTransform card, MenuRay left, MenuRay right, out bool hit)
-        {
-            var first = right.Pressed ? right : left;
-            var second = right.Pressed ? left : right;
-            hit = Point(first, out var pressed) || Point(second, out pressed);
-            return hit && pressed;
-
-            bool Point(MenuRay hand, out bool clicked)
-            {
-                clicked = hand.Pressed;
-                if (!Project(card, hand.Ray, out _, out float d)) return false;
-                // Foreground controls take priority over wall cards.
-                if (Project(settingsBoard.Rect, hand.Ray, out _, out var front) && front < d ||
-                    Project(rankBoard.Rect, hand.Ray, out _, out front) && front < d) return false;
-                foreach (var song in songs)
-                    if (Project(song.Poster, hand.Ray, out _, out front) && front < d) return false;
-                foreach (var chapter in chapters)
-                    if (Project(chapter.Rect, hand.Ray, out _, out front) && front < d ||
-                        Project(chapter.TrackList.Rect, hand.Ray, out _, out front) && front < d) return false;
-                ShowRay(hand.Ray, d);
-                return true;
-            }
         }
 
         void ShowRay(Ray ray, float distance)
@@ -287,8 +257,6 @@ namespace Freeman
             launching = false;
             lobbyWalls.Dispose();
             exit.Dispose();
-            tutorialPoster.Dispose();
-            tutorialPoster = null;
             settingsBoard.Dispose();
             rankBoard.Dispose();
             Object.Destroy(lobby);

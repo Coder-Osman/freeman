@@ -88,7 +88,7 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
-        public IEnumerator InvitationPosterPauseAndFullMissPlaythrough()
+        public IEnumerator InvitationOfficialChapterPosterPauseAndFullMissPlaythrough()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             yield return new EnterPlayMode();
@@ -128,15 +128,36 @@ namespace Freeman.Tests
                 Calibrate();
                 Assert.True(room.InLobby);
                 Tick();
-                var poster = root.Find("Selection hall/Tutorial poster");
-                var ray = new MenuRay(new Ray(poster.position - poster.forward * .25f, poster.forward), true);
-                room.UpdateWithRays(false, false, false, default, ray, default);
+                Assert.IsNull(root.Find("Selection hall/Tutorial poster"));
+                var poster = root.Find("Song posters/TUTORIAL poster");
+                Assert.False(poster.gameObject.activeInHierarchy);
+                ChapterTests.Enter(game, room);
+                Assert.True(poster.gameObject.activeInHierarchy);
+                var beacon = root.Find("TUTORIAL position beacon");
+                head.position = beacon.position + Vector3.up * 1.638f;
+                head.LookAt(poster);
+                Tick();
+                Assert.True(poster.Find("Focus frame").gameObject.activeInHierarchy);
+                Assert.AreEqual("新手教程", poster.Find("Song").GetComponent<Text>().text);
+                Assert.AreEqual("A  进入教程", poster.Find("Poster actions").GetComponent<Text>().text);
+                Assert.IsNull(poster.Find("Auto Play"));
+                Assert.False(root.Find("Selection hall/Score history").gameObject.activeInHierarchy);
+                Assert.False(root.Find("Selection hall/Performance settings").gameObject.activeInHierarchy);
+                Assert.AreEqual("Tutorial", root.GetComponent<AudioSource>().clip.name);
+                Tick(true);
                 Assert.False(room.InLobby);
-                Assert.False(Tick(true), "Outside the start circle");
+                Assert.False(poster.gameObject.activeInHierarchy);
+                Assert.IsNull(root.GetComponent<AudioSource>().clip);
+                Assert.AreEqual("新手教程", head.Find("Room instructions/Heading").GetComponent<Text>().text);
                 var tutorial = (RhythmTutorial)room.GetType().GetField("tutorial", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(room);
                 Assert.That(RhythmRoomArea.Extend(Vector3.zero, Vector3.forward * 2, new Vector3(2, 0, 2), out var area), Is.EqualTo(RhythmRoomArea.Check.Valid));
                 var start = area.ToWorld(tutorial.Anchor, 1.65f);
                 head.rotation = area.Rotation * tutorial.Facing;
+                var inward = tutorial.Anchor.x > area.Area.center.x ? Vector2.left : Vector2.right;
+                head.position = area.ToWorld(tutorial.Anchor + inward * (RhythmRoomArea.StartRadius + .1f), 1.65f);
+                Assert.True(area.ContainsLocal(area.ToRoom(head.position)));
+                Assert.False(Tick(true), "Outside the start circle");
+                Assert.False(game.TutorialPlaying);
                 head.position = start;
                 Assert.True(Tick(true));
                 Assert.True(game.TutorialPlaying);
@@ -280,6 +301,12 @@ namespace Freeman.Tests
                 Assert.True(room.InLobby);
                 Assert.False(game.TutorialPlaying);
                 Assert.IsNull(game.Map);
+                Tick();
+                Assert.True(poster.gameObject.activeInHierarchy);
+                Assert.False(root.Find("Selection hall/正式谱 poster").gameObject.activeInHierarchy);
+                ChapterTests.WalkOut(game, room);
+                Assert.True(root.Find("Selection hall/正式谱 poster").gameObject.activeInHierarchy);
+                Assert.False(poster.gameObject.activeInHierarchy);
             }
             finally { settings.RestoreRoomSettings(); }
             yield return new ExitPlayMode();

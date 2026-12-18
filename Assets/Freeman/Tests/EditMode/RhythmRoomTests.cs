@@ -342,13 +342,13 @@ namespace Freeman.Tests
 
             var root = game.transform.Find("Freeman Room (Runtime)");
             var hall = root.Find("Song posters");
-            Assert.That(hall.childCount, Is.EqualTo(5));
+            Assert.That(hall.childCount, Is.EqualTo(6));
             foreach (var chapter in new[] { "正式谱", "测试谱" })
             {
                 ChapterTests.Enter(game, room, chapter);
                 var centers = new System.Collections.Generic.List<Vector3>();
                 var posters = hall.Cast<Transform>().Where(p => p.gameObject.activeInHierarchy).ToArray();
-                Assert.AreEqual(chapter == "正式谱" ? 3 : 2, posters.Length);
+                Assert.AreEqual(chapter == "正式谱" ? 4 : 2, posters.Length);
                 foreach (Transform poster in posters)
                 {
                     var key = poster.name.Substring(0, poster.name.Length - " poster".Length);

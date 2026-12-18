@@ -166,7 +166,7 @@ namespace Freeman
 
         void PlaceBoards(double now)
         {
-            var selected = centeredSong;
+            var selected = settingsSong;
             if (selected == null) return;
             var t = Mathf.Clamp01((float)(now - openedAt) / SlideTime);
             float level = selected.Poster.position.y;
@@ -193,6 +193,7 @@ namespace Freeman
                 if (Project(rankBoard.Rect, look, out _, out d) && d < nearest) next = BoardFocus.History;
             }
             var menu = centeredSong.AutoMenu;
+            if (menu == null) return next;
             var point = Vector2.positiveInfinity;
             if ((next == BoardFocus.Poster || next == BoardFocus.None) &&
                 Project(menu.Rect, look, out var local, out _)) point = local;
@@ -259,10 +260,11 @@ namespace Freeman
                 if (UpdateLaunch(now)) return false;
                 UpdateLobbyBeacons(Time.unscaledDeltaTime);
             }
-            if (settingsSong != centeredSong)
+            var configurable = centeredSong?.IsTutorial == true ? null : centeredSong;
+            if (settingsSong != configurable)
             {
                 notice = null;
-                DisplaySettings(centeredSong);
+                DisplaySettings(configurable);
                 openedAt = now;
                 row = 0;
             }
@@ -288,14 +290,7 @@ namespace Freeman
                 centeredSong.AutoMenu.Read(direction, confirm, now);
                 notice = null;
             }
-            bool openTutorial = CheckWallCard(tutorialPoster.Rect, left, right, out bool overTutorial);
-            tutorialPoster.Hover(overTutorial);
-            if (openTutorial && focus != BoardFocus.AutoPlay)
-            {
-                EnterTutorial();
-                return false;
-            }
-            if (focused != null && direction.y != 0)
+            if (focused != null && !focused.IsTutorial && direction.y != 0)
             {
                 int before = focused.Selected;
                 SelectDifficulty(focused, -direction.y);
@@ -323,6 +318,12 @@ namespace Freeman
                 ? previewAudio.timeSamples / (double)previewAudio.clip.frequency : (double?)null);
             if (focused != null)
             {
+                if (focused.IsTutorial)
+                {
+                    focused.Actions.text = "A  进入教程";
+                    if (confirm) EnterTutorial();
+                    return false;
+                }
                 if (confirm)
                 {
                     if (focused.Fits || focused.AutoMenu.Mode.Enabled) return Start(focused);

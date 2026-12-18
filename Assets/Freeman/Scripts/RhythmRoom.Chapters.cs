@@ -21,6 +21,7 @@ namespace Freeman
                     var song = songs[i];
                     float y = 276 - (i + .5f) * pitch;
                     float size = Mathf.Min(pitch - 50, 220);
+                    float line = Mathf.Min(51, pitch * .28f);
                     Tile("Row " + i, 0, y, 738, pitch - 16, Surface);
                     var image = new GameObject("Cover " + i, typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
                     image.rectTransform.SetParent(root, false);
@@ -31,7 +32,7 @@ namespace Freeman
                     image.rectTransform.sizeDelta = new Vector2(song.Cover.width, song.Cover.height) * scale;
 
                     float x = -320 + size, width = 344 - x;
-                    var name = Label("Song " + i, song.Title, x, y + 52, width, 32, Ink);
+                    var name = Label("Song " + i, song.Title, x, y + line, width, 32, Ink);
                     name.fontStyle = FontStyle.Bold;
                     Fit(name, 20);
                     Fit(Label("Artist " + i, song.Artist, x, y + 2, width - 130, 24, Muted), 18);
@@ -46,8 +47,8 @@ namespace Freeman
                         string text = difficulty.Name == level ? level : $"{difficulty.Name} {level}";
                         float left = x + difficulty.ChartIndex * (badge + 10);
                         Color color = difficulty.Rank < 0 ? new Color(.18f, .23f, .31f) : DifficultyRankColor(difficulty.Rank);
-                        Tile("Difficulty", left + badge / 2, y - 50, badge, 40, color);
-                        Fit(Label("Level " + i, text, left + 5, y - 50, badge - 10, 22,
+                        Tile("Difficulty", left + badge / 2, y - line, badge, 40, color);
+                        Fit(Label("Level " + i, text, left + 5, y - line, badge - 10, 22,
                             difficulty.Rank == 4 ? Dark : Ink, true), 16);
                     }
                 }
@@ -101,14 +102,15 @@ namespace Freeman
                 Label("Count", Songs.Length + " 首", 119, 277, 134, 28, Dark, true).fontStyle = FontStyle.Bold;
 
                 // Fan the actual sleeves out like a stack of records.
+                float sleeve = Songs.Length > 3 ? 238 : 284;
                 for (int i = 0; i < Songs.Length; i++)
                 {
                     float slot = i - (Songs.Length - 1) * .5f;
-                    var frame = Tile("Sleeve", slot * 108, 47 - Mathf.Abs(slot) * 14, 284, 284, Ink);
+                    var frame = Tile("Sleeve", slot * sleeve * .38f, 47 - Mathf.Abs(slot) * 14, sleeve, sleeve, Ink);
                     frame.rectTransform.localRotation = Quaternion.Euler(0, 0, slot * -10);
                     var art = new GameObject(Songs[i].Key, typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
                     art.rectTransform.SetParent(frame.transform, false);
-                    art.rectTransform.sizeDelta = Vector2.one * 274;
+                    art.rectTransform.sizeDelta = Vector2.one * (sleeve - 10);
                     art.texture = Songs[i].Cover;
                     art.raycastTarget = false;
                     var ratio = (float)art.texture.width / art.texture.height;

@@ -77,7 +77,8 @@ namespace Freeman
         {
             public readonly string Key, Id, Artist;
             public readonly Chapter Chapter;
-            public string Title => Current.Map.Title;
+            public readonly bool IsTutorial;
+            public string Title => IsTutorial ? "新手教程" : Current.Map.Title;
             public readonly AudioClip Music;
             public readonly Texture2D Cover;
             public readonly Chart[] Charts;
@@ -126,6 +127,22 @@ namespace Freeman
             public double ApproachSeconds(Chart chart) => ApproachMs(chart) / 1000d;
             public readonly Quaternion Facing;
             public readonly bool TurnStage;
+
+            public Song(RhythmTutorial lesson)
+            {
+                Chapter = Chapter.Official;
+                IsTutorial = true;
+                Id = "Tutorial";
+                ApproachKey = ApproachPreferencePrefix + Id;
+                Key = "TUTORIAL";
+                Artist = RhythmTutorial.Song;
+                Cover = Load<Texture2D>("FreemanSongs/Tutorial/Cover");
+                Music = lesson.Music;
+                Charts = new[] { new Chart("tutorial", "4", lesson.Map) };
+                PosterDifficulties = new[] { new PosterDifficulty("入门", "4", 0, 0) };
+                // This is an entrance only. Place() fits the actual route and facing on confirmation.
+                Facing = Quaternion.identity;
+            }
 
             public Song(Chapter chapter, string id, string key, params (string file, string level)[] charts)
             {
@@ -272,6 +289,7 @@ namespace Freeman
                 new Song(Chapter.Official, "Gekkou", "GEKKOU", ("freedom", "13+")),
                 new Song(Chapter.Official, "UmiyuriKaiteitan", "UMIYURI KAITEITAN", ("constraint", "6"), ("freedom", "13")),
                 new Song(Chapter.Official, "Meinichi", "MEINICHI", ("debug", "DEBUG")),
+                new Song(tutorial),
                 new Song(Chapter.Test, "WarningWarningWarning", "WARNING WARNING WARNING", ("ver4", "VER4")),
                 new Song(Chapter.Test, "Mousou", "MOUSOU", ("freedom", "FREEDOM"))
             };
@@ -973,7 +991,7 @@ namespace Freeman
                 EnterLobby();
                 if (PlayerPrefs.GetInt(RhythmTutorial.InvitationPreference) == 0)
                 {
-                    tutorialInvitation = true;
+                    tutorialState = TutorialState.Invitation;
                     HideTutorialLobby();
                     ShowTutorialInvitation();
                 }
@@ -1084,12 +1102,20 @@ namespace Freeman
             foreach (var song in songs)
             {
                 var offset = RhythmRoomArea.Horizontal(song.Facing * Vector3.forward) * RhythmRoomArea.PosterDistance;
-                for (int index = 0; index < song.Charts.Length; index++)
+                if (song.IsTutorial)
                 {
-                    var footprint = RhythmRoomArea.Footprint(song.Charts[index].Map, Metres(stepValue), Metres(reachStep), game.countdownSeconds);
-                    song.Footprint = index == 0 ? footprint : RhythmRoomArea.Union(song.Footprint, footprint);
+                    float radius = RhythmRoomArea.StartRadius;
+                    song.Footprint = new Rect(-radius * Vector2.one, 2 * radius * Vector2.one);
                 }
-                if (song.TurnStage) song.Footprint = RhythmRoomArea.HalfTurn(song.Footprint);
+                else
+                {
+                    for (int index = 0; index < song.Charts.Length; index++)
+                    {
+                        var footprint = RhythmRoomArea.Footprint(song.Charts[index].Map, Metres(stepValue), Metres(reachStep), game.countdownSeconds);
+                        song.Footprint = index == 0 ? footprint : RhythmRoomArea.Union(song.Footprint, footprint);
+                    }
+                    if (song.TurnStage) song.Footprint = RhythmRoomArea.HalfTurn(song.Footprint);
+                }
                 song.Fits = area.TryGetAnchorBounds(song.Footprint, offset, out song.AnchorBounds);
                 if (!song.Fits && !area.TryGetAnchorBounds(default, offset, out song.AnchorBounds))
                     song.AnchorBounds = (area.Interior.min, area.Interior.max);
@@ -1515,7 +1541,7 @@ namespace Freeman
             UpdatePosterDifficulties(song);
             song.FocusFrame = frame.gameObject;
             song.FocusFrame.SetActive(false);
-            song.AutoMenu = new AutoPlayMenu(canvas, font);
+            if (!song.IsTutorial) song.AutoMenu = new AutoPlayMenu(canvas, font);
             song.Flash = PosterOverlay("Start flash", canvas, Vector2.zero, Vector2.one, Vector2.zero, Color.clear);
             return canvas;
         }
