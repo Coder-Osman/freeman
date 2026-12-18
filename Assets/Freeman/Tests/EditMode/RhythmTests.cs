@@ -208,60 +208,24 @@ namespace Freeman.Tests
             Assert.AreEqual(90, map.TrailAt(1).Heading, 1e-8);
         }
 
-        [TestCase(.5)]
-        [TestCase(1)]
-        [TestCase(2)]
-        [TestCase(3)]
-        public void CorridorFadesOnTheNoteClockAtFourTimesTheLead(double speed)
-        {
-            var map = Single();
-            double noteLead = map.ApproachSeconds / speed;
-            double lead = MovementCorridor.LeadSeconds(noteLead);
-            Assert.That(lead, Is.EqualTo(2.4 / speed).Within(1e-9));
-            foreach (double fraction in new[] { 0d, .25, .5, .75, 1, 1.25 })
-            {
-                var slice = new MovementCorridor.Section(default, .3f, .84f, lead * fraction, lead);
-                Assert.That(slice.Opacity, Is.EqualTo(RhythmNoteVisuals.Opacity(noteLead * fraction, noteLead))
-                    .Within(.00001f));
-            }
-        }
-
-        [TestCase(1, 0)]
-        [TestCase(.35, 45)]
-        [TestCase(-.5, -65)]
-        public void CorridorSpansTheNormalToTheMovingTrail(double speed, int turn)
+        [TestCase(.4f, .7f)]
+        [TestCase(.4f, 1f)]
+        [TestCase(.7f, .4f)]
+        public void GuideUsesChartUnitsForSpacingWidthAndSpeedAcrossStops(float stride, float reach)
         {
             var map = Parse("[{\"t\":10,\"x\":0,\"y\":0}]",
-                FormattableString.Invariant($"[{{\"t\":0,\"v\":{speed},\"w\":{turn}}},{{\"t\":10}}]"));
-            const float stride = .52f, reach = .8f;
-            var rotation = Quaternion.Euler(0, 73, 0);
-            const double beat = 2.4;
-            var slice = new MovementCorridor.Section(map.TrailAt(beat), stride, MovementCorridor.HalfWidth(reach), 0, 2);
-            var tangent = rotation * (map.TrailPosition(beat + .01, stride) - map.TrailPosition(beat - .01, stride));
-            var width = rotation * (slice.Right - slice.Left);
-            Assert.That(Vector3.Distance((slice.Left + slice.Right) / 2, map.TrailPosition(beat, stride)), Is.LessThan(.00001f));
-            Assert.That(width.magnitude, Is.EqualTo(2.4f * reach).Within(.0001f));
-            Assert.That(Mathf.Abs(Vector3.Dot(tangent.normalized, width.normalized)), Is.LessThan(.0001f));
-            Assert.That(width.y, Is.Zero);
-        }
-
-        [TestCase(1)]
-        [TestCase(-1)]
-        public void GuideMarksStayAtEqualDistancesAcrossStopsAndSeeks(int direction)
-        {
-            var map = Parse("[{\"t\":10,\"x\":0,\"y\":0}]",
-                $"[{{\"t\":0,\"v\":{direction}}},{{\"t\":1.1,\"v\":0}},{{\"t\":3,\"v\":{direction}}},{{\"t\":4}}]");
-            var guide = new GuideMarkers(map, .7f, .7f);
+                "[{\"t\":0,\"v\":1},{\"t\":1.1,\"v\":0},{\"t\":3,\"v\":1},{\"t\":4}]");
+            var guide = new GuideMarkers(map, stride, reach);
             foreach (int side in new[] { -1, 1 })
             {
                 var marks = guide.Marks.Where(m => m.Side == side).ToArray();
                 Assert.That(marks.Length, Is.EqualTo(9));
                 for (int i = 0; i < marks.Length; i++)
                 {
-                    Assert.That(marks[i].Position.x, Is.EqualTo(side * .84f).Within(.0001f));
-                    Assert.That(marks[i].Position.z, Is.EqualTo(direction * .175f * i).Within(.0001f));
-                    Assert.That(marks[i].Forward.z, Is.EqualTo(direction));
-                    Assert.That(marks[i].Speed, Is.EqualTo(2.8f).Within(.0001f));
+                    Assert.That(marks[i].Position.x, Is.EqualTo(side * 1.2f * stride).Within(.0001f));
+                    Assert.That(marks[i].Position.z, Is.EqualTo(.25f * stride * i).Within(.0001f));
+                    Assert.That(marks[i].Forward, Is.EqualTo(Vector3.forward));
+                    Assert.That(marks[i].Speed, Is.EqualTo(1));
                 }
             }
             foreach (double beat in new[] { 1.5, 3.9, 1.5 })
@@ -271,8 +235,25 @@ namespace Freeman.Tests
             }
         }
 
+        [TestCase(90, -1)]
+        [TestCase(-90, 1)]
+        public void GuidePivotsOnlyOnTheOuterSideEvenWithZeroStep(int turn, int side)
+        {
+            var map = Parse("[{\"t\":4,\"x\":0,\"y\":0}]",
+                $"[{{\"t\":0,\"v\":1}},{{\"t\":1,\"v\":0,\"w\":{turn}}},{{\"t\":2,\"w\":0}},{{\"t\":4}}]");
+            var marks = new GuideMarkers(map, 0, .7f).Marks;
+            Assert.That(marks.Count, Is.EqualTo(8));
+            foreach (var m in marks)
+            {
+                Assert.That(m.Side, Is.EqualTo(side));
+                Assert.That(m.Position.magnitude, Is.EqualTo(.84f).Within(1e-5));
+                Assert.That(Vector3.Dot(m.Forward, m.Position), Is.Zero.Within(1e-5));
+                Assert.That(map.SecondsToBeat(m.Seconds), Is.InRange(1d, 2d));
+            }
+        }
+
         [Test]
-        public void GuideMarksIgnoreReversingInsideEdgeAndIntegrateAcceleration()
+        public void GuideOmitsBackwardEdgesAndRetainsTheWebAccelerationPhase()
         {
             var map = Parse("[{\"t\":5,\"x\":0,\"y\":0}]",
                 "[{\"t\":0,\"w\":30},{\"t\":2,\"v\":2,\"a\":true},{\"t\":3,\"v\":0},{\"t\":5}]");
@@ -281,25 +262,29 @@ namespace Freeman.Tests
             var inside = marks.Where(m => m.Side == 1).ToArray();
             var outside = marks.Where(m => m.Side == -1).ToArray();
             Assert.That(outside.Length, Is.GreaterThan(inside.Length));
-            Assert.That(map.SecondsToBeat(inside.First().Seconds), Is.EqualTo(offset).Within(.0001));
-            Assert.That(map.SecondsToBeat(inside[1].Seconds), Is.EqualTo(offset + Math.Sqrt(.5)).Within(.0001));
-            Assert.That(marks.All(m => map.SecondsToBeat(m.Seconds) < 3), Is.True, "No arrows during a pivot");
+            Assert.That(map.SecondsToBeat(inside.First().Seconds), Is.EqualTo(2 * offset).Within(.0001));
+            Assert.That(map.SecondsToBeat(inside[1].Seconds), Is.EqualTo(offset + Math.Sqrt(offset * offset + .5)).Within(.0001));
+            Assert.That(inside.All(m => map.SecondsToBeat(m.Seconds) < 3), Is.True);
+            Assert.That(outside.Any(m => map.SecondsToBeat(m.Seconds) >= 3), Is.True);
+            var backwards = Parse("[{\"t\":3,\"x\":0,\"y\":0}]", "[{\"t\":0,\"v\":-1},{\"t\":3}]");
+            Assert.IsEmpty(new GuideMarkers(backwards, 1, 1).Marks);
         }
 
         [Test]
-        public void WorkshopArrowsFollowClippedSidewaysMovementAndStopAtPivot()
+        public void WorkshopArrowsFollowClippedSidewaysMovementThenRotateAtThePivot()
         {
             var sphere = new WorkshopSphere(1.65f, .8f);
             sphere.Set(0, Vector3.zero, 0);
             sphere.Set(3, Vector3.right * 3, 0);
             sphere.Set(4, Vector3.right * 3, -90);
             var map = Beatmap.ForWorkshop("Test", 2, 3.8, Array.Empty<Beatmap.Note>(), default, sphere);
-            var marks = new GuideMarkers(map, 1, sphere.Radius).Marks;
+            var marks = new GuideMarkers(map, 0, .7f).Marks;
             Assert.That(marks[0].Seconds, Is.Zero);
             Assert.That(marks[0].Position.x, Is.EqualTo(2).Within(.0001f));
-            Assert.That(marks.All(m => m.Forward == Vector3.right &&
+            Assert.That(marks.Where(m => m.Seconds < 1).All(m => m.Forward == Vector3.right &&
                 Mathf.Abs(m.Position.z + m.Side * .96f) < .0001f), Is.True);
-            Assert.That(marks.Last().Seconds, Is.LessThan(1));
+            Assert.That(marks.Last().Seconds, Is.InRange(1d, 1.8d));
+            Assert.That(marks.Where(m => m.Seconds >= 1).All(m => m.Side == 1), Is.True);
         }
 
         [TestCase(.5)]
@@ -308,34 +293,11 @@ namespace Freeman.Tests
         public void SideMarksFadeBeforeReachingThePlayer(double speed)
         {
             double lead = .6 / speed;
+            Assert.That(GuideMarkers.LeadSeconds(lead), Is.EqualTo(2 * lead));
             Assert.That(GuideMarkers.Fade(2 * lead, lead), Is.Zero);
             Assert.That(GuideMarkers.Fade(1.5 * lead, lead), Is.EqualTo(.5f).Within(.0001f));
             Assert.That(GuideMarkers.Fade(.5 * lead, lead), Is.EqualTo(1));
             Assert.That(GuideMarkers.Fade(.25 * lead, lead), Is.Zero);
-        }
-
-        [Test] public void CorridorStopsAndPivotsAtExactTrailNodes()
-        {
-            var map = Parse("[{\"t\":10,\"x\":0,\"y\":0}]",
-                "[{\"t\":0,\"v\":1},{\"t\":1.01,\"v\":0,\"w\":90},{\"t\":2.01,\"v\":1,\"w\":0},{\"t\":10}]");
-            int cursor = 0;
-            map.SampleTrail(1, ref cursor, out double stop);
-            Assert.That(stop, Is.EqualTo(1.01));
-            var before = new MovementCorridor.Section(map.SampleTrail(stop, ref cursor, out double start), .5f, .84f, 0, 1);
-            var after = new MovementCorridor.Section(map.SampleTrail(start, ref cursor, out _), .5f, .84f, 0, 1);
-            Assert.That(before.Center, Is.EqualTo(after.Center));
-            Assert.That(Vector3.Dot(before.Right - before.Center, after.Right - after.Center), Is.EqualTo(0).Within(.00001f));
-            Assert.That(Vector3.Distance(after.Left, after.Right), Is.EqualTo(1.68f).Within(.00001f));
-        }
-
-        [TestCase(SessionState.Ready, false)]
-        [TestCase(SessionState.Playing, true)]
-        [TestCase(SessionState.Paused, false)]
-        [TestCase(SessionState.Finished, false)]
-        public void CorridorOnlyAppearsDuringChartPlayback(SessionState state, bool expected)
-        {
-            Assert.That(MovementCorridor.Visible(state, false), Is.EqualTo(expected));
-            Assert.That(MovementCorridor.Visible(state, true), Is.False);
         }
 
         [Test] public void NonIncreasingHoldIsRejected()

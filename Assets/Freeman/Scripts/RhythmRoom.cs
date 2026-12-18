@@ -786,7 +786,7 @@ namespace Freeman
         {
             var chart = settingsSong.Current;
             double lead = settingsSong.ApproachSeconds(chart);
-            return $"原谱 {chart.Map.ApproachSeconds * 1000:0} 毫秒    通道 {MovementCorridor.LeadSeconds(lead):0.00#} 秒";
+            return $"原谱 {chart.Map.ApproachSeconds * 1000:0} 毫秒    指引 {GuideMarkers.LeadSeconds(lead):0.00#} 秒";
         }
 
         (string Label, string Value) SettingText(Setting setting) => setting switch
@@ -1178,7 +1178,7 @@ namespace Freeman
             playingSong = song;
             centeredSong = focused = null;
             CloseSettings();
-            // The lobby shafts must not follow the trail over the walking corridor.
+            // Hide the lobby shafts while following the chart.
             HideBeacons();
             foreach (var candidate in songs)
                 candidate.Poster.gameObject.SetActive(candidate == song);

@@ -33,7 +33,7 @@ namespace Freeman
         readonly Text resultSong, resultScore, resultMeta, resultHoldStatus;
         readonly Text[,] resultCells = new Text[3, 4];
         readonly Transform prompts;
-        readonly MovementCorridor corridor;
+        readonly MovementGuide movementGuide;
         readonly ChartHandPath[] autoPaths;
         readonly Transform[] autoHands;
         readonly Material handMaterial;
@@ -65,11 +65,8 @@ namespace Freeman
             Root.SetParent(owner.transform, false);
             floor = MakePrimitive("Ground reference grid", PrimitiveType.Plane, game.floorMaterial, Root);
             walls = new PlayfieldWalls(Root);
-            // V2 keys are metres already. The room pose keeps zero grid stride.
-            if (game.Map.Sphere?.Keys.Count > 1)
-                corridor = new MovementCorridor(Root, game.Map, 1, game.reach, game.NoteApproachSeconds);
-            else if (!game.Map.AudioEnd.HasValue)
-                corridor = new MovementCorridor(Root, game.Map, game.Stride, game.reach, game.NoteApproachSeconds);
+            if (game.Map.Sphere?.Keys.Count > 1 || !game.Map.AudioEnd.HasValue)
+                movementGuide = new MovementGuide(Root, game.Map, game.Stride, game.reach, game.NoteApproachSeconds);
             if (game.AutoPlaying)
             {
                 autoPaths = new ChartHandPath[2];
@@ -292,7 +289,7 @@ namespace Freeman
             var offset = game.Map.AudioEnd.HasValue ? Vector3.zero : Vector3.up * noteHeightOffset;
             Root.SetPositionAndRotation(pose.position + offset, pose.rotation);
             // The authored note origin sits 5 cm below the reference eyes, before any player height offset.
-            corridor?.Place(floorHeight, pose.position.y + (game.Map.Sphere?.Height ?? .05f), clip);
+            movementGuide?.Place(pose.position.y + (game.Map.Sphere?.Height ?? .05f), clip);
             float side = RhythmRoomArea.GroundCells * game.Stride;
             // In the workshop the chart origin is the floor, not the player's eyes.
             float eyes = game.Map.AudioEnd.HasValue ? game.head.position.y : pose.position.y + .05f;
@@ -334,7 +331,6 @@ namespace Freeman
             double beat = game.Map.SecondsToBeat(seconds);
             RenderSeconds = seconds;
             if (game.AutoPlaying) RenderAutoPlay(beat, active);
-            corridor?.BeginFrame();
             bool playing = game.State == SessionState.Playing && seconds >= 0;
             var lesson = demo != null ? RhythmTutorial.At(beat) : null;
             if (demo != null)
@@ -384,7 +380,6 @@ namespace Freeman
                 view.Root.localPosition = target;
                 view.Head.Glyph.localRotation = RhythmNoteVisuals.Rotation(game.Map,note,note.Beat,game.reach);
                 view.Head.Glyph.localPosition = RhythmNoteVisuals.ExitOffset(game.Map,note,frame,game.reach);
-                corridor?.ProtectHead(target + view.Head.Glyph.localPosition, view.Head.DisplayRadius, note.Swing.HasValue, frame);
                 if (view.Trail != null)
                 {
                     view.HoldCursor.enabled = holdCursor;
@@ -402,16 +397,10 @@ namespace Freeman
                     double from = game.AutomaticHits ? (state == NoteState.Holding ? seconds : path.Start) : game.Judge.HoldFrontier(i);
                     double to = game.Judge.VisibleEnd(i, seconds);
                     view.Trail.enabled = (state == NoteState.Pending || state == NoteState.Holding || tailAlpha > 0) && from < to;
-                    if (holdCursor) corridor?.Protect(target + view.HoldCursor.transform.localPosition, view.Head.DisplayRadius * 1.35f);
-                    if (view.Trail.enabled)
-                    {
-                        path.Draw(view.Trail, from, to, target);
-                        if (state == NoteState.Holding || frame.Alpha > .01f)
-                            corridor?.ProtectRibbon(view.Trail, target, noteRadius);
-                    }
+                    if (view.Trail.enabled) path.Draw(view.Trail, from, to, target);
                 }
             }
-            corridor?.Render(seconds, game.State, lesson != null || (unbounded && game.Map.Sphere == null));
+            movementGuide?.Render(seconds, game.State, lesson != null || (unbounded && game.Map.Sphere == null));
             var judge = game.Judge;
             if (game.State == SessionState.Finished)
             {
@@ -510,7 +499,7 @@ namespace Freeman
             Object.Destroy(tap); Object.Destroy(flick);
             Object.Destroy(holdMaterial);
             if (handMaterial) Object.Destroy(handMaterial);
-            corridor?.Dispose();
+            movementGuide?.Dispose();
             walls.Dispose();
             if (prompts != null) Object.Destroy(prompts.gameObject);
             if (resultsPanel != null) Object.Destroy(resultsPanel);

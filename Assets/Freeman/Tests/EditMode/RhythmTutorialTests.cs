@@ -144,7 +144,7 @@ namespace Freeman.Tests
                 var stage = game.transform.Find("Freeman Playfield (Runtime)");
                 var demo = stage.Find("Tutorial demonstration");
                 var captions = demo.Find("Tutorial captions");
-                var corridor = stage.Find("Movement corridor");
+                var guide = stage.Find("Movement guide");
                 var label = captions.Find("Caption").GetComponent<Text>();
                 double previous = 0;
                 void At(double beat)
@@ -233,7 +233,7 @@ namespace Freeman.Tests
                 Assert.Greater(Vector3.Distance(hip.position, firstHip), .1f);
                 Assert.AreEqual(captionStart, captions.position);
                 Assert.True(demo.gameObject.activeSelf);
-                Assert.False(corridor.gameObject.activeInHierarchy);
+                Assert.False(guide.gameObject.activeInHierarchy);
                 head.position = start + Vector3.right * 5;
                 At(110);
                 Assert.AreEqual(SessionState.Paused, game.State);
@@ -245,7 +245,7 @@ namespace Freeman.Tests
                 Assert.True(demo.gameObject.activeSelf);
                 At(119);
                 Assert.False(demo.gameObject.activeSelf);
-                Assert.True(corridor.gameObject.activeInHierarchy);
+                Assert.True(guide.gameObject.activeInHierarchy);
                 At(200);
                 CheckCaptionPlacement();
                 var arrow = demo.Find("Flick silhouette");

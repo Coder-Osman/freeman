@@ -159,7 +159,7 @@ namespace Freeman.Tests
             Assert.AreEqual(.30f, game.Judge.FlickHitRadius);
             Assert.AreEqual(.556, game.Map.ApproachSeconds, .00001);
             Assert.AreEqual(.6, game.NoteApproachSeconds, .00001);
-            Assert.AreEqual(2.4, MovementCorridor.LeadSeconds(game.NoteApproachSeconds), .00001);
+            Assert.AreEqual(1.2, GuideMarkers.LeadSeconds(game.NoteApproachSeconds), .00001);
             yield return new ExitPlayMode();
         }
 
@@ -471,162 +471,77 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
-        public IEnumerator WalkingTurnsKeepTheSideCorridorClearOfFloatingArrows()
-        {
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            yield return new EnterPlayMode();
-            var map = Beatmap.Parse("{\"bpm\":120,\"offset\":0}",
-                "{\"ar\":500,\"trail\":[{\"t\":0,\"v\":0.5},{\"t\":4,\"w\":20},{\"t\":7,\"w\":0},{\"t\":14}]," +
-                "\"notes\":[{\"t\":13,\"x\":0,\"y\":0}]}");
-            var field = new GameObject("Playfield").transform;
-            field.position = Vector3.up * 1.05f;
-            foreach (var speed in new[] { 1f, 2f })
-            {
-                var corridor = new MovementCorridor(field, map, .65f, .7f, map.ApproachSeconds / speed);
-                try
-                {
-                    float eyes = speed == 1 ? 1.28f : 1.90f;
-                    corridor.Place(.1f, eyes, null);
-                    var guide = field.GetChild(field.childCount - 1);
-                    void Cue(double beat)
-                    {
-                        corridor.Render(map.BeatToSeconds(beat), SessionState.Playing, false);
-                        var mesh = guide.GetComponent<MeshFilter>().sharedMesh;
-                        var uv = new System.Collections.Generic.List<Vector4>();
-                        mesh.GetUVs(0, uv);
-                        var vertices = mesh.vertices;
-                        Assert.That(guide.TransformPoint(vertices[0]).y, Is.EqualTo(.112f).Within(.0001f));
-                        int side = uv.FindIndex(v => v.y > 0);
-                        Assert.That(side, Is.GreaterThan(0));
-                        Assert.That(guide.TransformPoint((vertices[side] + vertices[side + 1]) * .5f).y,
-                            Is.EqualTo(eyes).Within(.0001f));
-                        Assert.That(uv.All(v => v.y >= 0 && v.y < 1.5f), Is.True);
-                        Assert.That(uv.Where(v => v.y > 0).All(v => Mathf.Abs(v.x) == 1), Is.True);
-                    }
-                    Cue(0);
-                    Cue(4 - 2 / speed);
-                    Cue(5);
-                    Cue(7.25);
-                }
-                finally { corridor.Dispose(); }
-            }
-            Object.Destroy(field.gameObject);
-            yield return new ExitPlayMode();
-        }
-
-        [UnityTest]
-        public IEnumerator PivotShowsTwoSideRailsAtCorridorLeadWithoutFloatingArrows()
-        {
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            yield return new EnterPlayMode();
-            var map = Load("Gekkou", "freedom");
-            var field = new GameObject("Pivot test").transform;
-            foreach (float speed in new[] { .5f, 1f, 2f, 3f })
-            {
-                double lead = map.ApproachSeconds / speed;
-                var corridor = new MovementCorridor(field, map, .7f, .7f, lead);
-                try
-                {
-                    corridor.Place(0, 1.65f, null);
-                    var guide = field.GetChild(field.childCount - 1);
-                    var mesh = guide.GetComponent<MeshFilter>().sharedMesh;
-                    var uv = new System.Collections.Generic.List<Vector4>();
-                    foreach (double fraction in new[] { 1.5, 1, .5, 0, 1.5 })
-                    {
-                        corridor.Render(map.BeatToSeconds(16) - lead * fraction, SessionState.Playing, false);
-                        Assert.IsTrue(guide.gameObject.activeSelf);
-                        mesh.GetUVs(0, uv);
-                        Assert.That(uv.All(v => v.y >= 0), Is.True);
-                        float floorFade = RhythmNoteVisuals.Opacity(fraction * lead, 4 * lead);
-                        foreach (int side in new[] { -1, 1 })
-                        {
-                            int pivot = uv.FindIndex(v => v.y >= 2 && v.x == side);
-                            Assert.That(pivot, Is.GreaterThanOrEqualTo(0));
-                            Assert.That(uv[pivot].w, Is.EqualTo(floorFade).Within(.0001f));
-                            var p = guide.TransformPoint(mesh.vertices[pivot]);
-                            Assert.That(p.y, Is.EqualTo(1.638f).Within(.001f));
-                        }
-                    }
-                }
-                finally { corridor.Dispose(); }
-            }
-            Object.Destroy(field.gameObject);
-            yield return new ExitPlayMode();
-        }
-
-        [UnityTest]
-        public IEnumerator CorridorProtectsOnlyTheFlickBodyAndPrioritisesHeadsOverLongRibbons()
-        {
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            yield return new EnterPlayMode();
-            var map = Load("Gekkou", "freedom");
-            var field = new GameObject("Rotated playfield").transform;
-            field.SetPositionAndRotation(new Vector3(4, 1.58f, 3), Quaternion.Euler(0, 47, 0));
-            var corridor = new MovementCorridor(field, map, .7f, .7f, map.ApproachSeconds);
-            try
-            {
-                corridor.Place(0, 1.65f, null);
-                var mat = field.Find("Movement corridor").GetComponent<Renderer>().sharedMaterial;
-                Vector3 target = map.TrailPosition(16, .7f) + Vector3.forward;
-                var frame = RhythmNoteVisuals.Evaluate(.2, .5, 0, default, true);
-                var line = field.gameObject.AddComponent<LineRenderer>();
-                line.useWorldSpace = false;
-                line.positionCount = 64;
-                for (int i = 0; i < line.positionCount; i++) line.SetPosition(i, Vector3.right * i * .08f);
-                corridor.BeginFrame();
-                corridor.ProtectRibbon(line, target, .065f);
-                corridor.ProtectHead(target, .065f, true, frame);
-                corridor.Protect(target + Vector3.up, .08f);
-                corridor.Render(map.BeatToSeconds(16), SessionState.Playing, false);
-                Assert.That(mat.GetInt("_TargetCount"), Is.EqualTo(32));
-                var masks = mat.GetVectorArray("_Targets");
-                Assert.That(Vector3.Distance(masks[0], field.TransformPoint(target)), Is.LessThan(.0001f));
-                Assert.That(masks[0].w, Is.EqualTo(.065f * 1.06f).Within(.0001f));
-                Assert.That(Vector3.Distance(masks[1], field.TransformPoint(target + Vector3.up)), Is.LessThan(.0001f));
-                corridor.BeginFrame();
-                corridor.Render(map.BeatToSeconds(16), SessionState.Playing, false);
-                Assert.That(mat.GetInt("_TargetCount"), Is.Zero);
-            }
-            finally
-            {
-                corridor.Dispose();
-                Object.Destroy(field.gameObject);
-            }
-            yield return new ExitPlayMode();
-        }
-
-        [UnityTest]
-        public IEnumerator CorridorKeepsBothEdgesClearOfArrowsWhenThePathDoublesBack()
+        public IEnumerator MovementArrowsMatchWebProjectionAtTheDefaultStride()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             yield return new EnterPlayMode();
             var map = Load("Gekkou", "freedom");
             var field = new GameObject("Rotated playfield").transform;
             field.SetPositionAndRotation(new Vector3(3, 1.47f, 4), Quaternion.Euler(0, 73, 0));
-            var corridor = new MovementCorridor(field, map, .65f, .75f, map.ApproachSeconds);
+            const float stride = .4f;
+            var arrows = new MovementGuide(field, map, stride, .7f, map.ApproachSeconds);
             try
             {
-                corridor.Place(.06f, 1.66f, new Rect(-10, -10, 20, 20));
-                var guide = field.Find("Movement corridor");
-                Assert.That(guide.position.y, Is.EqualTo(.072f).Within(.0001f));
-                foreach (double beat in new[] { 16d, 17.55, 16d })
+                arrows.Place(1.65f, null);
+                var guide = field.Find("Movement guide");
+                var mesh = guide.GetComponent<MeshFilter>().sharedMesh;
+                var mat = guide.GetComponent<Renderer>().sharedMaterial;
+                Assert.IsTrue(mat.shader.isSupported);
+                Assert.IsFalse(ShaderUtil.ShaderHasError(mat.shader));
+                Assert.Less(mat.renderQueue, (int)RenderQueue.Transparent);
+                Assert.That(guide.position.y, Is.EqualTo(1.65f).Within(.0001f));
+                // Reference tips from fnHoj/freeman main, 1280 x 720 at focal length 320.
+                void Check(double beat, int count, int inView, float x, float z, float alpha)
                 {
-                    corridor.Render(map.BeatToSeconds(beat), SessionState.Playing, false);
-                    var mesh = guide.GetComponent<MeshFilter>().sharedMesh;
-                    var uv = mesh.uv;
-                    Assert.That(uv.All(v => v.y >= 0), Is.True);
-                    var sides = uv.Where(v => v.y >= 2).ToArray();
-                    Assert.That(sides.Any(v => v.x == -1) && sides.Any(v => v.x == 1), Is.True);
-                    Assert.That(sides.Count(v => v.x == -1), Is.EqualTo(sides.Count(v => v.x == 1)));
+                    arrows.Render(map.BeatToSeconds(beat), SessionState.Playing, false);
+                    Assert.IsTrue(guide.gameObject.activeSelf);
+                    var tips = mesh.vertices;
+                    Assert.AreEqual(4 * count, tips.Length);
+                    Assert.AreEqual(6 * count, mesh.triangles.Length);
+                    var corners = new System.Collections.Generic.List<Vector4>();
+                    var backs = new System.Collections.Generic.List<Vector3>();
+                    mesh.GetUVs(0, corners);
+                    mesh.GetUVs(1, backs);
+                    Assert.That(tips[0].x / stride, Is.EqualTo(x).Within(1e-5f));
+                    Assert.That(tips[0].z / stride, Is.EqualTo(z).Within(1e-5f));
+                    Assert.That(corners[0].w, Is.EqualTo(alpha).Within(1e-5f));
+                    var pose = map.TrailAt(beat);
+                    var inverse = Quaternion.Euler(0, -(float)pose.Heading, 0);
+                    int visible = 0;
+                    for (int i = 0; i < tips.Length; i += 4)
+                    {
+                        Assert.That(corners[i].z, Is.EqualTo(.2f * stride).Within(.00001f));
+                        Assert.That(Vector3.Distance(tips[i], backs[i]), Is.EqualTo(.1f * stride).Within(.00001f));
+                        var p = inverse * (tips[i] - pose.Position(stride));
+                        if (p.z > 0 && Mathf.Abs(p.x) <= 2 * p.z) visible++;
+                    }
+                    Assert.AreEqual(inView, visible);
                 }
-                corridor.Render(map.BeatToSeconds(16), SessionState.Paused, false);
-                Assert.That(guide.gameObject.activeSelf, Is.False);
-                corridor.Render(map.BeatToSeconds(map.EndBeat) + .01, SessionState.Playing, false);
-                Assert.That(guide.gameObject.activeSelf, Is.False);
+                Check(23.25, 2, 1, 3.272419f, 5.475636f, .184033f);
+                Check(42, 8, 8, .978406f, 7.676270f, .237815f);
+                Check(51, 10, 8, 3.232421f, 5.993048f, .090811f);
+                Check(62, 2, 2, 5.090294f, 3.965535f, .176167f);
+                Check(42, 8, 8, .978406f, 7.676270f, .237815f);
+
+                foreach (var state in new[] { SessionState.Ready, SessionState.Paused, SessionState.Finished })
+                {
+                    arrows.Render(map.BeatToSeconds(42), state, false);
+                    Assert.False(guide.gameObject.activeSelf);
+                }
+                arrows.Render(map.BeatToSeconds(42), SessionState.Playing, true);
+                Assert.False(guide.gameObject.activeSelf);
+                arrows.Place(1.65f, new Rect(10, 10, 8, 8));
+                arrows.Render(map.BeatToSeconds(42), SessionState.Playing, false);
+                Assert.False(guide.gameObject.activeSelf);
+                arrows.Place(1.65f, new Rect(-10, -10, 20, 20));
+                arrows.Render(map.BeatToSeconds(42), SessionState.Playing, false);
+                Assert.True(guide.gameObject.activeSelf);
+                arrows.Render(map.BeatToSeconds(map.EndBeat), SessionState.Playing, false);
+                Assert.False(guide.gameObject.activeSelf);
             }
             finally
             {
-                corridor.Dispose();
+                arrows.Dispose();
                 Object.Destroy(field.gameObject);
             }
             yield return new ExitPlayMode();
@@ -1169,7 +1084,7 @@ namespace Freeman.Tests
             Assert.That(Shown().Split('\n'), Has.Length.EqualTo(13));
             Assert.That(Shown(), Does.StartWith("> 步长"));
             Assert.That(Shown(), Does.Contain("伸手距离").And.Contain("音符半径"));
-            Assert.That(board.Find("Timing").GetComponent<Text>().text, Does.Contain("原谱 1000 毫秒").And.Contain("通道 4.00 秒"));
+            Assert.That(board.Find("Timing").GetComponent<Text>().text, Does.Contain("原谱 1000 毫秒").And.Contain("指引 2.00 秒"));
             foreach (var label in board.GetComponentsInChildren<Text>())
                 Assert.That(label.preferredWidth, Is.LessThanOrEqualTo(label.rectTransform.rect.width + 1), label.text);
             Assert.That(hall.gameObject.activeSelf, Is.True);
@@ -1209,11 +1124,11 @@ namespace Freeman.Tests
             Assert.AreEqual(6, PlayerPrefs.GetInt(LegacySpeed));
             Assert.That(Shown(), Does.Contain("流速   提前 990 毫秒"));
             Assert.IsFalse(PlayerPrefs.HasKey(GekkouTiming));
-            Assert.That(board.Find("Timing").GetComponent<Text>().text, Does.Contain("通道 3.96 秒"));
+            Assert.That(board.Find("Timing").GetComponent<Text>().text, Does.Contain("指引 1.98 秒"));
             PlayerPrefs.SetInt(UmiyuriTiming, 1990);
             Tick(stick: Vector2.right); Tick(); Tick(stick: Vector2.right); Tick();
             Assert.That(PlayerPrefs.GetInt(UmiyuriTiming), Is.EqualTo(2000));
-            Assert.That(board.Find("Timing").GetComponent<Text>().text, Does.Contain("原谱 1000 毫秒").And.Contain("通道 8.00 秒"));
+            Assert.That(board.Find("Timing").GetComponent<Text>().text, Does.Contain("原谱 1000 毫秒").And.Contain("指引 4.00 秒"));
             Tick(stick: Vector2.down); Tick();
             Assert.That(Shown(), Does.Contain("> 音符高度   -15 厘米"));
             var sphere = previewRoot.Find("Reach sphere");
@@ -1286,7 +1201,7 @@ namespace Freeman.Tests
             Tick();
             Assert.That(constraint.GetComponent<Outline>().enabled, Is.True);
             Tick(stick: Vector2.down);
-            Assert.That(board.Find("Timing").GetComponent<Text>().text, Does.Contain("原谱 667 毫秒").And.Contain("通道 8.00 秒"));
+            Assert.That(board.Find("Timing").GetComponent<Text>().text, Does.Contain("原谱 667 毫秒").And.Contain("指引 4.00 秒"));
             Assert.That(constraint.GetComponent<Outline>().enabled, Is.False);
             Assert.That(freedom.GetComponent<Outline>().enabled, Is.True);
             Assert.IsTrue(freedom.Find("Selected").GetComponent<Image>().enabled);
@@ -1302,7 +1217,7 @@ namespace Freeman.Tests
             Assert.That(constraint.GetComponent<Outline>().enabled, Is.True);
             Tick(stick: Vector2.down); Tick(); LookRight();
             Assert.That(Shown(), Does.StartWith("> 步长"));
-            Assert.That(board.Find("Timing").GetComponent<Text>().text, Does.Contain("原谱 667 毫秒").And.Contain("通道 8.00 秒"));
+            Assert.That(board.Find("Timing").GetComponent<Text>().text, Does.Contain("原谱 667 毫秒").And.Contain("指引 4.00 秒"));
         }
 
         static void VerifyTapPreviewCycle(object preview, Transform root, RhythmGame game)
@@ -1539,7 +1454,7 @@ namespace Freeman.Tests
             Tick();
             game.head.LookAt(rightCard);
             Tick();
-            Assert.That(rightCard.Find("Timing").GetComponent<Text>().text, Does.Contain("原谱 556 毫秒").And.Contain("通道 2.224 秒"));
+            Assert.That(rightCard.Find("Timing").GetComponent<Text>().text, Does.Contain("原谱 556 毫秒").And.Contain("指引 1.112 秒"));
             Assert.That(previewAudio.clip, Is.SameAs(previewClip));
             Assert.That(previewAudio.time, Is.EqualTo(22).Within(.5));
             VerifySettingsView(game.head.GetComponent<Camera>(), rightCard, (RectTransform)poster);
@@ -1606,26 +1521,16 @@ namespace Freeman.Tests
             Assert.That(chartStart.y, Is.EqualTo(1.40f).Within(.0001f));
             Assert.That(playfield.Find("Ground reference grid").position.y, Is.EqualTo(.012f).Within(.0001f));
             Assert.That(playfield.Find("Standing position light guide"), Is.Null);
-            var corridor = playfield.Find("Movement corridor");
-            Assert.That(corridor.position.y, Is.EqualTo(.024f).Within(.0001f));
-            var guideMaterial = corridor.GetComponent<MeshRenderer>().sharedMaterial;
-            Assert.That(guideMaterial.renderQueue, Is.LessThan((int)UnityEngine.Rendering.RenderQueue.Transparent));
-            double startTime = game.Map.BeatToSeconds(0);
-            render.Invoke(stage, new object[] { sample, sample, startTime });
-            Assert.That(corridor.gameObject.activeSelf, Is.True);
-            var corridorMesh = corridor.GetComponent<MeshFilter>().sharedMesh;
-            var points = corridorMesh.vertices;
-            Assert.That(corridorMesh.triangles.Length, Is.GreaterThan(0));
-            var fade = new System.Collections.Generic.List<Vector4>();
-            corridorMesh.GetUVs(0, fade);
-            Assert.That(fade[0].w, Is.EqualTo(1).Within(.0001f));
-            Assert.That(fade.Last(v => v.y == 0).w, Is.Zero.Within(.0001f));
-            var leftEdge = points[fade.FindLastIndex(uv => uv.y == 0 && uv.x == -1)];
-            var rightEdge = points[fade.FindLastIndex(uv => uv.y == 0 && uv.x == 1)];
-            Assert.That(Vector3.Distance(leftEdge, rightEdge), Is.EqualTo(2.4f * game.Judge.Reach).Within(.0001f));
-            var endPoint = (leftEdge + rightEdge) * .5f;
-            var future = game.Map.SecondsToBeat(startTime + 4 * game.NoteApproachSeconds);
-            Assert.That(Vector3.Distance(endPoint, game.Map.TrailPosition(future, game.Judge.Stride)), Is.LessThan(.0001f));
+            var guide = playfield.Find("Movement guide");
+            Assert.That(guide.position.y, Is.EqualTo(1.65f).Within(.0001f));
+            render.Invoke(stage, new object[] { sample, sample, game.Map.BeatToSeconds(5) });
+            Assert.IsTrue(guide.gameObject.activeSelf);
+            var arrowMesh = guide.GetComponent<MeshFilter>().sharedMesh;
+            Assert.Greater(arrowMesh.vertexCount, 0);
+            var corners = new System.Collections.Generic.List<Vector4>();
+            arrowMesh.GetUVs(0, corners);
+            Assert.IsTrue(corners.All(c => c.w > 0 && c.w <= .3f));
+            Assert.IsTrue(corners.All(c => Mathf.Abs(c.z - .2f * game.Judge.Stride) < .00001f));
 
             var firstNote = game.Map.Notes[0];
             render.Invoke(stage, new object[] { sample, sample, game.Map.BeatToSeconds(firstNote.Beat) - .02 });
@@ -1666,16 +1571,13 @@ namespace Freeman.Tests
             typeof(RhythmGame).GetField("dspStart", privateField).SetValue(game, AudioSettings.dspTime - targetSeconds);
             Tick();
             render.Invoke(stage, new object[] { sample, sample, targetSeconds });
-            Vector3 trailMovement = game.Map.TrailPosition(targetBeat, game.Judge.Stride) -
-                game.Map.TrailPosition(game.Map.StartBeat, game.Judge.Stride);
-            Vector2 expectedRoomPosition = roomArea.ToRoom(start) + RhythmRoomArea.Horizontal(trailMovement);
-            Vector3 expectedWorldPosition = roomArea.ToWorld(expectedRoomPosition, .024f);
-            points = corridorMesh.vertices;
-            corridorMesh.GetUVs(0, fade);
-            leftEdge = points[fade.FindIndex(uv => uv.y == 0 && uv.x == -1)];
-            rightEdge = points[fade.FindIndex(uv => uv.y == 0 && uv.x == 1)];
-            Assert.That(Vector3.Distance(corridor.TransformPoint((leftEdge + rightEdge) * .5f), expectedWorldPosition),
-                Is.LessThan(.002f));
+            Assert.IsTrue(guide.gameObject.activeSelf);
+            var tips = arrowMesh.vertices;
+            Assert.GreaterOrEqual(tips.Length, 8);
+            var pairCenter = (tips[0] + tips[4]) * .5f;
+            var delta = pairCenter - game.Map.TrailPosition(game.Map.StartBeat, game.Judge.Stride);
+            var expectedPair = roomArea.ToWorld(roomArea.ToRoom(start) + RhythmRoomArea.Horizontal(delta), 1.65f);
+            Assert.Less(Vector3.Distance(guide.TransformPoint(pairCenter), expectedPair), .002f);
             Assert.That(gekkouBeacon.gameObject.activeSelf, Is.False);
 
             Assert.That(game.DisplayTitle, Is.EqualTo("月光  /  13+"));
@@ -1698,7 +1600,7 @@ namespace Freeman.Tests
             Assert.That(game.State, Is.EqualTo(SessionState.Paused));
             Assert.That(gekkouBeacon.gameObject.activeSelf, Is.False);
             render.Invoke(stage, new object[] { sample, sample, targetSeconds });
-            Assert.That(corridor.gameObject.activeSelf, Is.False);
+            Assert.That(guide.gameObject.activeSelf, Is.False);
             Tick(pause: true);
             Assert.That(game.State, Is.EqualTo(SessionState.Paused));
             game.SetRecordingTrack(Resources.Load<AudioClip>("FreemanSongs/Gekkou/Gekkou"));
