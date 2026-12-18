@@ -339,7 +339,7 @@ namespace Freeman
             {
                 demo.Render(lesson, beat, playing, floorY);
                 captionGroup.alpha = playing && lesson != null ? lesson.Opacity(beat) : 0;
-                if (lesson != null) caption.text = lesson.Caption(beat);
+                if (lesson != null) caption.text = lesson.Text;
             }
             walls.Render(game.State, game.Judge, playing && !game.AutomaticHits && game.Feedback != "GET READY"
                 ? game.Feedback : "", showScores: lesson == null);

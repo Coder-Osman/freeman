@@ -34,7 +34,7 @@ namespace Freeman
                 upper[i] = Rod(side + "upper arm");
                 lower[i] = Rod(side + "forearm");
                 elbows[i] = Joint(side + "elbow", .079f);
-                hands[i] = Joint(side + "hand", .126f);
+                hands[i] = Joint(side + "hand", .0945f);
                 thighs[i] = Rod(side + "thigh");
                 shins[i] = Rod(side + "shin");
                 knees[i] = Joint(side + "knee", .085f);
@@ -106,8 +106,11 @@ namespace Freeman
             }
             foreach (var part in parts)
             {
-                bool hand = part.transform == hands[0] || part.transform == hands[1];
-                RhythmNoteVisuals.SetOpacity(part, hand ? new Color(.36f, 1, .82f) : new Color(.93f, .96f, 1), alpha, tint);
+                var joint = part.transform;
+                var color = joint == hands[0] ? new Color(.36f, 1, .82f)
+                    : joint == hands[1] ? new Color(1, .86f, .16f)
+                    : new Color(.93f, .96f, 1);
+                RhythmNoteVisuals.SetOpacity(part, color, alpha, tint);
             }
         }
     }
