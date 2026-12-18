@@ -97,6 +97,7 @@ namespace Freeman
             if (Track.Keys.Count == 1) { message = "至少需要一个球心关键帧"; return; }
             Pause();
             Track.Keys.RemoveAt(k);
+            Track.RefreshHeadings();
             message = "";
             Save();
         }

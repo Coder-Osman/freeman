@@ -59,14 +59,20 @@ namespace Freeman
                 from = to;
             }
             var result = new WorkshopSphere(raw.Height, raw.Radius);
-            foreach (int i in Simplify(points, LineTolerance)) result.Keys.Add(points[i]);
+            foreach (int i in Simplify(points, LineTolerance))
+            {
+                var p = points[i];
+                int index = original.Find(p.Time);
+                result.Keys.Add(new Key(p.Time, p.Center, p.Heading,
+                    index < 0 || original.Keys[index].PositionOnly));
+            }
 
             // Restore independent rotation keys on the fitted route. A turn
             // must not reintroduce a head bob as a positional waypoint.
             for (int i = 0; i < original.Keys.Count; i++)
             {
                 var key = original.Keys[i];
-                if (key.Time <= points[0].Time || key.Time >= points[points.Length - 1].Time) continue;
+                if (key.PositionOnly || key.Time <= points[0].Time || key.Time >= points[points.Length - 1].Time) continue;
                 bool incoming = i > 0 && key.Heading != original.Keys[i - 1].Heading;
                 bool outgoing = i + 1 < original.Keys.Count && key.Heading != original.Keys[i + 1].Heading;
                 if ((!incoming && !outgoing) || result.Find(key.Time) >= 0) continue;

@@ -68,9 +68,11 @@ namespace Freeman
                 throw new FormatException("音频文件名无效");
             foreach (var token in Rows(root, "trail", WorkshopSphere.MaxKeys))
             {
-                var row = Item(token, "t", "x", "z", "o");
+                var row = Item(token, "t", "x", "z", "o", "positionOnly");
+                if (row["positionOnly"] != null && row["positionOnly"].Type != JTokenType.Boolean)
+                    throw new FormatException("球心关键帧类型无效");
                 p.sphere.Keys.Add(new WorkshopSphere.Key(Number(row, "t"),
-                    new Vector3((float)Number(row, "x"), p.sphere.Height, (float)Number(row, "z")), (float)Number(row, "o")));
+                    new Vector3((float)Number(row, "x"), p.sphere.Height, (float)Number(row, "z")), (float)Number(row, "o"), (bool?)row["positionOnly"] ?? false));
             }
             foreach (var token in Rows(root, "notes", MaximumNotes))
             {
@@ -116,7 +118,11 @@ namespace Freeman
             if (!p.Validate(600, allowCrowdedDraft)) throw new FormatException("无效的球面谱");
             var trail = new JArray();
             foreach (var k in p.sphere.Keys)
-                trail.Add(new JObject { ["t"] = k.Time, ["x"] = k.Center.x, ["z"] = k.Center.z, ["o"] = k.Heading });
+            {
+                var key = new JObject { ["t"] = k.Time, ["x"] = k.Center.x, ["z"] = k.Center.z, ["o"] = k.Heading };
+                if (k.PositionOnly) key["positionOnly"] = true;
+                trail.Add(key);
+            }
             var notes = new JArray();
             foreach (var n in p.notes)
             {

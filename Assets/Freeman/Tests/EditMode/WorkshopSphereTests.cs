@@ -57,6 +57,24 @@ namespace Freeman.Tests
             Assert.True(draft.Validate(25));
         }
 
+        [Test]
+        public void RecordedWaypointsDoNotOverrideTurnsAfterReopening()
+        {
+            var p = NewSong("滑击起手", "audio.wav", Vector3.up * 1.65f, .7f);
+            p.end = 20;
+            var take = new WorkshopFollow(p.sphere, 0, Vector3.zero);
+            for (int i = 1; i <= 144; i++)
+            {
+                float t = i / 72f;
+                Assert.True(take.Record(t, new Vector3(Mathf.Min(t, 1), 0, Mathf.Max(0, t - 1)), out _));
+            }
+            take.Finish();
+            p = WorkshopChart.Decode(WorkshopChart.Encode(p));
+            Assert.True(p.sphere.Keys.Any(k => k.PositionOnly));
+            p.sphere.Set(2, p.sphere.At(2).Center, -90);
+            Assert.AreEqual(-45, p.sphere.At(1).Heading, .01);
+        }
+
         static WorkshopProject Example() => WorkshopChart.Read("Tools/Freeman/example.chart.json");
 
         [Test]

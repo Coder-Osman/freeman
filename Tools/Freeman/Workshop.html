@@ -153,7 +153,8 @@ function check(d,duration=600){
   ok(Array.isArray(d.trail)&&d.trail.length&&d.trail.length<=2048,'需要 1 到 2048 个球心关键帧');
   let prev=-1;
   for(let k of d.trail){
-    row(k,['t','x','z','o']);ok(valid(k.t)&&k.t-prev>.001&&[k.x,k.z,k.o].every(num),'检查球心时间顺序与位置');prev=k.t
+    row(k,['t','x','z','o','positionOnly']);
+    ok(!('positionOnly' in k)||typeof k.positionOnly==='boolean','球心关键帧类型无效');ok(valid(k.t)&&k.t-prev>.001&&[k.x,k.z,k.o].every(num),'检查球心时间顺序与位置');prev=k.t
   }
   ok(Array.isArray(d.notes)&&d.notes.length<=2000,'最多容纳 2000 个音符');
   const ids=new Map();
@@ -208,10 +209,24 @@ function historyStep(from,to){
   if(!from.length)return;pause();to.push(snapshot());data=JSON.parse(from.pop());
   selected=null;draft=null;changed=true;$('fileState').textContent='有未导出修改';refresh()
 }
+function refreshHeadings(){
+  const keys=data.trail;
+  let prev=-1;
+  for(let i=0;i<=keys.length;i++){
+    if(keys[i]?.positionOnly)continue;
+    if(prev<0&&i===keys.length)return;
+    for(let j=prev+1;j<i;j++){
+      const a=keys[prev],b=keys[i],k=keys[j];
+      k.o=!a?b.o:!b?a.o:mix(a.o,b.o,(k.t-a.t)/(b.t-a.t));
+    }
+    prev=i
+  }
+}
 function setKey(k){
   let i=keyAt(k.t);
   if(i<0){data.trail.push(k);data.trail.sort((a,b)=>a.t-b.t)}
-  else data.trail[i]={...k,t:data.trail[i].t}
+  else data.trail[i]={...k,t:data.trail[i].t};
+  refreshHeadings()
 }
 function playhead(t){now=clamp(t,0,total());draw()}
 function seek(t){pause();playhead(t)}
@@ -498,9 +513,9 @@ for(let id of ['route','surface','timeline']){
 }
 for(let b of document.querySelectorAll('[data-tool]'))b.onclick=()=>setTool(b.dataset.tool);
 for(let id of ['title','start','end','radius','height'])$(id).onchange=()=>edit(()=>data[id]=id==='title'?$(id).value.trim():$(id).valueAsNumber);
-for(let [id,k] of [['kx','x'],['kz','z'],['heading','o']])$(id).onchange=()=>edit(()=>setKey({...pose(now),[k]:$(id).valueAsNumber}));
-$('addKey').onclick=()=>edit(()=>setKey(pose(now)));
-$('deleteKey').onclick=()=>edit(()=>data.trail.splice(keyAt(now),1));
+for(let [id,k] of [['kx','x'],['kz','z'],['heading','o']])$(id).onchange=()=>edit(()=>setKey({...pose(now),[k]:$(id).valueAsNumber,...(k==='o'?{positionOnly:false}:{})}));
+$('addKey').onclick=()=>edit(()=>setKey({...pose(now),positionOnly:false}));
+$('deleteKey').onclick=()=>edit(()=>{data.trail.splice(keyAt(now),1);refreshHeadings()});
 $('prevKey').onclick=()=>seek(data.trail.filter(k=>k.t<now-.001).at(-1)?.t??0);
 $('nextKey').onclick=()=>seek(data.trail.find(k=>k.t>now+.001)?.t??total());
 $('at').onchange=()=>{seek(round(+$('at').value));$('at').value=now};

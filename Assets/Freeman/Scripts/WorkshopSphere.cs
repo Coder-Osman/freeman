@@ -16,8 +16,9 @@ namespace Freeman
             public readonly double Time;
             public readonly Vector3 Center;
             public readonly float Heading;
-            public Key(double time, Vector3 center, float heading)
-            { Time = time; Center = center; Heading = heading; }
+            public readonly bool PositionOnly;
+            public Key(double time, Vector3 center, float heading, bool positionOnly = false)
+            { Time = time; Center = center; Heading = heading; PositionOnly = positionOnly; }
         }
 
         internal readonly List<Key> Keys = new List<Key>();
@@ -67,7 +68,30 @@ namespace Freeman
                 if (Keys.Count == MaxKeys) return false;
                 Keys.Insert(After(time), new Key(time, center, heading));
             }
+            RefreshHeadings();
             return true;
+        }
+
+        // A recorded bend is a position sample, not an instruction to face
+        // straight ahead. Only explicit heading keys constrain later turns.
+        internal void RefreshHeadings()
+        {
+            int previous = -1;
+            for (int i = 0; i <= Keys.Count; i++)
+            {
+                if (i < Keys.Count && Keys[i].PositionOnly) continue;
+                if (previous < 0 && i == Keys.Count) return;
+                for (int j = previous + 1; j < i; j++)
+                {
+                    var p = Keys[j];
+                    float heading = previous < 0 ? Keys[i].Heading :
+                        i == Keys.Count ? Keys[previous].Heading :
+                        Mathf.Lerp(Keys[previous].Heading, Keys[i].Heading,
+                            (float)((p.Time - Keys[previous].Time) / (Keys[i].Time - Keys[previous].Time)));
+                    Keys[j] = new Key(p.Time, p.Center, heading, true);
+                }
+                previous = i;
+            }
         }
 
         internal bool Valid(double duration)
