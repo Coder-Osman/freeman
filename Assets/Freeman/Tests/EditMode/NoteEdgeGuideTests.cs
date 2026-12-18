@@ -1,4 +1,5 @@
 using System.Collections;
+using System.IO;
 using NUnit.Framework;
 using UnityEditor.SceneManagement;
 using UnityEngine.TestTools;
@@ -104,6 +105,62 @@ namespace Freeman.Tests
             Assert.AreEqual(Side.None, frame.Sides);
             frame.Include(NoteState.Pending, .9, new Vector3(sign * .51f, -1, -.5f));
             Assert.AreEqual((Side)expected, frame.Sides);
+        }
+
+        [Test]
+        public void LogUsesProjectedBandWidthsEvenWhenAnEyeClipsTheCalibratedView()
+        {
+            var view = Matrix4x4.Scale(new Vector3(1, 1, -1));
+            var clip = Matrix4x4.Perspective(90, 1, .01f, 100) * view;
+            string fields = NoteEdgeLog.Ranges(clip, 40);
+            StringAssert.Contains("visibleDeg=[-40.00,40.00]", fields);
+            StringAssert.Contains("leftDeg=[-40.00,-26.72]", fields);
+            StringAssert.Contains("leftSolidDeg=[-40.00,-36.44]", fields);
+            StringAssert.Contains("rightFadeDeg=[26.72,36.44]", fields);
+            StringAssert.Contains("rightSolidDeg=[36.44,40.00]", fields);
+            var shifted = Matrix4x4.Frustum(-1.2f, .8f, -1, 1, 1, 100) * view;
+            StringAssert.Contains("visibleDeg=[-40.00,38.66]", NoteEdgeLog.Ranges(shifted, 40));
+            StringAssert.Contains("visibleDeg=[-50.19,38.66]", NoteEdgeLog.Ranges(shifted, 0));
+        }
+
+        [Test]
+        public void LogPersistsCalibrationAndOnlyChangesOfSide()
+        {
+            string dir = Path.Combine(Application.temporaryCachePath, System.Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            var camera = new GameObject("Log camera", typeof(Camera)).GetComponent<Camera>();
+            try
+            {
+                camera.aspect = 1;
+                camera.fieldOfView = 90;
+                camera.transform.SetPositionAndRotation(new Vector3(12, 5, -1), Quaternion.Euler(23, 70, 10));
+                var log = new NoteEdgeLog(dir);
+                log.View(camera, 40, true);
+                log.Begin(camera, 40);
+                log.Begin(camera, 40);
+                string file = Path.Combine(dir, "edge-guide.log");
+                var rows = File.ReadAllLines(file);
+                Assert.AreEqual(4, rows.Length);
+                StringAssert.Contains("disappearedDeg=50", rows[0]);
+                StringAssert.Contains("playerDeg=[-40.00,40.00] fovDeg=80.00 band=3/50+7/50 peakAlpha=0.70", rows[0]);
+                StringAssert.Contains("event=play", rows[2]);
+                StringAssert.Contains("eye=Mono", rows[3]);
+                StringAssert.Contains("rightDeg=[26.72,40.00]", rows[3]);
+                foreach (var side in new[] { Side.None, Side.Left, Side.Left, Side.Both, Side.Right, Side.None })
+                    log.Light(side);
+                log.Flush();
+                rows = File.ReadAllLines(file);
+                Assert.AreEqual(8, rows.Length);
+                StringAssert.EndsWith("side=Left", rows[4]);
+                StringAssert.EndsWith("side=Both", rows[5]);
+                StringAssert.EndsWith("side=Right", rows[6]);
+                StringAssert.EndsWith("side=None", rows[7]);
+            }
+            finally
+            {
+                Object.DestroyImmediate(camera.gameObject);
+                Directory.Delete(dir, true);
+            }
         }
 
         // A transparent render target exposes the actual opacity. The outer 6%

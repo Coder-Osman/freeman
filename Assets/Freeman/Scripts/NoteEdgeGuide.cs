@@ -80,6 +80,7 @@ namespace Freeman
         readonly int halfAngle;
         readonly Mesh strips;
         readonly MeshRenderer overlay;
+        readonly NoteEdgeLog log = new NoteEdgeLog();
         int drawFrame = -1;
         static readonly int SidesId = Shader.PropertyToID("_Sides");
 
@@ -131,6 +132,7 @@ namespace Freeman
 
         internal Frame BeginFrame(Transform stage, double noteLead)
         {
+            log.Begin(camera, halfAngle);
             Matrix4x4 world = stage.localToWorldMatrix;
             Matrix4x4 view = camera.worldToCameraMatrix * world;
             if (halfAngle > 0) return new Frame(noteLead, view, default, default, halfAngle);
@@ -144,7 +146,11 @@ namespace Freeman
             return new Frame(noteLead, view, Clip(Camera.StereoscopicEye.Left), Clip(Camera.StereoscopicEye.Right));
         }
 
-        internal void Draw(Side sides) => Draw(sides, halfAngle, false);
+        internal void Draw(Side sides)
+        {
+            log.Light(sides);
+            Draw(sides, halfAngle, false);
+        }
 
         internal void DrawCalibration(int angle) => Draw(Side.Both, angle, true);
 
@@ -167,6 +173,8 @@ namespace Freeman
         internal void Dispose()
         {
             RenderPipelineManager.beginCameraRendering -= BeforeCamera;
+            log.Light(Side.None);
+            log.Flush();
             if (overlay)
             {
                 overlay.enabled = false;

@@ -168,6 +168,14 @@ gradle --no-daemon --console=plain assembleRelease --no-parallel --max-workers=2
 
 提示提前量按当前歌曲实际音符提前时间的 1.5 倍计算，例如音符提前 600 毫秒时，白光最多提前 900 毫秒。Tap、Flick 和 Hold 起手都参与。转头看见音符、成功击打或过了击打时刻后，若同侧没有其他符合条件的音符，白光和箭头一起消失。暂停、结算、教程示范和第三人称观演时不显示。
 
+### 读取白光日志
+
+在头显的应用数据目录 `Android/data/<包名>/files/edge-guide.log` 可以离线查看。Freeman Dev 的包名是 `com.freeman.rhythmgame.dev`，正式版是 `com.freeman.rhythmgame`。日志使用 UTC 时间，约 1 MiB 后轮换，保留上一份 `edge-guide.log.1`。系统日志可搜索 `[Freeman][EdgeGuide]`。
+
+- 确认视角（`event=calibration`）和开始第一人称演奏（`event=play`）时立即写入范围。正前方为 0°，左负右正。`disappearedDeg` 是单侧红线消失角度，`playerDeg` 是玩家游玩视角的左右边界，`fovDeg` 是完整水平视角。`band=3/50+7/50` 表示每侧固定不透明度区占完整水平画面宽度的 6%，渐隐区占 14%。`peakAlpha=0.70` 表示白光最大不透明度为 70%。
+- `eye` 区分左右眼或单相机。`renderDeg` 是渲染范围，`visibleDeg` 是该眼能渲染的游玩视角。`leftDeg` 和 `rightDeg` 表示在此范围内两侧白光的位置，`SolidDeg` 和 `FadeDeg` 分别标出固定不透明度与渐变区间。宽度按画面等分，再通过每只眼的投影换算为角度，因此两段的角度跨度可以不同。
+- `event=light` 只在亮起侧变化时记录，`Left`、`Right`、`Both` 和 `None` 分别表示左、右、双侧和熄灭。系统日志即时输出，文件分批写入，离开谱面时写入剩余事件。
+
 ## 场地网格与计分
 
 手动演奏时，四面网格墙沿标定区域的边缘摆放，转角半径为 1 米。选曲大厅的地面轮廓、场地容纳判定、越界暂停和箭头显示都使用同一圆角边界。每面墙的中上部同步显示白色得分和加大的薄荷绿连击，手动击打的判定反馈显示在数字下方。播放中没有跟随头部的常驻计分栏，倒计时、暂停和结算仍有独立提示。结算页使用中文，长按起手的完美、良好、漏击与整条长按的完成、中断分开统计。
