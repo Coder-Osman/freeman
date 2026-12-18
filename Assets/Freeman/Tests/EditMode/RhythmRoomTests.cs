@@ -1790,10 +1790,12 @@ namespace Freeman.Tests
             judge.Step(start, RhythmTests.TapAt(origin), default);
             Assert.That(chain.Consumed, Is.EqualTo(3));
             var root = playfield.Find($"Note {index} {(hold.RightHand ? "R" : "L")}");
-            var bright = root.Find("Hold ribbon").GetComponent<LineRenderer>();
+            var bright = root.Find("Hold ribbon").GetComponent<Renderer>();
+            Vector3 StartPoint() => bright is LineRenderer line ? line.GetPosition(0)
+                : bright.GetComponent<MeshFilter>().sharedMesh.vertices[0];
             stage.Render(default, default, start);
             Assert.IsTrue(bright.enabled);
-            Assert.That(Vector3.Distance(bright.GetPosition(0), CutAfter(0)), Is.LessThan(.005f));
+            Assert.That(Vector3.Distance(StartPoint(), CutAfter(0)), Is.LessThan(.005f));
             judge.Step(start + .04, new HandSample(true, firstStep, origin, .04f), default);
             judge.Step(end + .1, default, default);
             stage.Render(default, default, end + .1);
@@ -1802,7 +1804,7 @@ namespace Freeman.Tests
             Assert.That(root.Find("Covered ribbon"), Is.Null);
             Assert.That(bright.enabled, Is.True);
             Assert.That(chain.Consumed, Is.EqualTo(4));
-            Assert.That(Vector3.Distance(bright.GetPosition(0), CutAfter(1)), Is.LessThan(.005f));
+            Assert.That(Vector3.Distance(StartPoint(), CutAfter(1)), Is.LessThan(.005f));
             Assert.That(Vector3.Distance(root.Find("Hold cursor").localPosition, Point(hold.EndBeat) - origin), Is.LessThan(.005f));
 
             // Leave the last two points credited but untouched. They must remain
@@ -1813,7 +1815,7 @@ namespace Freeman.Tests
             Assert.AreEqual(NoteState.Hit, judge.States[index]);
             Assert.IsFalse(chain.Cleared);
             Assert.IsTrue(root.gameObject.activeInHierarchy && bright.enabled);
-            Assert.That(Vector3.Distance(bright.GetPosition(0), CutAfter(chain.Count - 3)), Is.LessThan(.005f));
+            Assert.That(Vector3.Distance(StartPoint(), CutAfter(chain.Count - 3)), Is.LessThan(.005f));
             var tail = chain.Center(chain.Count - 1);
             judge.Step(end + .21, default, new HandSample(true, tail, tail, .01f));
             stage.Render(default, default, end + .21);
