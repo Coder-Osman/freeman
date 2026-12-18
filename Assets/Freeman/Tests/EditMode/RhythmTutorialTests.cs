@@ -1,0 +1,226 @@
+using System.Collections;
+using System.Linq;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+
+namespace Freeman.Tests
+{
+    public class RhythmTutorialTests
+    {
+        [Test]
+        public void SourceChartAndPracticeWindowsMatch()
+        {
+            var tutorial = new RhythmTutorial();
+            var map = tutorial.Map;
+            Assert.That(map.Bpm, Is.EqualTo(196));
+            Assert.That(map.OffsetSeconds, Is.EqualTo(.466).Within(.00001));
+            Assert.That(map.StartBeat, Is.EqualTo(-8));
+            Assert.That(map.ApproachSeconds, Is.EqualTo(1.25));
+            Assert.That(map.EndBeat, Is.EqualTo(511.5));
+            Assert.That(tutorial.Music.length, Is.EqualTo(179.593).Within(.08));
+            Assert.That(map.Notes.Length, Is.EqualTo(112));
+            Assert.That(map.Notes.Count(n => n.Hold.Length > 1 && n.Swing.HasValue), Is.EqualTo(6));
+            CollectionAssert.AreEqual(new[] { 0, 10, 6, 4, 4 },
+                RhythmTutorial.Lessons.Select(l => map.Notes.Count(l.Includes)));
+            foreach (var lesson in RhythmTutorial.Lessons.Skip(1))
+            {
+                var first = map.Notes.First(lesson.Includes);
+                var last = map.Notes.Last(lesson.Includes);
+                Assert.That(map.BeatToSeconds(first.Beat) - map.ApproachSeconds, Is.GreaterThan(map.BeatToSeconds(lesson.End)));
+                Assert.That(lesson.SourceBeat(lesson.End), Is.GreaterThan(last.EndBeat));
+                Assert.False(map.Notes.Any(n => n.Beat < lesson.End && n.EndBeat >= lesson.Start));
+            }
+            Assert.That(RhythmTutorial.At(102).SourceBeat(102), Is.EqualTo(126));
+            Assert.IsNull(RhythmTutorial.At(118));
+            Assert.IsNull(RhythmTutorial.At(124));
+            Assert.IsNull(RhythmTutorial.At(330));
+            Assert.IsNull(RhythmTutorial.At(352));
+        }
+
+        [TestCase(.4f)]
+        [TestCase(.7f)]
+        [TestCase(1.2f)]
+        public void RouteAndTargetsFitCalibratedRoom(float reach)
+        {
+            var tutorial = new RhythmTutorial();
+            foreach (float side in new[] { 2f, 9f })
+            {
+                Assert.True(RhythmRoomArea.TryMeasure(Vector3.zero, Vector3.forward * side, Vector3.right * side, out var area));
+                Assert.True(tutorial.Place(area, .7f, reach, 2));
+                Assert.That(tutorial.Stride, Is.GreaterThan(0));
+                if (side == 9) Assert.That(tutorial.Stride, Is.EqualTo(.7f).Within(.0001f));
+                else Assert.That(tutorial.Stride, Is.LessThan(.7f));
+                var pose = area.PlayfieldPose(tutorial.Map, tutorial.Anchor, tutorial.Stride, 1.65f);
+                bool Fits(Vector3 point) => area.ContainsLocal(area.ToRoom(pose.position + pose.rotation * point));
+                for (int beat = 0; beat < 512; ++beat)
+                    Assert.True(Fits(tutorial.Map.TrailPosition(beat, tutorial.Stride)));
+                foreach (var n in tutorial.Map.Notes)
+                    for (double beat = n.Beat; beat <= n.EndBeat; beat += .25)
+                        Assert.True(Fits(tutorial.Map.WorldPosition(n, beat, reach, tutorial.Stride)), n.Beat.ToString());
+                Assert.That(tutorial.Facing.eulerAngles.y, Is.EqualTo(80f).Within(.001f));
+            }
+        }
+
+        [Test]
+        public void CrossingsDoNotRetriggerOrCatchUpAfterSkips()
+        {
+            Assert.True(TutorialDemo.Crossed(63.9, 64, 64, 196));
+            Assert.False(TutorialDemo.Crossed(64, 64.05, 64, 196));
+            Assert.False(TutorialDemo.Crossed(60, 64.1, 64, 196));
+            Assert.False(TutorialDemo.Crossed(double.NaN, 64.1, 64, 196));
+        }
+
+        [UnityTest]
+        public IEnumerator InvitationPosterPauseAndFullMissPlaythrough()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var settings = new RhythmRoomTests();
+            settings.SetRoomSettingDefaults();
+            try
+            {
+                PlayerPrefs.DeleteKey(RhythmTutorial.InvitationPreference);
+                PlayerPrefs.SetInt("Freeman.Room.ScrollSpeedTenths", 20);
+                var game = RhythmRoomTests.CreateRoomGame();
+                var room = (RhythmRoom)typeof(RhythmGame).GetField("room", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(game);
+                var head = game.head;
+                var root = game.transform.Find("Freeman Room (Runtime)");
+                bool Tick(bool a = false, bool b = false, bool x = false) => room.Update(a, b, x, default);
+                void Calibrate()
+                {
+                    head.position = Vector3.up * 1.65f;
+                    Tick(true); // boundary
+                    Tick(true);
+                    head.position += Vector3.forward * 2;
+                    Tick(true);
+                    head.position += Vector3.right * 2;
+                    Tick(true);
+                    Tick(true);
+                }
+                head.position = Vector3.up * 1.65f;
+                Tick(); Tick(true);
+                Calibrate();
+                Assert.That(head.Find("Room instructions/Heading").GetComponent<Text>().text, Does.Contain("练一下"));
+                Assert.False(room.InLobby);
+                Tick(b: true);
+                Assert.True(room.InLobby);
+                Assert.That(PlayerPrefs.GetInt(RhythmTutorial.InvitationPreference), Is.EqualTo(1));
+                Tick(x: true);
+                yield return null;
+                Calibrate();
+                Assert.True(room.InLobby);
+                Tick();
+                var poster = root.Find("Selection hall/Tutorial poster");
+                var ray = new MenuRay(new Ray(poster.position - poster.forward * .25f, poster.forward), true);
+                room.UpdateWithRays(false, false, false, default, ray, default);
+                Assert.False(room.InLobby);
+                Assert.False(Tick(true), "Outside the start circle");
+                var tutorial = (RhythmTutorial)room.GetType().GetField("tutorial", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(room);
+                Assert.That(RhythmRoomArea.Extend(Vector3.zero, Vector3.forward * 2, new Vector3(2, 0, 2), out var area), Is.EqualTo(RhythmRoomArea.Check.Valid));
+                var start = area.ToWorld(tutorial.Anchor, 1.65f);
+                head.rotation = area.Rotation * tutorial.Facing;
+                head.position = start;
+                Assert.True(Tick(true));
+                Assert.True(game.TutorialPlaying);
+                Assert.AreEqual(1.25, game.NoteApproachSeconds, .0001);
+                Assert.That(game.SongSeconds, Is.LessThan(0));
+                var captions = head.Find("Tutorial captions");
+                var stage = game.transform.Find("Freeman Playfield (Runtime)");
+                var demo = stage.Find("Tutorial demonstration");
+                var corridor = stage.Find("Movement corridor");
+                var label = captions.Find("Caption").GetComponent<Text>();
+                double previous = 0;
+                void At(double beat)
+                {
+                    double target = game.Map.BeatToSeconds(beat);
+                    while (previous + .125 < target)
+                    {
+                        previous += .125;
+                        game.RecordingFrameSeconds = previous;
+                        game.SendMessage("LateUpdate");
+                    }
+                    game.RecordingFrameSeconds = previous = target;
+                    game.SendMessage("LateUpdate");
+                }
+                void CheckWallScores(bool visible)
+                {
+                    var walls = stage.Find("Playfield walls");
+                    Assert.AreEqual(4, walls.childCount);
+                    foreach (Transform wall in walls)
+                    {
+                        Assert.True(wall.Find("Grid").gameObject.activeInHierarchy);
+                        Assert.AreEqual(visible, wall.Find("Scoreboard").gameObject.activeInHierarchy);
+                    }
+                }
+                At(3);
+                CheckWallScores(false);
+                Assert.That(label.text, Does.Contain("欢迎"));
+                Assert.That(RhythmRoomArea.Horizontal(demo.position - head.position).magnitude, Is.EqualTo(2 * game.reach).Within(.001));
+                At(24);
+                Assert.That(label.text, Does.Contain("Tap"));
+                var hand = demo.Find("Instructor/Screen left hand");
+                Assert.Less(hand.localPosition.x, 0);
+                Assert.Less(Vector3.Distance(hand.position, demo.Find("Tap circle").position), .001f);
+                Assert.That(game.Judge.Score, Is.Zero);
+                At(56);
+                CheckWallScores(true);
+                Assert.False(demo.gameObject.activeSelf);
+                At(101);
+                var hip = demo.Find("Instructor/Hips");
+                var firstHip = hip.position;
+                At(110);
+                Assert.Greater(Vector3.Distance(hip.position, firstHip), .1f);
+                Assert.True(demo.gameObject.activeSelf);
+                Assert.False(corridor.gameObject.activeInHierarchy);
+                head.position = start + Vector3.right * 5;
+                At(110);
+                Assert.AreEqual(SessionState.Paused, game.State);
+                Assert.False(demo.gameObject.activeSelf);
+                Assert.That(captions.GetComponent<CanvasGroup>().alpha, Is.Zero);
+                head.position = start;
+                Tick(x: true);
+                At(110);
+                Assert.True(demo.gameObject.activeSelf);
+                At(119);
+                Assert.False(demo.gameObject.activeSelf);
+                Assert.True(corridor.gameObject.activeInHierarchy);
+                At(200);
+                var arrow = demo.Find("Flick silhouette");
+                Assert.True(arrow.gameObject.activeInHierarchy);
+                Assert.Less(Vector3.Dot(arrow.up, demo.right), 0);
+                Assert.Less(arrow.up.y, 0);
+                At(265.5);
+                CheckWallScores(false);
+                Assert.That(label.text, Does.Contain("Hold"));
+                Assert.Less(Vector3.Distance(hand.position, demo.Find("Demo cursor").position), .001f);
+                At(352);
+                CheckWallScores(true);
+                Assert.False(demo.gameObject.activeSelf);
+                Assert.That(captions.GetComponent<CanvasGroup>().alpha, Is.Zero);
+                At(512);
+                Assert.AreEqual(SessionState.Playing, game.State);
+                At(515);
+                Assert.That(game.Judge.Misses, Is.EqualTo(112));
+                Assert.That(game.State, Is.EqualTo(SessionState.Finished));
+                Assert.That(game.SongSeconds, Is.LessThan(game.music.length - 20));
+                var results = head.Find("Freeman Results");
+                Assert.True(results.gameObject.activeInHierarchy);
+                Assert.That(results.Find("Result heading").GetComponent<Text>().text, Is.EqualTo("新手教程完成"));
+                Assert.That(results.Find("Result actions").GetComponent<Text>().text, Does.Not.Contain("重试"));
+                Assert.That(results.Find("TAP miss").GetComponent<Text>().text, Is.EqualTo("50"));
+                Assert.That(results.Find("FLICK miss").GetComponent<Text>().text, Is.EqualTo("28"));
+                Assert.That(results.Find("HOLD miss").GetComponent<Text>().text, Is.EqualTo("34"));
+                Tick(b: true);
+                Assert.True(room.InLobby);
+                Assert.False(game.TutorialPlaying);
+                Assert.IsNull(game.Map);
+            }
+            finally { settings.RestoreRoomSettings(); }
+            yield return new ExitPlayMode();
+        }
+    }
+}

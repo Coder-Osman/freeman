@@ -20,7 +20,7 @@ namespace Freeman.Tests
         const string NoteHeightPreference = "Freeman.Room.NoteHeightOffsetCentimetres";
         const string VibrationPreference = "Freeman.Room.VibrationPercent";
         const string RealityWeightPreference = "Freeman.Room.RealityWeightPercent";
-        int? previousVibration, previousWeight;
+        int? previousVibration, previousWeight, previousInvitation;
         const string RealityBackgroundPreference = "Freeman.Room.RealityBackground";
         const string ScrollSpeedPreference = "Freeman.Room.ScrollSpeedTenths";
         const string PredictionPreference = "Freeman.Room.TapPredictionCentiseconds";
@@ -34,6 +34,9 @@ namespace Freeman.Tests
         [SetUp]
         public void SetRoomSettingDefaults()
         {
+            previousInvitation = PlayerPrefs.HasKey(RhythmTutorial.InvitationPreference)
+                ? PlayerPrefs.GetInt(RhythmTutorial.InvitationPreference) : (int?)null;
+            PlayerPrefs.SetInt(RhythmTutorial.InvitationPreference, 1);
             previousWeight = PlayerPrefs.HasKey(RealityWeightPreference) ? PlayerPrefs.GetInt(RealityWeightPreference) : (int?)null;
             PlayerPrefs.DeleteKey(RealityWeightPreference);
             previousVibration = PlayerPrefs.HasKey(VibrationPreference) ? PlayerPrefs.GetInt(VibrationPreference) : (int?)null;
@@ -67,6 +70,8 @@ namespace Freeman.Tests
         [TearDown]
         public void RestoreRoomSettings()
         {
+            if (previousInvitation.HasValue) PlayerPrefs.SetInt(RhythmTutorial.InvitationPreference, previousInvitation.Value);
+            else PlayerPrefs.DeleteKey(RhythmTutorial.InvitationPreference);
             if (previousWeight.HasValue) PlayerPrefs.SetInt(RealityWeightPreference, previousWeight.Value);
             else PlayerPrefs.DeleteKey(RealityWeightPreference);
             if (previousVibration.HasValue) PlayerPrefs.SetInt(VibrationPreference, previousVibration.Value);
@@ -1343,10 +1348,11 @@ namespace Freeman.Tests
             var gekkou = ((System.Array)room.GetType().GetField("songs", privateField).GetValue(room)).GetValue(0);
             var updatePreview = room.GetType().GetMethod("UpdatePreview", privateField);
             void PreviewAt(object song, double dspTime) => updatePreview.Invoke(room, new object[] { song, dspTime });
-            PreviewAt(null, 10);
-            PreviewAt(gekkou, 10);
+            double previewStart = AudioSettings.dspTime;
+            PreviewAt(null, previewStart);
+            PreviewAt(gekkou, previewStart);
             int startSample = (int)System.Math.Round(57.5769230769 * previewClip.frequency);
-            double end = 10 + (previewClip.samples - startSample) / (double)previewClip.frequency;
+            double end = previewStart + (previewClip.samples - startSample) / (double)previewClip.frequency;
             previewAudio.Stop();
             PreviewAt(gekkou, end + 1.99);
             Assert.That(previewAudio.isPlaying, Is.False);

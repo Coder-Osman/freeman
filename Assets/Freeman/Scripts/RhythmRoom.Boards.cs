@@ -240,6 +240,13 @@ namespace Freeman
                 ReturnHome();
                 return false;
             }
+            bool openTutorial = CheckWallCard(tutorialPoster.Rect, left, right, out bool overTutorial);
+            tutorialPoster.Hover(overTutorial);
+            if (openTutorial)
+            {
+                EnterTutorial();
+                return false;
+            }
             if (focused != null && direction.y != 0)
             {
                 int before = focused.Selected;

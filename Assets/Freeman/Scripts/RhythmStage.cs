@@ -22,6 +22,11 @@ namespace Freeman
         readonly View[] views;
         readonly LineRenderer[] tapPredictionRays = new LineRenderer[2];
         readonly Text title, message, hint;
+        readonly TutorialDemo demo;
+        float floorY;
+        readonly Text caption;
+        readonly CanvasGroup captionGroup;
+        bool ChineseResults => game.AutoPlaying || game.TutorialPlaying;
         readonly PlayfieldWalls walls;
         readonly GameObject resultsPanel;
         readonly Text resultSong, resultScore, resultMeta, resultHoldStatus;
@@ -127,6 +132,27 @@ namespace Freeman
             message = MakeText("Feedback", rect, new Vector2(0, -24), 30, new Color(1,.85f,.4f));
             hint = MakeText("Instructions", rect, new Vector2(0, -104), 23, new Color(.7f,.8f,.9f));
             title.text = "FREEMAN / " + game.DisplayTitle;
+            var songFont = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
+            if (game.TutorialPlaying)
+            {
+                demo = new TutorialDemo(game, Root, tap, flick, holdMaterial);
+                var banner = new GameObject("Tutorial captions", typeof(RectTransform), typeof(Canvas), typeof(Image), typeof(CanvasGroup));
+                var strip = banner.GetComponent<RectTransform>();
+                strip.SetParent(owner.head, false);
+                strip.localPosition = new Vector3(0, .59f, 1.65f);
+                strip.localScale = Vector3.one * .00165f;
+                strip.sizeDelta = new Vector2(800, 68);
+                banner.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+                var tint = banner.GetComponent<Image>();
+                tint.color = new Color(.025f, .045f, .075f, .82f);
+                tint.raycastTarget = false;
+                captionGroup = banner.GetComponent<CanvasGroup>();
+                captionGroup.alpha = 0;
+                caption = MakeText("Caption", strip, Vector2.zero, 29, Color.white);
+                caption.rectTransform.sizeDelta = new Vector2(780, 66);
+                caption.font = songFont;
+                caption.supportRichText = true;
+            }
 
             resultsPanel = new GameObject("Freeman Results", typeof(RectTransform), typeof(Canvas));
             resultsPanel.transform.SetParent(owner.head, false);
@@ -152,10 +178,10 @@ namespace Freeman
             resultSong = MakeResultText("Song and difficulty", resultsRect, 0, 240, 900, 26, Color.white);
             resultScore = MakeResultText("Final score", resultsRect, 0, 170, 900, 50, Color.white);
             resultMeta = MakeResultText("Run summary", resultsRect, 0, 112, 900, 24, new Color(.75f,.82f,.9f));
-            MakeResultText("Type heading", resultsRect, -335, 32, 250, 22, new Color(.7f,.78f,.86f), TextAnchor.MiddleLeft).text = game.AutoPlaying ? "音符类型" : "NOTE TYPE";
-            MakeResultText("Perfect heading", resultsRect, -90, 32, 210, 22, new Color(.46f,.95f,.81f)).text = game.AutoPlaying ? "完美" : "PERFECT";
-            MakeResultText("Good heading", resultsRect, 150, 32, 210, 22, new Color(1,.78f,.38f)).text = game.AutoPlaying ? "良好" : "GOOD";
-            MakeResultText("Miss heading", resultsRect, 370, 32, 180, 22, new Color(1,.43f,.47f)).text = game.AutoPlaying ? "漏击" : "MISS";
+            MakeResultText("Type heading", resultsRect, -335, 32, 250, 22, new Color(.7f,.78f,.86f), TextAnchor.MiddleLeft).text = ChineseResults ? "音符类型" : "NOTE TYPE";
+            MakeResultText("Perfect heading", resultsRect, -90, 32, 210, 22, new Color(.46f,.95f,.81f)).text = ChineseResults ? "完美" : "PERFECT";
+            MakeResultText("Good heading", resultsRect, 150, 32, 210, 22, new Color(1,.78f,.38f)).text = ChineseResults ? "良好" : "GOOD";
+            MakeResultText("Miss heading", resultsRect, 370, 32, 180, 22, new Color(1,.43f,.47f)).text = ChineseResults ? "漏击" : "MISS";
             string[] rowLabels = { "TAP", "FLICK", "HOLD" };
             Color[] rowColors = { new Color(.45f,.76f,1), new Color(1,.48f,.42f), new Color(.83f,.86f,.92f) };
             for (int row = 0; row < rowLabels.Length; row++)
@@ -179,23 +205,23 @@ namespace Freeman
             var resultActions = MakeResultText("Result actions", resultsRect, 0, -320, 900, 22, new Color(.68f,.78f,.88f));
             resultActions.text = game.UsesRoom ? "A AT START MARK: REPLAY     /     B: SONG SELECT" : "ENTER / A: REPLAY";
             // Built-in songs also have CJK titles in the HUD, pause and results views.
-            var songFont = Resources.Load<Font>("FreemanUI/NotoSansSC-Regular");
             title.font = resultSong.font = songFont;
             resultSong.supportRichText = title.supportRichText = false;
-            if (game.AutoPlaying || game.Map.AudioEnd.HasValue)
+            if (ChineseResults || game.Map.AudioEnd.HasValue)
             {
                 var font = songFont;
                 title.font = resultSong.font = resultActions.font = hint.font = message.font = font;
                 resultActions.text = game.AutoPlaying ? "A  再播一次        B  返回选曲" : "A 重试    /    B 返回工坊";
-                if (game.AutoPlaying)
+                if (ChineseResults)
                 {
-                    title.text = "自动演奏   /   " + game.DisplayTitle;
+                    title.text = (game.TutorialPlaying ? "新手教程   /   " : "自动演奏   /   ") + game.DisplayTitle;
                     foreach (var label in resultsPanel.GetComponentsInChildren<Text>()) label.font = font;
-                    heading.text = "自动演奏结束";
+                    heading.text = game.TutorialPlaying ? "新手教程完成" : "自动演奏结束";
                     resultCells[0, 0].text = "点击";
                     resultCells[1, 0].text = "滑击";
                     resultCells[2, 0].text = "长按";
-                    if (game.RoomPreview) resultActions.text = "回车  再播一次        F5  返回选曲";
+                    if (game.TutorialPlaying) resultActions.text = game.RoomPreview ? "F5  返回大厅" : "B  返回大厅";
+                    else if (game.RoomPreview) resultActions.text = "回车  再播一次        F5  返回选曲";
                 }
             }
             resultsPanel.SetActive(false);
@@ -253,6 +279,7 @@ namespace Freeman
 
         public void Place(Pose pose, RhythmRoomArea room)
         {
+            floorY = room.Origin.y;
             unbounded = room.IsUnbounded;
             PlacePlayfield(pose, room.Origin.y + .012f,
                 unbounded ? null : RhythmRoomArea.Translate(room.Area, -room.ToRoom(pose.position)));
@@ -268,7 +295,7 @@ namespace Freeman
             // In the workshop the chart origin is the floor, not the player's eyes.
             float eyes = game.Map.AudioEnd.HasValue ? game.head.position.y : pose.position.y + .05f;
             walls.Place(clip ?? VirtualWalls(side), floorHeight, eyes, clip.HasValue ? RhythmRoomArea.CornerRadius : 0);
-            if (side <= .0001f)
+            if (game.TutorialPlaying || side <= .0001f)
             {
                 floor.gameObject.SetActive(false);
                 return;
@@ -307,8 +334,15 @@ namespace Freeman
             if (game.AutoPlaying) RenderAutoPlay(beat, active);
             corridor?.BeginFrame();
             bool playing = game.State == SessionState.Playing && seconds >= 0;
+            var lesson = demo != null ? RhythmTutorial.At(beat) : null;
+            if (demo != null)
+            {
+                demo.Render(lesson, beat, playing, floorY);
+                captionGroup.alpha = playing && lesson != null ? lesson.Opacity(beat) : 0;
+                if (lesson != null) caption.text = lesson.Caption(beat);
+            }
             walls.Render(game.State, game.Judge, playing && !game.AutomaticHits && game.Feedback != "GET READY"
-                ? game.Feedback : "");
+                ? game.Feedback : "", showScores: lesson == null);
             if (game.State == SessionState.Finished && resultsPanel.activeSelf) return;
             for (int index = 0; index < tapPredictionRays.Length; index++)
             {
@@ -370,14 +404,14 @@ namespace Freeman
                     }
                 }
             }
-            corridor?.Render(seconds, game.State, unbounded && game.Map.Sphere == null);
+            corridor?.Render(seconds, game.State, lesson != null || (unbounded && game.Map.Sphere == null));
             var judge = game.Judge;
             if (game.State == SessionState.Finished)
             {
                 prompts.gameObject.SetActive(false);
                 resultSong.text = game.UsesRoom ? game.DisplayTitle : $"{game.DisplayTitle}  /  {game.Map.Name}";
                 resultScore.text = $"{judge.Score:000000}";
-                resultMeta.text = game.AutoPlaying ? $"最高连击  {judge.MaxCombo}     /     音符总数  {game.Map.Notes.Length}"
+                resultMeta.text = ChineseResults ? $"最高连击  {judge.MaxCombo}     /     音符总数  {game.Map.Notes.Length}"
                     : $"MAX COMBO  {judge.MaxCombo}     /     NOTES  {game.Map.Notes.Length}";
                 resultCells[0, 1].text = judge.TapPerfect.ToString();
                 resultCells[0, 2].text = judge.TapGood.ToString();
@@ -388,7 +422,7 @@ namespace Freeman
                 resultCells[2, 1].text = judge.HoldPerfect.ToString();
                 resultCells[2, 2].text = judge.HoldGood.ToString();
                 resultCells[2, 3].text = judge.HoldMiss.ToString();
-                resultHoldStatus.text = game.AutoPlaying ? $"长按完成  {judge.HoldsCompleted}     /     中断  {judge.HoldsBroken}"
+                resultHoldStatus.text = ChineseResults ? $"长按完成  {judge.HoldsCompleted}     /     中断  {judge.HoldsBroken}"
                     : $"HOLD PATH   COMPLETE  {judge.HoldsCompleted}     /     BROKEN  {judge.HoldsBroken}";
                 resultsPanel.SetActive(true);
                 return;
@@ -433,7 +467,7 @@ namespace Freeman
             return obj.transform;
         }
 
-        static LineRenderer MakeLine(string name, Material material, Transform parent, float width, int count)
+        internal static LineRenderer MakeLine(string name, Material material, Transform parent, float width, int count)
         {
             var obj = new GameObject(name); obj.transform.SetParent(parent, false);
             var line = obj.AddComponent<LineRenderer>(); line.sharedMaterial = material;
@@ -472,6 +506,7 @@ namespace Freeman
             corridor?.Dispose();
             walls.Dispose();
             if (prompts != null) Object.Destroy(prompts.gameObject);
+            if (captionGroup) Object.Destroy(captionGroup.gameObject);
             if (resultsPanel != null) Object.Destroy(resultsPanel);
             if (Root != null) Object.Destroy(Root.gameObject);
         }
