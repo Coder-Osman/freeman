@@ -1157,9 +1157,9 @@ namespace Freeman.Tests
             for (int index = 0; index < 26; index++) { Tick(stick: Vector2.left); Tick(); }
             Assert.That(PlayerPrefs.GetInt(PredictionPreference), Is.Zero);
             Tick(stick: Vector2.down); Tick();
-            Assert.That(Shown(), Does.Contain("> 滑击与滑条厚度   30 厘米"));
+            Assert.That(Shown(), Does.Contain("> 长条滑击半径   30 厘米"));
             Tick(stick: Vector2.right); Tick();
-            Assert.That(Shown(), Does.Contain("> 滑击与滑条厚度   31 厘米"));
+            Assert.That(Shown(), Does.Contain("> 长条滑击半径   31 厘米"));
             Assert.That(PlayerPrefs.GetInt(FlickThicknessPreference), Is.EqualTo(31));
             Assert.That(RhythmRoom.FlickHitRadius, Is.EqualTo(.31f).Within(.00001f));
             Tick(stick: Vector2.down); Tick();

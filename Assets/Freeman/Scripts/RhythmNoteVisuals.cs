@@ -240,19 +240,8 @@ namespace Freeman
             return points;
         }
 
-        public static Quaternion Rotation(Beatmap map, Beatmap.Note note, double sampleBeat, float reach)
-        {
-            if (note.Position.HasValue)
-            {
-                if (!note.StrikeDirection.HasValue) return note.Orientation;
-                var direction = Quaternion.Inverse(note.Orientation) * note.StrikeDirection.Value;
-                return note.Orientation * Quaternion.AngleAxis(-Mathf.Atan2(direction.x, direction.y) * Mathf.Rad2Deg, Vector3.forward);
-            }
-            // The authored head is a fixed plane, independent of the moving hold cursor.
-            float heading = (float)map.TrailAt(note.Beat).Heading + note.Yaw;
-            return Quaternion.Euler(note.Pitch,heading,0) *
-                Quaternion.AngleAxis(-(note.Swing ?? 0),Vector3.forward);
-        }
+        public static Quaternion Rotation(Beatmap map, Beatmap.Note note, double sampleBeat, float reach) =>
+            map.HeadRotation(note);
 
         public static bool ShowHoldCursor(Beatmap.Note note, NoteState state) =>
             note.Hold.Length > 1 && (state == NoteState.Holding || state == NoteState.Hit);

@@ -287,6 +287,21 @@ namespace Freeman
             Quaternion.Euler(0, (float)-TrailAt(viewBeat).Heading, 0) *
             (WorldPosition(note, sampleBeat, reach) - TrailPosition(viewBeat, reach));
 
+        // Rendering and the standalone Flick box share the exact authored pose.
+        internal Quaternion HeadRotation(Note note)
+        {
+            if (note.Position.HasValue)
+            {
+                if (!note.StrikeDirection.HasValue) return note.Orientation;
+                var direction = Quaternion.Inverse(note.Orientation) * note.StrikeDirection.Value;
+                return note.Orientation * Quaternion.AngleAxis(-Mathf.Atan2(direction.x, direction.y) * Mathf.Rad2Deg, Vector3.forward);
+            }
+            // The authored head is a fixed plane, independent of the moving hold cursor.
+            float heading = (float)TrailAt(note.Beat).Heading + note.Yaw;
+            return Quaternion.Euler(note.Pitch,heading,0) *
+                Quaternion.AngleAxis(-(note.Swing ?? 0),Vector3.forward);
+        }
+
         public Vector3 WorldSwingDirection(Note note)
         {
             if (note.StrikeDirection is Vector3 direction) return direction;

@@ -439,9 +439,8 @@ namespace Freeman.Tests
             Assert.AreEqual(2000, judge.Score);
         }
 
-        [TestCase(.25f, Judgement.Miss)]
-        [TestCase(.40f, Judgement.Perfect)]
-        public void MixedHitGekkouDownstrokeRespectsFlickRadius(float radius, Judgement expectedFlick)
+        [TestCase(.05f)] [TestCase(.40f)]
+        public void MixedHitGekkouDownstrokeUsesFlickBoxRegardlessOfHoldRadius(float radius)
         {
             string folder = Path.Combine(Application.dataPath, "Freeman/Resources/FreemanSongs/Gekkou");
             var map = Beatmap.Parse(File.ReadAllText(Path.Combine(folder, "index.json")),
@@ -466,7 +465,8 @@ namespace Freeman.Tests
                 judge.Step(time, new HandSample(true, point, previous, 1f / 90, speed), Off);
                 previous = point;
             }
-            CollectionAssert.AreEqual(new[] { (tap, Judgement.Good), (flick, expectedFlick) }, results);
+            // The downstroke at the Tap is about 34 cm lateral to the next Flick.
+            CollectionAssert.AreEqual(new[] { (tap, Judgement.Good), (flick, Judgement.Miss) }, results);
         }
 
         [Test] public void StationaryUnpressedHandDoesNotAutoPlay()
@@ -1275,27 +1275,72 @@ namespace Freeman.Tests
             j.Step(.40,new HandSample(true,p,p-Vector3.up*.05f,.02f),Off);Assert.AreEqual(1000,j.Score);
         }
 
-        [TestCase(.299f, 1000)] [TestCase(.30f, 1000)] [TestCase(.301f, 0)]
-        public void DefaultFlickIncludesTheThirtyCentimetreBoundary(float distance, int score)
+        [TestCase(.25f, .40f, .25f, true)]
+        [TestCase(-.25f, -.40f, -.25f, true)]
+        [TestCase(.251f, 0f, 0f, false)] [TestCase(-.251f, 0f, 0f, false)]
+        [TestCase(0f, .401f, 0f, false)] [TestCase(0f, -.401f, 0f, false)]
+        [TestCase(0f, 0f, .251f, false)] [TestCase(0f, 0f, -.251f, false)]
+        public void StandaloneFlickBoxIncludesFacesAndCorners(float x, float y, float z, bool hit)
         {
             var judge = new RhythmJudge(Single(",\"swing\":0"), .7f);
-            Vector3 point = Vector3.forward * .7f + Vector3.right * distance;
-            judge.Step(.38, new HandSample(true, point, point - Vector3.up * .05f, .02f), Off);
-            Assert.That(judge.Score, Is.EqualTo(score));
+            // Upward arrow seen head-on: strike up, normal away, transverse left.
+            var point = Vector3.forward * .7f + new Vector3(-z, x, y);
+            judge.Step(.38, new HandSample(true, point, point, .02f, Vector3.up), Off);
+            Assert.AreEqual(hit ? NoteState.Hit : NoteState.Pending, judge.States[0]);
         }
 
-        [TestCase(.24f, 1000)] [TestCase(.26f, 0)]
-        public void FlickThicknessControlsDistanceFromGesture(float lateralOffset, int expectedScore)
+        [TestCase(false)] [TestCase(true)]
+        public void StandaloneFlickBoxRotatesWithPlaneAndDiagonalStrike(bool workshop)
         {
-            var target = Vector3.forward * .7f;
-            var direction = Vector3.up;
-            var offset = Vector3.right * lateralOffset;
-            var hand = new HandSample(true, target + offset, target + offset - direction * .05f, .02f, true);
-            var judge = new RhythmJudge(Single(",\"swing\":0"), .7f, flickHitRadius: .25f);
+            var map = Parse("[{\"t\":1,\"x\":25,\"y\":20,\"swing\":45}]", "[{\"t\":0,\"w\":45},{\"t\":2}]");
+            var note = map.Notes[0];
+            var plane = Quaternion.Euler(note.Pitch, (float)map.TrailAt(note.Beat).Heading + note.Yaw, 0);
+            if (workshop)
+            {
+                note.Position = new Vector3(1, 2, 3);
+                note.Orientation = plane = Quaternion.Euler(35, -65, 10);
+                note.StrikeDirection = plane * (Vector3.up + Vector3.right).normalized;
+            }
+            var target = map.WorldPosition(note, note.Beat, .7f);
+            Vector3 strike = plane * (Vector3.up + Vector3.right).normalized;
+            Vector3 across = plane * (Vector3.up + Vector3.left).normalized;
+            Vector3 normal = plane * Vector3.forward;
+            // Both verdicts would be reversed if we ignored the 45-degree swing.
+            Check(strike * .23f + across * .23f + normal * .39f, .05f, NoteState.Hit);
+            Check(across * .26f, .5f, NoteState.Pending);
 
-            judge.Step(.38, hand, Off);
+            void Check(Vector3 offset, float holdRadius, NoteState expected)
+            {
+                var judge = new RhythmJudge(map, .7f, flickHitRadius: holdRadius);
+                Vector3 p = target + offset;
+                judge.Step(map.BeatToSeconds(note.Beat), new HandSample(true, p, p - strike * .01f, .02f), Off);
+                Assert.AreEqual(expected, judge.States[0]);
+            }
+        }
 
-            Assert.AreEqual(expectedScore, judge.Score);
+        [TestCase(0f, .6f, .1f, true)]       // Just grazes the corner.
+        [TestCase(.002f, .602f, .1f, false)] // Axis intervals overlap the box at different times.
+        [TestCase(0f, 0f, -.26f, false)]     // Only the extrapolated ray intersects.
+        [TestCase(0f, 0f, .5f, true)]        // Both samples are outside.
+        public void StandaloneFlickTestsTheActualSweptSegment(float startSide, float endSide, float endUp, bool hit)
+        {
+            var judge = new RhythmJudge(Single(",\"swing\":0"), .7f);
+            var from = new Vector3(startSide, -.5f, .7f);
+            var to = new Vector3(endSide, endUp, .7f);
+            judge.Step(.38, new HandSample(true, to, from, .02f), Off);
+            Assert.AreEqual(hit ? NoteState.Hit : NoteState.Pending, judge.States[0]);
+        }
+
+        [TestCase(.28f, 0f, NoteState.Pending, NoteState.Holding)]
+        [TestCase(0f, .35f, NoteState.Hit, NoteState.Pending)]
+        public void StandaloneBoxAndHoldHeadSphereAreIndependent(float side, float depth, NoteState flick, NoteState hold)
+        {
+            var map = Parse("[{\"t\":0,\"x\":0,\"y\":0,\"swing\":0}," +
+                "{\"t\":0,\"x\":0,\"y\":0,\"swing\":0,\"hold\":[{\"t\":4,\"x\":80,\"y\":0}]}]");
+            var judge = new RhythmJudge(map, .7f);
+            judge.Step(.38, TapAt(new Vector3(side, 0, .7f + depth)), Off);
+            Assert.AreEqual(flick, judge.States[0]);
+            Assert.AreEqual(hold, judge.States[1]);
         }
 
         [TestCase(25f, 0)] [TestCase(35f, 1000)]

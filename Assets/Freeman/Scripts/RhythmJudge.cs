@@ -94,6 +94,7 @@ namespace Freeman
         public readonly float Reach;
         public readonly float Stride;
         public readonly float TapPredictionSeconds;
+        // Radius for Flick-headed Holds and their hidden path samples only.
         public readonly float FlickHitRadius;
         public readonly float FlickDirectionToleranceDegrees;
         public readonly float HoldJudgementRadius;
@@ -335,17 +336,46 @@ namespace Freeman
             if (rightHit.HasValue) RememberHit(rightHit.Value.Index, rightHit.Value.Error, seconds, true, right);
         }
 
-        // Hold heads have the same hit test as their standalone Tap or Flick.
-        // The overlapping body spheres are eligible only after this succeeds.
         bool TryHead(Beatmap.Note note, HandSample hand, Vector3 target, out float distance)
         {
             if (!note.Swing.HasValue) return TryTap(hand, target, TapPredictionSeconds, out distance);
             distance = float.PositiveInfinity;
-            if (!hand.Tracked) return false;
+            if (!hand.Tracked || hand.Velocity.magnitude < .3f) return false;
+
+            // Keep the closest approach for hand selection even with a box-shaped hit region.
             distance = DistanceToSegment(target, hand.Previous, hand.Position);
-            if (distance > FlickHitRadius || hand.Velocity.magnitude < .3f) return false;
+            if (IsFlick(note))
+            {
+                if (!CrossesFlickBox(Map.HeadRotation(note), hand.Previous - target, hand.Position - target))
+                    return false;
+            }
+            else if (distance > FlickHitRadius) return false; // Hold heads retain their full sphere.
+
             float minimumDirectionDot = Mathf.Cos(FlickDirectionToleranceDegrees * Mathf.Deg2Rad);
             return Vector3.Dot(hand.Velocity.normalized, Map.WorldSwingDirection(note)) >= minimumDirectionDot;
+        }
+
+        static bool CrossesFlickBox(Quaternion rotation, Vector3 from, Vector3 to)
+        {
+            // Right-handed chart axes in the Unity glyph: X = up (tip),
+            // Y = forward (away from the player), Z = left (across the arrow).
+            var inverse = Quaternion.Inverse(rotation);
+            Vector3 a = inverse * from;
+            Vector3 b = inverse * to;
+            float enter = 0, exit = 1;
+            return Clip(a.y, b.y, .25f) && Clip(a.z, b.z, .40f) && Clip(-a.x, -b.x, .25f);
+
+            // All three slabs must contain the hand at the same point of the swept segment.
+            bool Clip(float start, float end, float halfExtent)
+            {
+                halfExtent += 1e-6f; // Include the faces after float rotation and translation.
+                if (start == end) return Mathf.Abs(start) <= halfExtent;
+                float t0 = (-halfExtent - start) / (end - start);
+                float t1 = ( halfExtent - start) / (end - start);
+                enter = Mathf.Max(enter, Mathf.Min(t0, t1));
+                exit = Mathf.Min(exit, Mathf.Max(t0, t1));
+                return enter <= exit;
+            }
         }
 
         HoldContact BeginContact(int index, double seconds, bool rightHand)
