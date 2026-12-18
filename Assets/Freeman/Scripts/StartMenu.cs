@@ -32,7 +32,10 @@ namespace Freeman
             beam.widthMultiplier = .0026f;
             beam.useWorldSpace = true;
             RhythmNoteVisuals.SetOpacity(beam, Mint, .88f, new MaterialPropertyBlock());
-            cursor = Disc("Pointer", 0, 0, 16, Ink);
+            cursor = Disc("Pointer", 0, 0, 14, Ink);
+            var outline = cursor.gameObject.AddComponent<Outline>();
+            outline.effectColor = Dark;
+            outline.effectDistance = new Vector2(1.5f, -1.5f);
             Hide();
         }
 
@@ -41,14 +44,6 @@ namespace Freeman
             var tile = Tile(name, x, y, width, height, Surface);
             buttons.Add(tile);
             return tile;
-        }
-
-        protected Image Icon(string name, WorkshopIcon icon, int x, int y, int side, Color color)
-        {
-            var image = Tile(name, x, y, side, side, color);
-            image.type = Image.Type.Simple;
-            image.sprite = icons[icon];
-            return image;
         }
 
         protected abstract int Navigate(Vector2Int step);
@@ -121,7 +116,6 @@ namespace Freeman
             beam.enabled = cursor.enabled = activeHand >= 0 && root.rect.Contains(point);
             if (beam.enabled)
             {
-                cursor.color = buttons[focus].color == Mint ? Dark : Mint;
                 cursor.rectTransform.anchoredPosition = point;
                 beam.SetPosition(0, (activeHand == 0 ? left : right).Ray.origin);
                 beam.SetPosition(1, root.TransformPoint(point));
@@ -134,37 +128,41 @@ namespace Freeman
     {
         internal const int Start = 0, Workshop = 1;
         readonly Text[] labels = new Text[2];
-        readonly Image[] symbols = new Image[2], arrows = new Image[2];
+        readonly Text[] captions = new Text[2];
+        readonly Material plate = Resources.Load<Material>("Freeman/EntranceKey");
         readonly Text trackingWarning;
 
         public StartMenu(RectTransform root, Font font, Material material) : base(root, font, material)
         {
-            var logo = Label("Title", "FREEMAN", -213, 177, 535, 100, Ink, true);
-            logo.fontStyle = FontStyle.BoldAndItalic;
-            int[] bars = { 36, 73, 94, 56, 28 };
-            for (int i = 0; i < bars.Length; i++)
-                Tile("Wave", -278 + i * 19, 177, 13, bars[i], Mint).rectTransform.localRotation = Quaternion.Euler(0, 0, -12);
+            var title = new GameObject("Title");
+            title.transform.SetParent(root, false);
+            title.AddComponent<EntranceTitle>();
+            // Rasterize the small subheadings at twice their canvas resolution.
+            root.GetComponent<Canvas>().scaleFactor = 2f;
 
-            Add(Start, "Start", WorkshopIcon.Tap, "开始游戏");
-            Add(Workshop, "Workshop", WorkshopIcon.Draw, "创意工坊");
+            Add(Start, "Start", "开始游戏", "G A M E   S T A R T");
+            Add(Workshop, "Workshop", "创意工坊", "W O R K S H O P");
             trackingWarning = Label("Tracking", "正在等待地面追踪", -400, -220, 800, 25, Amber, true);
             trackingWarning.enabled = false;
         }
 
-        void Add(int index, string id, WorkshopIcon icon, string text)
+        void Add(int index, string id, string title, string caption)
         {
-            int y = 22 - index * 132;
-            Tile("Edge", 0, y, 754, 104, new Color(.19f,.26f,.32f));
-            Button(id, 0, y, 750, 100);
-            symbols[index] = Icon(id + " icon", icon, -308, y, 58, Mint);
-            labels[index] = Label(id + " label", text, -236, y, 490, 43, Ink);
-            labels[index].fontStyle = FontStyle.Bold;
-            arrows[index] = Icon(id + " arrow", WorkshopIcon.Next, 321, y, 38, Ink);
+            int y = 20 - index * 132;
+            var key = Button(id, 0, y, 640, 124);
+            key.sprite = null;
+            key.type = Image.Type.Simple;
+            key.material = plate;
+            labels[index] = Label(id + " label", title, -169, y + 11, 194, 37, Ink);
+            labels[index].fontStyle = FontStyle.BoldAndItalic;
+            captions[index] = Label(id + " caption", caption, -171, y - 23, 190, 14, Ink);
+            captions[index].fontStyle = FontStyle.Bold;
         }
 
         public void SetTracking(bool tracked, bool calibrated)
         {
             labels[Start].text = calibrated ? "选择章节" : "开始游戏";
+            captions[Start].text = calibrated ? "C H A P T E R S" : "G A M E   S T A R T";
             trackingWarning.enabled = !tracked;
         }
 
@@ -174,10 +172,12 @@ namespace Freeman
             for (int i = 0; i < buttons.Count; i++)
             {
                 bool on = i == focus;
-                buttons[i].color = on ? Mint : Surface;
-                labels[i].color = on ? Dark : Ink;
-                arrows[i].color = on ? Dark : Muted;
-                symbols[i].color = on ? Dark : Mint;
+                // The plate keeps its note colour. Focus strengthens the rim and face.
+                Color tint = i == Start ? new Color(.10f, .66f, 1) : new Color(1, .23f, .56f);
+                tint.a = on ? 1 : .6f;
+                buttons[i].color = tint;
+                labels[i].color = on ? Color.white : Ink;
+                captions[i].color = Color.Lerp(tint, Color.white, on ? .65f : .47f);
             }
         }
     }

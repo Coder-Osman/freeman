@@ -396,6 +396,52 @@ namespace Freeman.Tests
         }
 
         [UnityTest]
+        public IEnumerator EntrancePlaysOncePerVisitAndHoldsTheLandedWord()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var game = RhythmRoomTests.CreateRoomGame();
+            var room = (RhythmRoom)typeof(RhythmGame).GetField("room", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(game);
+            void Tick(bool confirm = false) => room.Update(confirm, false, false, Vector2.zero);
+            Tick();
+            var home = game.transform.Find("Freeman Room (Runtime)/Entry space/Start menu");
+            var title = home.Find("Title").GetComponent<EntranceTitle>();
+            var visual = title.GetComponent<MeshRenderer>();
+            var sound = title.GetComponent<AudioSource>();
+            var mesh = title.GetComponent<MeshFilter>().sharedMesh;
+            Assert.That(visual.sharedMaterial.shader.name, Is.EqualTo("Freeman/Entrance"));
+            Assert.That(visual.sharedMaterial.mainTexture, Is.Not.Null);
+            Assert.That(sound.clip.length, Is.EqualTo(6.35f).Within(.02f));
+            Assert.IsFalse(sound.loop);
+            Assert.IsFalse(visual.enabled);
+            title.ShowPose(1.5);
+            Assert.IsTrue(visual.enabled);
+            title.ShowPose(1.8);
+            Assert.IsFalse(visual.enabled, "The last EE fragments should have cleared before MAN.");
+            title.ShowPose(2.25);
+            Assert.IsTrue(visual.enabled);
+            title.ShowPose(3.75);
+            Assert.IsTrue(visual.enabled);
+            title.ShowPose(4.85);
+            var settled = mesh.vertices;
+            title.ShowPose(60);
+            Tick();
+            Assert.IsTrue(visual.enabled, "A visible menu must not restart on each tick.");
+            CollectionAssert.AreEqual(settled, mesh.vertices);
+
+            Tick(true);
+            Assert.IsFalse(home.gameObject.activeInHierarchy);
+            Assert.IsFalse(sound.isPlaying);
+            room.Update(false, true, false, Vector2.zero);
+            Assert.IsTrue(home.gameObject.activeInHierarchy);
+            Assert.IsFalse(visual.enabled, "Re-entering should replay from the first frame.");
+            Assert.AreSame(mesh, title.GetComponent<MeshFilter>().sharedMesh);
+            Object.Destroy(game.gameObject);
+            yield return null;
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
         public IEnumerator FollowFromThePosterThenReturnToTheSameLobby()
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -416,7 +462,10 @@ namespace Freeman.Tests
             var entry = game.transform.Find("Freeman Room (Runtime)/Entry space");
             var home = entry.Find("Start menu");
             Assert.IsTrue(home.gameObject.activeInHierarchy);
-            Assert.That(home.Find("Title").GetComponent<Text>().text, Is.EqualTo("FREEMAN"));
+            Assert.That(home.Find("Title").GetComponent<EntranceTitle>(), Is.Not.Null);
+            Assert.IsNull(home.Find("Wave"));
+            Assert.That(home.Find("Start caption").GetComponent<Text>().text, Is.EqualTo("G A M E   S T A R T"));
+            Assert.That(home.Find("Workshop caption").GetComponent<Text>().text, Is.EqualTo("W O R K S H O P"));
             Assert.That(home.Find("Controls"), Is.Null);
             Assert.That(home.Find("Tracking").GetComponent<Text>().enabled, Is.False);
             Assert.That(Vector3.Distance(home.position, initial + head.forward * 1.65f - Vector3.up * .14f), Is.LessThan(.0001));
@@ -426,15 +475,20 @@ namespace Freeman.Tests
             Assert.That(home.position, Is.EqualTo(originalPose.position));
             Assert.That(home.rotation, Is.EqualTo(originalPose.rotation));
             head.SetPositionAndRotation(initial, Quaternion.Euler(0, 61, 0));
-            var ray = new MenuRay(new Ray(initial, home.Find("Start").position - initial), false);
+            var startKey = home.Find("Start").GetComponent<Image>();
+            var workshopKey = home.Find("Workshop").GetComponent<Image>();
+            Assert.That(startKey.material.shader.name, Is.EqualTo("Freeman/Entrance Key"));
+            Assert.That(workshopKey.material, Is.SameAs(startKey.material));
+            Assert.That(startKey.color.a, Is.GreaterThan(workshopKey.color.a));
+            var ray = new MenuRay(new Ray(initial, startKey.transform.position - initial), false);
             room.UpdateWithRays(false, false, false, Vector2.zero, default, ray);
             room.UpdateWithRays(false, false, false, Vector2.down, default, ray);
             room.UpdateWithRays(false, false, false, Vector2.down, default, ray);
             Assert.IsNull(home.Find("Auto Play"));
             Assert.IsNull(entry.Find("Auto play selection"));
             Assert.IsFalse(room.ModeShortcut(), "Y cannot bypass calibration from the main menu.");
-            Assert.AreEqual(home.Find("Workshop").GetComponent<Image>().color,
-                home.Find("Start icon").GetComponent<Image>().color, "Resting pointer did not steal stick focus.");
+            Assert.That(workshopKey.color.a, Is.GreaterThan(startKey.color.a),
+                "A resting pointer must not steal stick focus.");
             Tick(); Tick(stick:Vector2.up); Tick();
             var poster = OpenPoster(game, room);
             initial = head.position;
