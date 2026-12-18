@@ -57,8 +57,12 @@ namespace Freeman
             float min = halfAngle > 0 ? -halfAngle : Mathf.Min(Bearing(left, -1), Bearing(right, -1));
             float max = halfAngle > 0 ? halfAngle : Mathf.Max(Bearing(left, 1), Bearing(right, 1));
             string source = halfAngle > 0 ? "calibrated" : "projection";
-            string action = calibration ? $"calibration disappearedDeg={halfAngle + NoteEdgeGuide.SafetyMargin}" : "play";
-            Write(FormattableString.Invariant($"event={action} source={source} playerDeg=[{min:F2},{max:F2}] fovDeg={max - min:F2}") +
+            int limit = NoteEdgeGuide.TriggerHalfAngle(halfAngle);
+            string action = calibration ? $"calibration disappearedDeg={limit}" : "play";
+            string trigger = limit > 0
+                ? FormattableString.Invariant($" triggerDeg=[{-limit:F2},{limit:F2}]")
+                : " triggerDeg=projection";
+            Write(FormattableString.Invariant($"event={action} source={source} playerDeg=[{min:F2},{max:F2}] fovDeg={max - min:F2}") + trigger +
                 FormattableString.Invariant($" triangleInsetDeg={NoteEdgeGuide.TriangleInsetDegrees:F2} circumdiameterDeg={NoteEdgeGuide.CircumdiameterDegrees:F2} triangleAlpha={NoteEdgeGuide.TriangleOpacity:F2}") +
                 FormattableString.Invariant($" fadeStart={NoteEdgeGuide.FadeStart:F1} fadeComplete={NoteEdgeGuide.FadeComplete:F1}"));
             if (camera) Write($"eye={(stereo ? "Left" : "Mono")} {Ranges(left, halfAngle)}");

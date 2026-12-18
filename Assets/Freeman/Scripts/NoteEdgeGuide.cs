@@ -22,23 +22,30 @@ namespace Freeman
             }
         }
 
+        // Keep the saved, narrower view for marker placement. The turn cue
+        // triggers at the red line the player confirmed during calibration.
+        internal static int TriggerHalfAngle(int savedHalfAngle) =>
+            savedHalfAngle > 0 ? Mathf.Min(savedHalfAngle + SafetyMargin, MaxDegrees) : 0;
+
         [System.Flags]
         internal enum Side { None = 0, Left = 1, Right = 2, Both = Left | Right }
 
         internal struct Frame
         {
             readonly double start, full;
-            readonly float slope;
+            readonly float sinLimit, cosLimit;
             readonly Matrix4x4 view, leftClip, rightClip;
             internal float Left { get; private set; }
             internal float Right { get; private set; }
             internal Side Sides => (Left > 0 ? Side.Left : Side.None) | (Right > 0 ? Side.Right : Side.None);
 
-            internal Frame(double noteLead, Matrix4x4 view, Matrix4x4 leftClip, Matrix4x4 rightClip, float halfAngle = 0)
+            internal Frame(double noteLead, Matrix4x4 view, Matrix4x4 leftClip, Matrix4x4 rightClip, int halfAngle = 0)
             {
                 start = FadeStart * noteLead;
                 full = FadeComplete * noteLead;
-                slope = Mathf.Tan(halfAngle * Mathf.Deg2Rad);
+                float limit = TriggerHalfAngle(halfAngle) * Mathf.Deg2Rad;
+                sinLimit = Mathf.Sin(limit);
+                cosLimit = Mathf.Max(0, Mathf.Cos(limit));
                 this.view = view;
                 this.leftClip = leftClip;
                 this.rightClip = rightClip;
@@ -62,20 +69,21 @@ namespace Freeman
             Side Outside(Vector3 target)
             {
                 Vector3 headSpace = view.MultiplyPoint3x4(target);
-                // A perspective divide mirrors points behind the viewer. Use
-                // signed head-space X there, with both turns valid at exactly 180°.
-                if (headSpace.z >= 0)
+                float lateral = Mathf.Abs(headSpace.x);
+                if (sinLimit > 0)
                 {
-                    if (headSpace.z == 0 && Mathf.Abs(headSpace.x) < .00001f) return Side.None;
-                    return Mathf.Abs(headSpace.x) < .00001f ? Side.Both : headSpace.x < 0 ? Side.Left : Side.Right;
+                    // Signed distance to the nearer horizontal boundary. This also
+                    // handles a 90° disappearance angle without tan(90°).
+                    if (lateral * cosLimit + headSpace.z * sinLimit <= .000001f) return Side.None;
                 }
 
-                // Calibration measures head-relative yaw, independent of IPD, depth and pitch.
-                if (slope > 0)
+                // Projecting a point behind the viewer would mirror the turn.
+                if (headSpace.z >= 0)
                 {
-                    if (Mathf.Abs(headSpace.x) <= -headSpace.z * slope + .000001f) return Side.None;
+                    if (lateral < .00001f) return headSpace.z == 0 ? Side.None : Side.Both;
                     return headSpace.x < 0 ? Side.Left : Side.Right;
                 }
+                if (sinLimit > 0) return headSpace.x < 0 ? Side.Left : Side.Right;
 
                 // A note inside either eye's horizontal frustum needs no turn.
                 // Looking above or below a note alone must not request a turn.

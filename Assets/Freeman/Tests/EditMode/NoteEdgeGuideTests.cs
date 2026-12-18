@@ -122,21 +122,38 @@ namespace Freeman.Tests
             frame.Include(NoteState.Pending, .9, new Vector3(sign, 2, -1));
             frame.Include(NoteState.Pending, 1.03, new Vector3(sign * 1.5f, 0, -1));
             Assert.AreEqual(Side.None, frame.Sides);
-            frame.Include(NoteState.Pending, .9, new Vector3(sign * .51f, -1, -.5f));
+            frame.Include(NoteState.Pending, .9, new Vector3(sign * .75f, -1, -.5f));
             Assert.AreEqual((Side)expected, frame.Sides);
         }
 
         [TestCase(-1)]
         [TestCase(1)]
-        public void TriangleInsetDoesNotMoveCalibratedTrigger(int sign)
+        public void TurnCueStartsBeyondTheConfirmedRedLine(int sign)
         {
+            // A 50° red line is saved as 40° per side. The intervening 10°
+            // remain inside the trigger even though the marker is farther in.
             var frame = new NoteEdgeGuide.Frame(.6, Matrix4x4.identity, default, default, 40);
-            Vector3 At(float angle) => new Vector3(sign * Mathf.Tan(angle * Mathf.Deg2Rad), 3, -1);
-            frame.Include(NoteState.Pending, .5, At(39));
-            frame.Include(NoteState.Pending, .5, At(40));
-            Assert.AreEqual(Side.None, frame.Sides);
+            Vector3 At(float degrees) => new Vector3(sign * Mathf.Tan(degrees * Mathf.Deg2Rad), 3, -1);
             frame.Include(NoteState.Pending, .5, At(40.1f));
+            frame.Include(NoteState.Pending, .5, At(49.9f));
+            frame.Include(NoteState.Pending, .5, At(50));
+            Assert.AreEqual(Side.None, frame.Sides);
+            frame.Include(NoteState.Pending, .5, At(50.1f));
             Assert.AreEqual(sign < 0 ? Side.Left : Side.Right, frame.Sides);
+        }
+
+        [TestCase(-1)]
+        [TestCase(1)]
+        public void MaximumCalibrationIncludesTheExactSideButNotBehind(int sign)
+        {
+            var frame = new NoteEdgeGuide.Frame(.6, Matrix4x4.identity, default, default, 80);
+            frame.Include(NoteState.Pending, .5, new Vector3(sign, 0, -.001f));
+            frame.Include(NoteState.Pending, .5, new Vector3(sign, 0, 0));
+            Assert.AreEqual(Side.None, frame.Sides);
+            frame.Include(NoteState.Pending, .5, new Vector3(sign, 0, .001f));
+            Assert.AreEqual(sign < 0 ? Side.Left : Side.Right, frame.Sides);
+            frame.Include(NoteState.Pending, .5, Vector3.forward);
+            Assert.AreEqual(Side.Both, frame.Sides);
         }
 
         [Test]
@@ -171,8 +188,9 @@ namespace Freeman.Tests
                 var rows = File.ReadAllLines(file);
                 Assert.AreEqual(4, rows.Length);
                 StringAssert.Contains("disappearedDeg=50", rows[0]);
-                StringAssert.Contains("playerDeg=[-40.00,40.00] fovDeg=80.00 triangleInsetDeg=4.00 circumdiameterDeg=5.00 triangleAlpha=0.60 fadeStart=1.7 fadeComplete=1.5", rows[0]);
+                StringAssert.Contains("playerDeg=[-40.00,40.00] fovDeg=80.00 triggerDeg=[-50.00,50.00] triangleInsetDeg=4.00 circumdiameterDeg=5.00 triangleAlpha=0.60 fadeStart=1.7 fadeComplete=1.5", rows[0]);
                 StringAssert.Contains("event=play", rows[2]);
+                StringAssert.Contains("triggerDeg=[-50.00,50.00]", rows[2]);
                 StringAssert.Contains("eye=Mono", rows[3]);
                 StringAssert.Contains("leftTriangleDeg=-33.06 rightTriangleDeg=33.06", rows[3]);
                 foreach (var side in new[] { Side.None, Side.Left, Side.Left, Side.Both, Side.Right, Side.None })
