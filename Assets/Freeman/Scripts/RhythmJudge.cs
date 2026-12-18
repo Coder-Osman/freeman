@@ -71,7 +71,7 @@ namespace Freeman
         public const float HitRadius = .14f;
         public const float DefaultHoldJudgementRadius = .18f, MinHoldJudgementRadius = .05f, MaxHoldJudgementRadius = .5f;
         public const float DefaultTapPredictionSeconds = .25f, MinimumTapPredictionSpeed = .25f;
-        public const float DefaultFlickHitRadius = .40f, MinFlickHitRadius = .05f, MaxFlickHitRadius = .5f;
+        public const float DefaultFlickHitRadius = .25f, MinFlickHitRadius = .05f, MaxFlickHitRadius = .5f;
         public const float DefaultFlickDirectionToleranceDegrees = 60f;
         public const float MinFlickDirectionToleranceDegrees = 15f, MaxFlickDirectionToleranceDegrees = 90f;
         const double TimingEpsilon = 1e-9;

@@ -466,12 +466,14 @@ namespace Freeman.Tests
             Assert.AreEqual(2000, judge.Score);
         }
 
-        [Test] public void MixedHitGekkouDownstrokeKeepsLateTapAndFollowingFlick()
+        [TestCase(.25f, Judgement.Miss)]
+        [TestCase(.40f, Judgement.Perfect)]
+        public void MixedHitGekkouDownstrokeRespectsFlickRadius(float radius, Judgement expectedFlick)
         {
             string folder = Path.Combine(Application.dataPath, "Freeman/Resources/FreemanSongs/Gekkou");
             var map = Beatmap.Parse(File.ReadAllText(Path.Combine(folder, "index.json")),
                 File.ReadAllText(Path.Combine(folder, "freedom.json")));
-            var judge = new RhythmJudge(map, .7f);
+            var judge = new RhythmJudge(map, .7f, flickHitRadius: radius);
             int tap = Array.FindIndex(map.Notes, note => note.Beat == 392.5);
             int flick = Array.FindIndex(map.Notes, note => note.Beat == 393);
             var center = map.WorldPosition(map.Notes[tap], 392.5, .7f);
@@ -491,7 +493,7 @@ namespace Freeman.Tests
                 judge.Step(time, new HandSample(true, point, previous, 1f / 90, speed), Off);
                 previous = point;
             }
-            CollectionAssert.AreEqual(new[] { (tap, Judgement.Good), (flick, Judgement.Perfect) }, results);
+            CollectionAssert.AreEqual(new[] { (tap, Judgement.Good), (flick, expectedFlick) }, results);
         }
 
         [Test] public void StationaryUnpressedHandDoesNotAutoPlay()
@@ -708,7 +710,7 @@ namespace Freeman.Tests
         [Test] public void CreditedTailRemainsPlayableWithoutAnotherScoreComboOrImpulse()
         {
             var map = Single(",\"hold\":[{\"t\":4,\"x\":8,\"y\":0}]");
-            var judge = new RhythmJudge(map, .7f, approachSeconds: 2);
+            var judge = new RhythmJudge(map, .7f, flickHitRadius: .4f, approachSeconds: 2);
             var chain = judge.Path(0).Flicks;
             Assert.AreEqual(3, chain.Count);
             var events = new System.Collections.Generic.List<Judgement>();
@@ -747,7 +749,7 @@ namespace Freeman.Tests
             double start = map.BeatToSeconds(0);
             judge.Step(start, TapAt(chain.Center(0)), Off);
             var near = chain.Center(3);
-            var far = near + Vector3.forward * .30f;
+            var far = near + Vector3.forward * (.75f * judge.FlickHitRadius);
             void Cross(double dt, float frontX, float backX)
             {
                 var a = At(near + Vector3.right * frontX, false);
@@ -1300,8 +1302,8 @@ namespace Freeman.Tests
             j.Step(.40,new HandSample(true,p,p-Vector3.up*.05f,.02f),Off);Assert.AreEqual(1000,j.Score);
         }
 
-        [TestCase(.399f, 1000)] [TestCase(.4f, 1000)] [TestCase(.401f, 0)]
-        public void DefaultFlickIncludesTheFortyCentimetreBoundary(float distance, int score)
+        [TestCase(.249f, 1000)] [TestCase(.25f, 1000)] [TestCase(.251f, 0)]
+        public void DefaultFlickIncludesTheTwentyFiveCentimetreBoundary(float distance, int score)
         {
             var judge = new RhythmJudge(Single(",\"swing\":0"), .7f);
             Vector3 point = Vector3.forward * .7f + Vector3.right * distance;
