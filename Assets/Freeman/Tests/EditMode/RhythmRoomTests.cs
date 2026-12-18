@@ -1771,6 +1771,8 @@ namespace Freeman.Tests
 
             Assert.That(game.DisplayTitle, Is.EqualTo("月光  /  13+"));
             // The finish screen can show a replay ring. Replaying must hide it again.
+            typeof(RhythmJudge).GetProperty(nameof(RhythmJudge.HoldsCompleted)).SetValue(game.Judge, 7);
+            typeof(RhythmJudge).GetProperty(nameof(RhythmJudge.HoldsBroken)).SetValue(game.Judge, 2);
             typeof(RhythmGame).GetProperty("State").SetValue(game, SessionState.Finished);
             render.Invoke(stage, new object[] { sample, sample, targetSeconds });
             var results = owner.GetComponentsInChildren<Text>(true).First(t => t.name == "Song and difficulty");
@@ -1790,8 +1792,11 @@ namespace Freeman.Tests
             Assert.AreEqual("漏击", Label("Miss heading"));
             Assert.AreEqual("点击", Label("TAP label"));
             Assert.AreEqual("滑击", Label("FLICK label"));
-            Assert.AreEqual("长按起手", Label("HOLD label"));
-            Assert.That(Label("Hold path summary"), Does.Contain("长按完成").And.Contain("中断"));
+            Assert.AreEqual("长按", Label("HOLD label"));
+            Assert.AreEqual("7", Label("HOLD perfect"));
+            Assert.AreEqual("—", Label("HOLD good"));
+            Assert.AreEqual("2", Label("HOLD miss"));
+            Assert.IsNull(summary.Find("Hold path summary"));
             Assert.That(Label("Result actions"), Does.Contain("回到起点").And.Contain("返回选曲"));
             foreach (var label in summary.GetComponentsInChildren<Text>(true))
                 Assert.AreSame(results.font, label.font, label.name);

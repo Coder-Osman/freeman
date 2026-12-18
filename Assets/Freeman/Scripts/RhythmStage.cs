@@ -33,7 +33,7 @@ namespace Freeman
         readonly PlayfieldWalls walls;
         readonly GameObject resultsPanel;
         readonly Material resultBacking;
-        readonly Text resultSong, resultScore, resultCombo, resultMeta, resultNotes, resultHoldStatus;
+        readonly Text resultSong, resultScore, resultCombo, resultMeta, resultNotes;
         readonly RankAssets ranks = new RankAssets();
         readonly RankWord resultGrade;
         double resultStart;
@@ -248,20 +248,19 @@ namespace Freeman
             MakeResultText("Good heading", resultsRect, 150, -12, 210, 22, new Color(1,.78f,.38f)).text = "良好";
             MakeResultText("Miss heading", resultsRect, 370, -12, 180, 22, new Color(1,.43f,.47f)).text = "漏击";
             string[] rowLabels = { "TAP", "FLICK", "HOLD" };
-            string[] noteNames = { "点击", "滑击", "长按起手" };
+            string[] noteNames = { "点击", "滑击", "长按" };
             Color[] rowColors = { new Color(.45f,.76f,1), new Color(1,.48f,.42f), new Color(.83f,.86f,.92f) };
             for (int row = 0; row < rowLabels.Length; row++)
             {
-                float y = -63 - row * 61;
-                Bar(rowLabels[row] + " row", 0, y, 930, 53, new Color(.145f, .21f, .30f, .32f));
-                Bar(rowLabels[row] + " accent", -463, y, 4, 53, rowColors[row]);
+                float y = -77 - row * 77;
+                Bar(rowLabels[row] + " row", 0, y, 930, 64, new Color(.145f, .21f, .30f, .32f));
+                Bar(rowLabels[row] + " accent", -463, y, 4, 64, rowColors[row]);
                 resultCells[row, 0] = MakeResultText(rowLabels[row] + " label", resultsRect, -319, y, 250, 25, rowColors[row], TextAnchor.MiddleLeft);
                 resultCells[row, 0].text = noteNames[row];
                 resultCells[row, 1] = MakeResultText(rowLabels[row] + " perfect", resultsRect, -90, y, 210, 25, new Color(.46f,.95f,.81f));
                 resultCells[row, 2] = MakeResultText(rowLabels[row] + " good", resultsRect, 150, y, 210, 25, new Color(1,.78f,.38f));
                 resultCells[row, 3] = MakeResultText(rowLabels[row] + " miss", resultsRect, 370, y, 180, 25, new Color(1,.43f,.47f));
             }
-            resultHoldStatus = MakeResultText("Hold path summary", resultsRect, 0, -248, 900, 23, new Color(.83f,.86f,.92f));
             var resultActions = MakeResultText("Result actions", resultsRect, 0, -320, 900, 22, new Color(.68f,.78f,.88f));
             resultActions.text = ResultActions();
             title.font = hint.font = message.font = songFont;
@@ -537,10 +536,10 @@ namespace Freeman
                 resultCells[1, 1].text = judge.FlickPerfect.ToString();
                 resultCells[1, 2].text = judge.FlickGood == 0 ? "—" : judge.FlickGood.ToString();
                 resultCells[1, 3].text = judge.FlickMiss.ToString();
-                resultCells[2, 1].text = judge.HoldPerfect.ToString();
-                resultCells[2, 2].text = judge.HoldGood == 0 ? "—" : judge.HoldGood.ToString();
-                resultCells[2, 3].text = judge.HoldMiss.ToString();
-                resultHoldStatus.text = $"长按完成  {judge.HoldsCompleted}     /     中断  {judge.HoldsBroken}";
+                // The Hold row reports started paths only. HoldMiss also includes missed heads.
+                resultCells[2, 1].text = judge.HoldsCompleted.ToString();
+                resultCells[2, 2].text = "—";
+                resultCells[2, 3].text = judge.HoldsBroken.ToString();
                 resultsPanel.SetActive(true);
                 resultStart = Time.unscaledTimeAsDouble;
                 AnimateResults(resultStart);
