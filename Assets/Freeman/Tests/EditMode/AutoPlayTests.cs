@@ -490,11 +490,21 @@ namespace Freeman.Tests
             title.ShowPose(3.75);
             Assert.IsTrue(visual.enabled);
             title.ShowPose(4.85);
-            var settled = mesh.vertices;
+            // The buffer is sized for the busiest frame. Unused vertices are uninitialized.
+            Vector3[] DrawnVertices()
+            {
+                var draw = mesh.GetSubMesh(0);
+                Assert.Greater(draw.vertexCount, 0);
+                var points = mesh.vertices.Skip(draw.firstVertex).Take(draw.vertexCount).ToArray();
+                Assert.AreEqual(draw.vertexCount, points.Length);
+                Assert.IsTrue(points.All(v => float.IsFinite(v.x) && float.IsFinite(v.y) && float.IsFinite(v.z)));
+                return points;
+            }
+            var settled = DrawnVertices();
             title.ShowPose(60);
             Tick();
             Assert.IsTrue(visual.enabled, "A visible menu must not restart on each tick.");
-            CollectionAssert.AreEqual(settled, mesh.vertices);
+            CollectionAssert.AreEqual(settled, DrawnVertices());
 
             Tick(true);
             Assert.IsFalse(home.gameObject.activeInHierarchy);
