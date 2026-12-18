@@ -146,18 +146,27 @@ namespace Freeman.Tests
                     game.RecordingFrameSeconds = previous = target;
                     game.SendMessage("LateUpdate");
                 }
-                void CheckWallScores(bool visible)
+                void CheckWallScores()
                 {
                     var walls = stage.Find("Playfield walls");
                     Assert.AreEqual(4, walls.childCount);
                     foreach (Transform wall in walls)
                     {
                         Assert.True(wall.Find("Grid").gameObject.activeInHierarchy);
-                        Assert.AreEqual(visible, wall.Find("Scoreboard").gameObject.activeInHierarchy);
+                        var board = wall.Find("Scoreboard");
+                        Assert.True(board.gameObject.activeInHierarchy);
+                        Assert.AreEqual(game.Judge.Score.ToString("000000"), board.Find("Score").GetComponent<Text>().text);
+                        Assert.AreEqual(game.Judge.Combo.ToString("00"), board.Find("Combo").GetComponent<Text>().text);
                     }
                 }
+                var group = captions.GetComponent<CanvasGroup>();
+                At(.5);
+                float fadingIn = group.alpha;
                 At(3);
-                CheckWallScores(false);
+                Assert.That(group.alpha, Is.InRange(.01f, .99f));
+                Assert.That(fadingIn, Is.InRange(.01f, group.alpha - .01f));
+                Assert.That(group.alpha * captions.GetComponent<Image>().color.a, Is.EqualTo(.5f).Within(.05f));
+                CheckWallScores();
                 Assert.That(label.text, Does.Contain("欢迎"));
                 Assert.That(RhythmRoomArea.Horizontal(demo.position - head.position).magnitude, Is.EqualTo(2 * game.reach).Within(.001));
                 At(24);
@@ -167,7 +176,8 @@ namespace Freeman.Tests
                 Assert.Less(Vector3.Distance(hand.position, demo.Find("Tap circle").position), .001f);
                 Assert.That(game.Judge.Score, Is.Zero);
                 At(56);
-                CheckWallScores(true);
+                Assert.That(group.alpha, Is.Zero);
+                CheckWallScores();
                 Assert.False(demo.gameObject.activeSelf);
                 At(101);
                 var hip = demo.Find("Instructor/Hips");
@@ -194,11 +204,11 @@ namespace Freeman.Tests
                 Assert.Less(Vector3.Dot(arrow.up, demo.right), 0);
                 Assert.Less(arrow.up.y, 0);
                 At(265.5);
-                CheckWallScores(false);
+                CheckWallScores();
                 Assert.That(label.text, Does.Contain("Hold"));
                 Assert.Less(Vector3.Distance(hand.position, demo.Find("Demo cursor").position), .001f);
                 At(352);
-                CheckWallScores(true);
+                CheckWallScores();
                 Assert.False(demo.gameObject.activeSelf);
                 Assert.That(captions.GetComponent<CanvasGroup>().alpha, Is.Zero);
                 At(512);

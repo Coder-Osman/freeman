@@ -26,6 +26,7 @@ namespace Freeman
         float floorY;
         readonly Text caption;
         readonly CanvasGroup captionGroup;
+        const float CaptionOpacity = .85f;
         bool ChineseResults => game.AutoPlaying || game.TutorialPlaying;
         readonly PlayfieldWalls walls;
         readonly GameObject resultsPanel;
@@ -139,12 +140,13 @@ namespace Freeman
                 var banner = new GameObject("Tutorial captions", typeof(RectTransform), typeof(Canvas), typeof(Image), typeof(CanvasGroup));
                 var strip = banner.GetComponent<RectTransform>();
                 strip.SetParent(owner.head, false);
-                strip.localPosition = new Vector3(0, .59f, 1.65f);
+                strip.localPosition = new Vector3(0, .32f, 1.65f);
                 strip.localScale = Vector3.one * .00165f;
                 strip.sizeDelta = new Vector2(800, 68);
                 banner.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
                 var tint = banner.GetComponent<Image>();
-                tint.color = new Color(.025f, .045f, .075f, .82f);
+                // The strip is about half opaque after the caption group fades in.
+                tint.color = new Color(.025f, .045f, .075f, .6f);
                 tint.raycastTarget = false;
                 captionGroup = banner.GetComponent<CanvasGroup>();
                 captionGroup.alpha = 0;
@@ -152,6 +154,9 @@ namespace Freeman
                 caption.rectTransform.sizeDelta = new Vector2(780, 66);
                 caption.font = songFont;
                 caption.supportRichText = true;
+                var outline = caption.gameObject.AddComponent<Outline>();
+                outline.effectColor = new Color(0, .01f, .025f, .95f);
+                outline.effectDistance = new Vector2(1.5f, -1.5f);
             }
 
             resultsPanel = new GameObject("Freeman Results", typeof(RectTransform), typeof(Canvas));
@@ -338,11 +343,11 @@ namespace Freeman
             if (demo != null)
             {
                 demo.Render(lesson, beat, playing, floorY);
-                captionGroup.alpha = playing && lesson != null ? lesson.Opacity(beat) : 0;
+                captionGroup.alpha = playing && lesson != null ? CaptionOpacity * lesson.Opacity(beat) : 0;
                 if (lesson != null) caption.text = lesson.Caption(beat);
             }
             walls.Render(game.State, game.Judge, playing && !game.AutomaticHits && game.Feedback != "GET READY"
-                ? game.Feedback : "", showScores: lesson == null);
+                ? game.Feedback : "");
             if (game.State == SessionState.Finished && resultsPanel.activeSelf) return;
             for (int index = 0; index < tapPredictionRays.Length; index++)
             {

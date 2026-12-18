@@ -126,16 +126,11 @@ namespace Freeman
             curved[index].triangles = indices;
         }
 
-        public void Render(SessionState state, RhythmJudge judge, string judgement, bool showScores = true)
+        public void Render(SessionState state, RhythmJudge judge, string judgement)
         {
             bool visible = state == SessionState.Playing || state == SessionState.Paused;
             if (visible != root.gameObject.activeSelf) root.gameObject.SetActive(visible);
             if (!visible) return;
-            // Tutorial captions can cross any of the four boards as the player turns.
-            // Keep the grid visible while the instructor has the floor.
-            if (boards[0].gameObject.activeSelf != showScores)
-                foreach (var board in boards) board.gameObject.SetActive(showScores);
-            if (!showScores) return;
             if (lastScore != judge.Score)
             {
                 lastScore = judge.Score;
