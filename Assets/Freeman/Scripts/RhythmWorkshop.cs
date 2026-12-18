@@ -169,7 +169,7 @@ namespace Freeman
             panel.AddTool(icon, hint, section, index, () => Choose(mode), () => tool == mode);
 
         public void Update(WorkshopHandInput left, WorkshopHandInput right, bool inArea, bool play, bool toggleControls,
-            Vector2 stick, bool recallPanel, bool back, bool followHeld = false, Vector2 direction = default)
+            Vector2 stick, bool recallPanel, bool back, bool followHeld = false, Vector2 direction = default, bool undo = false)
         {
             PollImport();
             pendingLine.enabled = false;
@@ -255,6 +255,12 @@ namespace Freeman
 
             bool stickSeek = inArea && drawing.Count == 0 && !wasAdjustingTime && !panel.Dragging && !recallPanel &&
                 Mathf.Abs(stick.x) > .18f && HasMusic && !busy;
+            if (undo && inArea && HasMusic && !busy && !panel.Dragging && !wasAdjustingTime)
+            {
+                Undo();
+                UpdateVisuals(inArea);
+                return;
+            }
             if (GridOn) StepBeat(stickSeek ? stick.x : 0);
             else if (stickSeek)
                 Seek(time + stick.x * (Mathf.Abs(stick.x) > .8f ? 4 : .5) * Time.unscaledDeltaTime);
@@ -552,8 +558,9 @@ namespace Freeman
             try
             {
                 bool crowded = repairing && !project.FitsHands();
-                WorkshopLibrary.Save(folder, project, crowded);
+                var json = WorkshopLibrary.Save(folder, project, crowded);
                 repairing = crowded;
+                Remember(json);
                 saveFailed = false;
                 if (explicitSave) message = "谱面已保存到头显";
             }

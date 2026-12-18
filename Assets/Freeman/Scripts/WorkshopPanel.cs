@@ -298,7 +298,7 @@ namespace Freeman
             string beat = snap ? $"{(time - song.beatZero) * song.bpm / 60:0.##} 拍" : "占用";
             slots.text = $"{beat}  {hands}/2 手";
             slots.color = hands >= 2 ? Cursor : Ink;
-            shortcuts.text = tip;
+            shortcuts.text = tip + "    A 撤销";
         }
 
         void DrawNotes(double from, double to)

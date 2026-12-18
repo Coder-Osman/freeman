@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using static Freeman.WorkshopProject;
 
@@ -144,11 +145,51 @@ namespace Freeman
             };
         }
 
+        // Reuse the JSON already generated for local autosave. Keep a hard
+        // memory bound and never carry history across songs or delete a file.
+        readonly List<string> history = new List<string>();
+        int historyChars;
+
         void ResetEditing()
         {
-            stepDirection = sampleCount = 0;
+            history.Clear();
+            historyChars = stepDirection = sampleCount = 0;
             calibration = null;
             repairing = project != null && !project.FitsHands();
+            if (project != null) Remember(WorkshopChart.Encode(project, repairing));
+        }
+
+        void Remember(string json)
+        {
+            if (history.Count > 0 && history[history.Count - 1] == json) return;
+            history.Add(json);
+            historyChars += json.Length;
+            while (history.Count > 1 && (history.Count > 21 || historyChars > 4 * 1024 * 1024))
+            {
+                historyChars -= history[0].Length;
+                history.RemoveAt(0);
+            }
+        }
+
+        void Undo()
+        {
+            Pause();
+            dirty = true;
+            if (drawing.Count > 0 || pendingHold != null) { Choose(tool); return; }
+            if (history.Count < 2 && !saveFailed) { message = "没有可撤销的操作"; return; }
+            if (!saveFailed)
+            {
+                historyChars -= history[history.Count - 1].Length;
+                history.RemoveAt(history.Count - 1);
+            }
+            project = WorkshopChart.Decode(history[history.Count - 1], allowCrowdedDraft: true);
+            repairing = !project.FitsHands();
+            selected = deleteCandidate = null;
+            calibration = null;
+            scrubHits.Clear();
+            sampleCount = 0;
+            message = "已撤销";
+            Save();
         }
     }
 }

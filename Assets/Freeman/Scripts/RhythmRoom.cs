@@ -698,7 +698,7 @@ namespace Freeman
                     tracked ? "X 继续试玩" : "正在等待位置追踪", "B 返回工坊");
                 return true;
             }
-            workshop.Update(left, right, tracked, playPause, togglePanel, stick, recallPanel, back, followHeld, direction);
+            workshop.Update(left, right, tracked, playPause, togglePanel, stick, recallPanel, back, followHeld, direction, replay);
             if (workshop.ExitRequested)
             {
                 CloseWorkshop();

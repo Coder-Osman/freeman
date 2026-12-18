@@ -388,13 +388,15 @@ namespace Freeman
             }
         }
 
-        public static void Save(string folder, WorkshopProject project, bool allowCrowdedDraft = false)
+        public static string Save(string folder, WorkshopProject project, bool allowCrowdedDraft = false)
         {
             var file = ChartPath(folder);
             var temporary = file + ".tmp";
-            File.WriteAllText(temporary, WorkshopChart.Encode(project, allowCrowdedDraft));
+            string json = WorkshopChart.Encode(project, allowCrowdedDraft);
+            File.WriteAllText(temporary, json);
             if (File.Exists(file)) File.Replace(temporary, file, null);
             else File.Move(temporary, file);
+            return json;
         }
 
         static string ChartPath(string folder) => Path.Combine(folder, "chart.json");
