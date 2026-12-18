@@ -276,6 +276,7 @@ namespace Freeman
                 if (placementCursor.enabled) placementCursor.transform.SetLocalPositionAndRotation(position, facing);
                 if (right.Pressed)
                 {
+                    dirty = true;
                     if (tool == Tool.Draw) StartDrawing(position);
                     else Place(position, attachment);
                 }
@@ -428,6 +429,7 @@ namespace Freeman
             if (!HasMusic || busy) return;
             Pause();
             time = Math.Max(0, Math.Min(Duration, where));
+            if (message == HandsFull || message.StartsWith("长条中途")) message = "";
             if (time < viewStart || time > viewStart + ViewLength) CenterView();
             dirty = true;
         }
@@ -516,7 +518,9 @@ namespace Freeman
             RefreshGrid();
             try
             {
-                WorkshopLibrary.Save(folder, project);
+                bool crowded = repairing && !project.FitsHands();
+                WorkshopLibrary.Save(folder, project, crowded);
+                repairing = crowded;
                 saveFailed = false;
                 if (explicitSave) message = "谱面已保存到头显";
             }
@@ -585,6 +589,7 @@ namespace Freeman
 
             ReleaseClip();
             project = null;
+            ResetEditing();
             RefreshGrid();
             folder = null;
             selected = null;
@@ -614,6 +619,7 @@ namespace Freeman
         {
             if (busy || !HasMusic || saveFailed) return;
             if (pendingHold != null) { message = "请先完成长条或取消操作"; return; }
+            if (export && !project.FitsHands()) { message = HandsFull; return; }
             Pause();
             StopDragAudio();
             try
@@ -662,6 +668,7 @@ namespace Freeman
                 item.title = SafeTitle(item.title);
                 folder = library.ImportCopy(folder, project.audio, item, Duration);
                 project = item;
+                ResetEditing();
                 selected = null;
                 scrubHits.Clear();
                 Choose(Tool.Tap);
@@ -815,7 +822,7 @@ namespace Freeman
                         yield break;
                     }
                     if (fresh) item.SetRange(0, decoded.length, decoded.length);
-                    if (!item.Validate(decoded.length))
+                    if (!item.Validate(decoded.length, allowCrowdedDraft: !fresh))
                     {
                         Object.Destroy(decoded);
                         message = "谱面数据无效或音频已损坏";
@@ -826,6 +833,7 @@ namespace Freeman
                     preview.clip = clip;
                     scrubAudio.Bind(clip);
                     project = item;
+                    ResetEditing();
                     folder = directory;
                     item.title = SafeTitle(item.title);
                     time = item.start;
@@ -882,6 +890,7 @@ namespace Freeman
         {
             if (!HasMusic || busy || saveFailed) return;
             if (pendingHold != null) { message = "请先放置长条终点或取消操作"; return; }
+            if (!project.FitsHands()) { message = HandsFull; return; }
             Pause();
             try
             {
@@ -968,6 +977,7 @@ namespace Freeman
                     if (pendingHold == null)
                     {
                         if (project.notes.Count >= MaximumNotes) { message = "已达到音符数量上限"; return; }
+                        if (project.HandsAt(time) >= 2) { message = HandsFull; return; }
                         pendingHold = MakeNote(NoteKind.Hold, time, position);
                         message = "长条 · 终点";
                     }
@@ -975,6 +985,12 @@ namespace Freeman
                     else
                     {
                         pendingHold.path.Add(new Point { position = position, time = time, angles = Track.Angles(time, position) });
+                        if (!project.FitsHands(pendingHold))
+                        {
+                            pendingHold.path.Clear();
+                            message = "长条中途双手已占用，缩短长条或按 B 取消";
+                            return;
+                        }
                         project.notes.Add(selected = pendingHold);
                         pendingHold = null;
                         Save();
@@ -993,9 +1009,10 @@ namespace Freeman
         void Add(NoteKind kind, double stamp, Vector3 position, string parent = null)
         {
             if (project.notes.Count >= MaximumNotes) { message = "已达到音符数量上限"; return; }
-            selected = MakeNote(kind, stamp, position);
-            selected.parent = parent;
-            project.notes.Add(selected);
+            var note = MakeNote(kind, stamp, position);
+            note.parent = parent;
+            if (!project.FitsHands(note)) { message = HandsFull; return; }
+            project.notes.Add(selected = note);
             Save();
         }
 
@@ -1113,7 +1130,7 @@ namespace Freeman
         void Retiming()
         {
             if (!HasMusic || busy || selected == null) return;
-            if (!project.MoveTime(selected, time)) { message = "移动后会超出裁剪范围或附加长条"; return; }
+            if (!project.MoveTime(selected, time)) { message = project.FitsHands(moving: selected, shift: time - selected.time) ? "超出裁剪范围或所属长条" : HandsFull; return; }
             message = "";
             Save();
         }
@@ -1121,7 +1138,7 @@ namespace Freeman
         void RetimeHoldEnd()
         {
             if (!HasMusic || busy || selected == null) return;
-            if (!project.SetHoldEnd(selected, time)) { message = "终点须晚于最后一个断点及附加音符"; return; }
+            if (!project.SetHoldEnd(selected, time)) { message = project.FitsHands(moving: selected, tail: time) ? "终点须晚于最后一个断点及附加音符" : HandsFull; return; }
             message = "";
             Save();
         }

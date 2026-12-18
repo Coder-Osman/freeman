@@ -966,8 +966,17 @@ namespace Freeman.Tests
             var point = eye + new Vector3(.2f, -.3f, .5f);
             var sideways = Quaternion.Euler(0, 90, 0);
             Click("Tap");
+            Click("Forward"); // The original Flick already occupies one hand at 1.00.
             Stamp(point, Quaternion.identity);
             Stamp(point, sideways);
+            Stamp(point + Vector3.right, sideways);
+            Assert.AreEqual(3, project.notes.Count, "Only two attacks fit at 1.01.");
+            Assert.AreEqual(3, WorkshopLibrary.Read(folder).notes.Count);
+            Assert.AreEqual(HandsFull, panel.parent.Find("Status").GetComponent<Text>().text);
+            Click("Hold");
+            Stamp(point, sideways);
+            Click("Forward");
+            Click("Tap");
             CheckFacing(project.notes[1], eye);
             CheckFacing(project.notes[2], eye);
             Click("Flick");
@@ -990,6 +999,7 @@ namespace Freeman.Tests
             Assert.AreNotEqual(0, saved.swing);
             Assert.Less(Mathf.Abs(Vector3.Dot(saved.strike, saved.facing * Vector3.forward)), .0001f);
 
+            Click("Forward");
             Click("Hold");
             var firstEye = game.head.position;
             var start = firstEye + new Vector3(-.3f, .1f, .6f);
@@ -1009,6 +1019,8 @@ namespace Freeman.Tests
             var onPath = hold.Sample((hold.time + hold.End) / 2);
             Stamp(onPath, sideways);
             var attached = project.notes[6];
+            Stamp(onPath, sideways);
+            Assert.AreEqual(7, project.notes.Count, "The Hold and first attachment occupy both hands.");
             Assert.That(attached.parent, Is.EqualTo(hold.id));
             Assert.That(Vector3.Distance(project.PositionOf(attached), onPath), Is.LessThan(.0001f));
             CheckFacing(attached, eye);

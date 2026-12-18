@@ -13,6 +13,50 @@ namespace Freeman.Tests
 {
     public class WorkshopSphereTests
     {
+        [Test]
+        public void TwoHandsIncludeSustainedHoldsAndRejectRetimingWithoutChangingTheDraft()
+        {
+            var p = NewSong("双押", "audio.wav", Vector3.up * 1.65f, .7f);
+            p.end = 8;
+            var hold = new Note { kind = NoteKind.Hold, time = 1 };
+            hold.path.Add(new Point { time = 2 });
+            hold.path.Add(new Point { time = 3 });
+            var attached = new Note { kind = NoteKind.Flick, time = 2, parent = hold.id };
+            var later = new Note { time = 4 };
+            p.notes.AddRange(new[] { hold, attached, new Note { time = 3 }, later, new Note { time = 4 } });
+            Assert.True(p.Validate(8));
+            Assert.AreEqual(2, p.HandsAt(2));
+            Assert.AreEqual(1, p.HandsAt(3), "The tail releases one hand.");
+            Assert.False(p.FitsHands(new Note { time = 2 }));
+            Assert.True(p.FitsHands(new Note { time = 2.01 }));
+            Assert.True(p.FitsHands(new Note { time = 3 }));
+            Assert.False(p.SetHoldEnd(hold, 5), "Cannot span the double at 4.");
+            Assert.False(p.MoveTime(later, 2));
+            Assert.False(p.MoveTime(hold, 2), "Its attached Flick would coincide with the Tap at 3.");
+            Assert.AreEqual(1, hold.time);
+            Assert.AreEqual(2, attached.time);
+            Assert.AreEqual(3, hold.End);
+            Assert.AreEqual(4, later.time);
+            Assert.True(p.MoveTime(hold, 5));
+            Assert.AreEqual(6, attached.time);
+        }
+
+        [Test]
+        public void CrowdedLegacyDraftCanBeRepairedButNotImportedOrTestedAsIs()
+        {
+            var p = Example();
+            p.notes.Add(new Note { time = 9.5 });
+            Assert.False(p.Validate(25));
+            Assert.Throws<FormatException>(() => WorkshopChart.Encode(p));
+            var legacy = WorkshopChart.Encode(p, allowCrowdedDraft: true);
+            Assert.Throws<FormatException>(() => WorkshopChart.Decode(legacy));
+            var draft = WorkshopChart.Decode(legacy, allowCrowdedDraft: true);
+            Assert.Throws<InvalidOperationException>(() => draft.ToBeatmap(
+                RhythmRoomArea.FreeWorkshop(Vector3.zero, 0, 0), 25));
+            draft.Remove(draft.notes.Last());
+            Assert.True(draft.Validate(25));
+        }
+
         static WorkshopProject Example() => WorkshopChart.Read("Tools/Freeman/example.chart.json");
 
         [Test]

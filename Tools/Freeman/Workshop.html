@@ -167,6 +167,14 @@ function check(d,duration=600){
     ok(n.type==='hold'?Array.isArray(n.hold)&&n.hold.length>0&&n.hold.length<=256:!('hold' in n),'长条需要 1 到 256 个轨迹点');
     prev=n.t;for(let p of n.hold||[]){row(p,['t','x','y']);ok(valid(p.t)&&p.t>prev&&angle(p),'检查长条时间顺序与角度');prev=p.t}
   }
+  // A Hold releases its hand at the tail. Breakpoints are not extra hits.
+  let a=-1,b=-1;
+  for(const n of [...d.notes].sort((x,y)=>x.t-y.t)){
+    const free=Math.max(n.t+.001,endOf(n));
+    if(a<=n.t+1e-7)a=free;
+    else if(b<=n.t+1e-7)b=free;
+    else throw Error(n.t.toFixed(3)+' 秒双手已占用，换个时间或移走一个音符')
+  }
   for(let n of d.notes)if(n.parent){
     let p=ids.get(n.parent);ok(p?.type==='hold'&&p.t<=n.t&&n.t<=endOf(p),'附加音符需要位于对应长条的时间内')
   }
@@ -246,13 +254,14 @@ function setTool(next){
 function place(pt){
   if(now<data.start||now>data.end)return hint('请先定位到裁剪范围内',true);
   let p={t:now,...pt};
-  if(tool==='hold'&&!draft){draft=p;hint('已放起点。将时间移到稍后，再点击展开图放终点。');draw();return}
+  if(tool==='hold'&&!draft){
+    if(data.notes.filter(n=>Math.abs(n.t-now)<.001||(n.t<now&&endOf(n)>now+1e-7)).length>=2)return hint('双手已占用，换个时间再放起点',true);
+    draft=p;hint('已放起点。将时间移到稍后，再点击展开图放终点。');draw();return}
   if(draft&&now<=draft.t+.01)return hint('终点时间须晚于起点',true);
   let n={id:crypto.randomUUID(),type:tool,...(draft||p)};
   if(tool==='hold')n.hold=[p];
   if(tool==='flick')n.swing=0;
-  draft=null;
-  if(edit(()=>data.notes.push(n))){selected=n.id;node=-1;properties();draw();hint('已添加 '+n.type+'，可继续放置或切换选择工具')}
+  if(edit(()=>data.notes.push(n))){draft=null;selected=n.id;node=-1;properties();draw();hint('已添加 '+n.type+'，可继续放置或切换选择工具')}
 }
 function remove(){
   let n=current();if(!n)return;

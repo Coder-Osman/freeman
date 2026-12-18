@@ -426,7 +426,7 @@ namespace Freeman
             // already displays its value, caption or drag feedback.
             hint = button == null || button == pressed || button.Caption || button.Hint == null ? null :
                 button.Icon == Icon.Play && button.Selected?.Invoke() == true ? "暂停试听" : button.Hint;
-            status.text = hint ?? feedback;
+            status.text = feedback == WorkshopProject.HandsFull || (feedback?.StartsWith("长条中途") ?? false) ? feedback : hint ?? feedback;
             status.color = hint == null ? Ink : Accent;
         }
 
@@ -572,7 +572,7 @@ namespace Freeman
             if (deletion.gameObject.activeSelf) return;
             title.text = heading;
             feedback = message;
-            status.text = hint ?? feedback;
+            status.text = feedback == WorkshopProject.HandsFull || (feedback?.StartsWith("长条中途") ?? false) ? feedback : hint ?? feedback;
             if (hasMusic != (duration > 0))
             {
                 hasMusic = duration > 0;

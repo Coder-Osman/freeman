@@ -156,11 +156,46 @@ namespace Freeman
             notes.RemoveAll(candidate => candidate == note || candidate.parent == note.id);
         }
 
+        internal const string HandsFull = "双手已占用，换个时间或移走一个音符";
+        // A Hold occupies one hand until its end. At the exact tail a new head
+        // can use that hand. Its editable path points never count as attacks.
+        internal int HandsAt(double stamp)
+        {
+            int count = 0;
+            foreach (var n in notes)
+                if (Math.Abs(n.time - stamp) < MinimumGap ||
+                    n.time < stamp && stamp < n.End - 1e-7) count++;
+            return count;
+        }
+
+        // Test the proposed intervals before modifying the selected note, its
+        // waypoints or any attached heads. A long Hold can cross a later chord.
+        internal bool FitsHands(Note add = null, Note moving = null, double shift = 0, double? tail = null)
+        {
+            var spans = new List<(double start, double end)>(notes.Count + 1);
+            foreach (var n in notes)
+            {
+                double delta = moving != null && (n == moving || n.parent == moving.id) ? shift : 0;
+                spans.Add((n.time + delta, n == moving && tail.HasValue ? tail.Value : n.End + delta));
+            }
+            if (add != null) spans.Add((add.time, add.End));
+            spans.Sort();
+            double a = double.NegativeInfinity, b = a;
+            foreach (var span in spans)
+            {
+                double free = Math.Max(span.start + MinimumGap, span.end);
+                if (a <= span.start + 1e-7) a = free;
+                else if (b <= span.start + 1e-7) b = free;
+                else return false;
+            }
+            return true;
+        }
+
         public bool MoveTime(Note note, double time)
         {
             var parent = ParentOf(note);
             double shift = time - note.time;
-            if (time < start || note.End + shift > end ||
+            if (!Finite(time) || time < start || note.End + shift > end || !FitsHands(moving: note, shift: shift) ||
                 (parent != null && (time < parent.time || time > parent.End))) return false;
 
             note.time = time;
@@ -173,7 +208,7 @@ namespace Freeman
 
         public bool SetHoldEnd(Note note, double time)
         {
-            if (note.kind != NoteKind.Hold || note.path.Count == 0 || time > end ||
+            if (!Finite(time) || note.kind != NoteKind.Hold || note.path.Count == 0 || time > end || !FitsHands(moving: note, tail: time) ||
                 time <= (note.path.Count == 1 ? note.time : note.path[note.path.Count - 2].time) + MinimumGap ||
                 notes.Any(child => child.parent == note.id && child.time > time)) return false;
             note.path[note.path.Count - 1].time = time;
@@ -181,7 +216,7 @@ namespace Freeman
             return true;
         }
 
-        public bool Validate(double duration)
+        public bool Validate(double duration, bool allowCrowdedDraft = false)
         {
             if (sphere == null || !sphere.Valid(duration)) return false;
             if (!SetRange(start, end, duration) || notes == null || notes.Count > MaximumNotes) return false;
@@ -203,7 +238,7 @@ namespace Freeman
                 }
             }
 
-            return notes.All(note => string.IsNullOrEmpty(note.parent) ||
+            return (allowCrowdedDraft || FitsHands()) && notes.All(note => string.IsNullOrEmpty(note.parent) ||
                 (note.kind != NoteKind.Hold && ParentOf(note) is Note hold && hold.kind == NoteKind.Hold &&
                  note.time >= hold.time && note.time <= hold.End));
         }
@@ -284,7 +319,7 @@ namespace Freeman
         public string[] Projects() => !Directory.Exists(root) ? Array.Empty<string>() : Directory.GetDirectories(root)
             .Where(folder => File.Exists(ChartPath(folder))).OrderByDescending(folder => File.GetLastWriteTimeUtc(ChartPath(folder))).ToArray();
 
-        public static WorkshopProject Read(string folder) => WorkshopChart.Read(ChartPath(folder));
+        public static WorkshopProject Read(string folder) => WorkshopChart.Read(ChartPath(folder), allowCrowdedDraft: true);
 
         public DateTime LastSaved(string folder) => File.GetLastWriteTime(ChartPath(ProjectDirectory(folder)));
 
@@ -341,11 +376,11 @@ namespace Freeman
             }
         }
 
-        public static void Save(string folder, WorkshopProject project)
+        public static void Save(string folder, WorkshopProject project, bool allowCrowdedDraft = false)
         {
             var file = ChartPath(folder);
             var temporary = file + ".tmp";
-            File.WriteAllText(temporary, WorkshopChart.Encode(project));
+            File.WriteAllText(temporary, WorkshopChart.Encode(project, allowCrowdedDraft));
             if (File.Exists(file)) File.Replace(temporary, file, null);
             else File.Move(temporary, file);
         }

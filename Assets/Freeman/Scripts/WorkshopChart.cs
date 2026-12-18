@@ -15,10 +15,10 @@ namespace Freeman
         internal const int MaxBytes = 16 * 1024 * 1024;
         static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
 
-        public static WorkshopProject Read(string file)
+        public static WorkshopProject Read(string file, bool allowCrowdedDraft = false)
         {
             if (new FileInfo(file).Length > MaxBytes) throw new FormatException("谱面文件超过 16 MB");
-            return Decode(File.ReadAllText(file, Utf8));
+            return Decode(File.ReadAllText(file, Utf8), allowCrowdedDraft);
         }
 
         static double Number(JObject obj, string key)
@@ -52,7 +52,7 @@ namespace Freeman
 
         static Vector2 Angles(JObject row) => new Vector2((float)Number(row, "x"), (float)Number(row, "y"));
 
-        internal static WorkshopProject Decode(string json)
+        internal static WorkshopProject Decode(string json, bool allowCrowdedDraft = false)
         {
             using var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None, MaxDepth = 12 };
             var root = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
@@ -105,14 +105,15 @@ namespace Freeman
                 }
                 p.notes.Add(n);
             }
-            if (!p.Validate(600)) throw new FormatException("请检查时间、球半径、角度和长条关联");
+            if (!allowCrowdedDraft && !p.FitsHands()) throw new FormatException(HandsFull);
+            if (!p.Validate(600, allowCrowdedDraft: true)) throw new FormatException("请检查时间、球半径、角度和长条关联");
             p.Resolve();
             return p;
         }
 
-        public static string Encode(WorkshopProject p)
+        public static string Encode(WorkshopProject p, bool allowCrowdedDraft = false)
         {
-            if (!p.Validate(600)) throw new FormatException("无效的球面谱");
+            if (!p.Validate(600, allowCrowdedDraft)) throw new FormatException("无效的球面谱");
             var trail = new JArray();
             foreach (var k in p.sphere.Keys)
                 trail.Add(new JObject { ["t"] = k.Time, ["x"] = k.Center.x, ["z"] = k.Center.z, ["o"] = k.Heading });
