@@ -1,6 +1,6 @@
 # Freeman · PICO 空间音游
 
-这是 Freeman 的 Unity/PICO 私有开发仓库，不含原网页版。玩家在校准后的场地内选曲、移动，并用手柄完成 Tap、Flick 和 Hold。当前选曲包含《月光》13+、《ウミユリ海底譚》6、13、《命日》调试谱面、《WARNING×WARNING×WARNING》VER4 和《妄想感傷代償連盟》FREEDOM。
+这是 Freeman 的 Unity/PICO 私有开发仓库，不含原网页版。玩家在校准后的场地内选曲、移动，并用手柄完成 Tap、Flick 和 Hold。当前选曲包含《月光》13+、《ウミユリ海底譚》6、13、《命日》14、《WARNING×WARNING×WARNING》VER4 和《妄想感傷代償連盟》FREEDOM。
 
 ## 打开工程
 
@@ -223,6 +223,6 @@ Hold 必须先击中起手音符。Tap 起手使用普通 Tap 的速度、预测
 
 《新手教程》使用 happy30 的《You spin my world》和叶帅编排的 [TUTORIAL 谱面](https://github.com/fnHoj/freeman/blob/f7f45ec7476eac3736ee8c7ddbee4aac5b3a198e/beatmaps/YouSpinMyWorld/tutorial.json)。
 
-选曲大厅的五首歌曲、封面及六张谱面来自 [fnHoj/freeman 的 f05a032](https://github.com/fnHoj/freeman/tree/f05a032a4b9b4916a5ff2d729f88f6a7b1860d3e/beatmaps)。《WARNING×WARNING×WARNING》仅收录 VER4，歌曲索引也仅列出该版本。
+选曲大厅的五首歌曲、封面及六张谱面来自 [fnHoj/freeman 的 532f719](https://github.com/fnHoj/freeman/tree/532f7191cbade8a5ecddf1f1eebc4068da26c52e/beatmaps)。《月光》仅收录 FREEDOM 13+，《WARNING×WARNING×WARNING》仅收录 VER4。《命日》已由 DEBUG 改名为 LIBERITY 14，原有成绩仍显示在同一排行榜。
 
 原型 Tap/Flick 音效来自 `phigros.work` 的社区整理，官方再分发许可尚未核实。本仓库用于私有开发，不另行授予第三方音乐、封面、谱面、音效或 SDK 的使用或再分发许可；对外分享工程或 APK 前请确认授权或替换相应素材。

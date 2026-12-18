@@ -238,7 +238,7 @@ namespace Freeman.Tests
                         list.Find("Cover " + i).GetComponent<RawImage>().texture);
                 }
                 CollectionAssert.AreEquivalent(chapter == "正式谱"
-                    ? new[] { "FREEDOM 13+", "CONSTRAINT 6", "FREEDOM 13", "DEBUG", "入门 4" }
+                    ? new[] { "FREEDOM 13+", "CONSTRAINT 6", "FREEDOM 13", "LIBERITY 14", "入门 4" }
                     : new[] { "VER4", "FREEDOM" },
                     list.GetComponentsInChildren<Text>().Where(t => t.name.StartsWith("Level ")).Select(t => t.text));
                 head.position = at + card.right * .45f;

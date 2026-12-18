@@ -45,6 +45,23 @@ namespace Freeman.Tests
         }
 
         [Test]
+        public void MeinichiKeepsItsDebugScoresAfterReceivingARating()
+        {
+            string path = Path.Combine(Application.temporaryCachePath, "ScoreTests-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var scores = new ScoreHistory(path);
+                var result = new ChartScore(900, 1000);
+                scores.Add("Meinichi", "debug", 1, result, 1, DateTime.UtcNow);
+                scores.Add("Meinichi", "liberity", 2, result, 1, DateTime.UtcNow);
+                var saved = new ScoreHistory(path);
+                var runs = saved.Read("Meinichi", "liberity", ScoreHistory.Order.Time, 1000);
+                CollectionAssert.AreEquivalent(new[] { 1, 2 }, runs.Select(e => e.player));
+            }
+            finally { if (Directory.Exists(path)) Directory.Delete(path, true); }
+        }
+
+        [Test]
         public void HistoryRanksByUnroundedRatioAndUsesCurrentMaximumOnlyForLegacyRuns()
         {
             string path = Path.Combine(Application.temporaryCachePath, "ScoreTests-" + Guid.NewGuid().ToString("N"));

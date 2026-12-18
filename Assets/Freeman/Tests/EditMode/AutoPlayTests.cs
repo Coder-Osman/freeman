@@ -14,7 +14,7 @@ namespace Freeman.Tests
         [TestCase("Gekkou", "freedom")]
         [TestCase("UmiyuriKaiteitan", "constraint")]
         [TestCase("UmiyuriKaiteitan", "freedom")]
-        [TestCase("Meinichi", "debug")]
+        [TestCase("Meinichi", "liberity")]
         [TestCase("WarningWarningWarning", "ver4")]
         [TestCase("Mousou", "freedom")]
         public void AutomaticHitsFollowAudioTimeAcrossFrameDrops(string song, string chart)

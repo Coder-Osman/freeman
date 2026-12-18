@@ -288,7 +288,7 @@ namespace Freeman
             songs = new[] {
                 new Song(Chapter.Official, "Gekkou", "GEKKOU", ("freedom", "13+")),
                 new Song(Chapter.Official, "UmiyuriKaiteitan", "UMIYURI KAITEITAN", ("constraint", "6"), ("freedom", "13")),
-                new Song(Chapter.Official, "Meinichi", "MEINICHI", ("debug", "DEBUG")),
+                new Song(Chapter.Official, "Meinichi", "MEINICHI", ("liberity", "14")),
                 new Song(tutorial),
                 new Song(Chapter.Test, "WarningWarningWarning", "WARNING WARNING WARNING", ("ver4", "VER4")),
                 new Song(Chapter.Test, "Mousou", "MOUSOU", ("freedom", "FREEDOM"))
@@ -1513,8 +1513,6 @@ namespace Freeman
                 difficulty.Selection.enabled = false;
                 difficulty.Label = RhythmStage.MakeText("Rating", badgeRect, Vector2.zero, 24, Color.white);
                 string rating = difficulty.Rating;
-                if (rating == "✝️" || rating == "✝")
-                    rating = difficulty.Label.font.HasCharacter('✝') ? "✝" : "†";
                 difficulty.Label.supportRichText = false;
                 difficulty.Label.text = string.IsNullOrEmpty(difficulty.Name) || difficulty.Name == rating
                     ? rating : $"{difficulty.Name} {rating}";

@@ -18,7 +18,7 @@ namespace Freeman.Tests
         {
             const string folder="FreemanSongs/Meinichi/";
             var metadata=Resources.Load<TextAsset>(folder+"index");
-            var chart=Resources.Load<TextAsset>(folder+"debug");
+            var chart=Resources.Load<TextAsset>(folder+"liberity");
             var music=Resources.Load<AudioClip>(folder+"Meinichi");
             var cover=Resources.Load<Texture2D>(folder+"Cover");
             Assert.NotNull(metadata);

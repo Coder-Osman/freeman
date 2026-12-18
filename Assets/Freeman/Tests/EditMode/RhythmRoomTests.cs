@@ -186,7 +186,7 @@ namespace Freeman.Tests
         [TestCase("Gekkou", "freedom", 179, 57.5769230769)]
         [TestCase("UmiyuriKaiteitan", "constraint", 238, 61.5)]
         [TestCase("UmiyuriKaiteitan", "freedom", 238, 61.5)]
-        [TestCase("Meinichi", "debug", 222, 54.6636774194)]
+        [TestCase("Meinichi", "liberity", 222, 54.6636774194)]
         [TestCase("WarningWarningWarning", "ver4", 163, 56.8404651163)]
         [TestCase("Mousou", "freedom", 108, 58.9090909091)]
         public void BundledPreviewUsesTheSourceBeatAndSongOffset(string song, string chart, double beat, double seconds)
@@ -204,7 +204,7 @@ namespace Freeman.Tests
             var game = CreateRoomGame();
             game.head.position = Vector3.up * 1.65f;
             foreach (var map in new[] { Load("Gekkou", "freedom"), Load("UmiyuriKaiteitan", "constraint"),
-                Load("UmiyuriKaiteitan", "freedom"), Load("Meinichi", "debug"),
+                Load("UmiyuriKaiteitan", "freedom"), Load("Meinichi", "liberity"),
                 Load("WarningWarningWarning", "ver4"), Load("Mousou", "freedom") })
             {
                 using var trial = new RhythmSettingsPreview(game, game.transform, new Pose(game.head.position,
@@ -422,7 +422,7 @@ namespace Freeman.Tests
         }
 
         [TestCase("Gekkou", "freedom", 579, -8)]
-        [TestCase("Meinichi", "debug", 1117, -8)]
+        [TestCase("Meinichi", "liberity", 1117, -8)]
         [TestCase("UmiyuriKaiteitan", "constraint", 312, -8)]
         [TestCase("UmiyuriKaiteitan", "freedom", 570, -8)]
         [TestCase("WarningWarningWarning", "ver4", 613, 0)]
@@ -1490,8 +1490,7 @@ namespace Freeman.Tests
             var versions = hall.Find("WARNING WARNING WARNING poster/Difficulty options");
             Assert.That(versions.childCount, Is.EqualTo(1));
             Assert.That(BadgeLabel("WARNING WARNING WARNING", "🚫").text, Does.StartWith("VER4"));
-            var debugLabel = BadgeLabel("MEINICHI", "✝️");
-            Assert.That(debugLabel.text, Is.EqualTo(debugLabel.font.HasCharacter('✝') ? "DEBUG ✝" : "DEBUG †"));
+            Assert.That(BadgeLabel("MEINICHI", "14").text, Is.EqualTo("LIBERITY 14"));
             Tick();
             ChapterTests.Enter(game, (RhythmRoom)room);
             var gekkouBeacon = owner.transform.Find("Freeman Room (Runtime)/GEKKOU position beacon");

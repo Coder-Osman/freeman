@@ -50,6 +50,8 @@ namespace Freeman
                         e.player < 1 || e.player > Players || e.score < 0 || e.maxScore < 0 || e.combo < 0 ||
                         e.utc <= 0 || e.utc > DateTime.MaxValue.Ticks)
                     { ReadError = true; continue; }
+                    // The same Meinichi chart shipped as DEBUG before it received its rating.
+                    if (e.song == "Meinichi" && e.chart == "debug") e.chart = "liberity";
                     entries.Add(e);
                 }
             }

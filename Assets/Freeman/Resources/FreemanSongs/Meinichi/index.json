@@ -13,9 +13,10 @@
     "o": 35,
     "diffs": [
         {
-            "id": "debug",
-            "name": "DEBUG",
-            "diff": "✝️",
+            "id": "liberity",
+            "name": "LIBERITY",
+            "diff": 14,
+            "rank": 4,
             "mapper": "叶帅"
         }
     ]
